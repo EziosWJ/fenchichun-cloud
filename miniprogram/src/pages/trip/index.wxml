@@ -202,10 +202,7 @@
           <block wx:elif="{{action === 'confirm-ticket'}}">
             <view wx:if="{{trip.ticket}}" class="step-rows">
               <view class="record-row"><text class="record-label">磅单号</text><text class="record-value">{{trip.ticket.id}}</text></view>
-              <view class="record-row"><text class="record-label">车牌号码</text><text class="record-value">{{trip.ticket.plate}}</text></view>
               <view class="record-row"><text class="record-label">厂区</text><text class="record-value">{{trip.ticket.site}}</text></view>
-              <view class="record-row"><text class="record-label">货品</text><text class="record-value">{{trip.ticket.material}}</text></view>
-              <view class="record-row"><text class="record-label">供应商</text><text class="record-value">{{trip.ticket.supplier || '未提供'}}</text></view>
               <template is="ticket-weight" data="{{weight: ticketWeight}}" />
             </view>
             <view wx:else class="step-waiting">暂无磅单信息，请刷新后重试。</view>
