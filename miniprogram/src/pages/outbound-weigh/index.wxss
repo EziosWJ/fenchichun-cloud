@@ -888,7 +888,7 @@
 .completion-row {
   display: flex;
   gap: 24rpx;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   min-height: 76rpx;
   padding: 18rpx 0;
