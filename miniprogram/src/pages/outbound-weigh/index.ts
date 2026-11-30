@@ -259,7 +259,8 @@ Page({
     printStatusLoading: false,
     printStatusError: '',
     printStatusLabel: '未查询',
-    printActionLabel: '打印详情',
+    printStatusKind: 'neutral',
+    printActionLabel: '打印单据',
     printNetText: '',
     printAttemptsView: [] as PrintAttemptView[],
     printDialogOpen: false,
@@ -464,7 +465,8 @@ Page({
         printStatusLoading: false,
         printStatusError: '',
         printStatusLabel: '未查询',
-        printActionLabel: '打印详情',
+        printStatusKind: 'neutral',
+        printActionLabel: '打印单据',
         printNetText: '',
         printAttemptsView: [],
       })
@@ -590,25 +592,43 @@ Page({
         return
       }
       const isReprint = status.scanRequired && (!!status.lastAttempt || status.retryAsReprint)
-      let actionLabel = '打印详情'
+      let actionLabel = '打印单据'
+      let printKind = 'neutral'
       if (status.activeCommand) {
         actionLabel = '查看打印进度'
+        printKind = 'warning'
       }
       else if (status.needsVerify) {
         actionLabel = '核实打印结果'
-      }
-      else if (status.canPrint) {
-        actionLabel = isReprint ? '补打单据' : '打印单据'
+        printKind = 'warning'
       }
       else if (status.printStatus === 'printed') {
-        actionLabel = '查看打印记录'
+        actionLabel = '再次打印'
+        printKind = 'success'
       }
-      const label = status.activeCommand ? '打印中' : (this.data.printQrValue && status.pendingScan ? '待扫码补打' : (printStatusLabels[status.printStatus] ?? status.printStatus))
+      else if (status.printStatus === 'failed') {
+        actionLabel = '重新打印'
+        printKind = 'error'
+      }
+      else if (status.printStatus === 'unknown') {
+        actionLabel = '核实打印结果'
+        printKind = 'warning'
+      }
+      else if (status.printStatus === 'printing') {
+        actionLabel = '查看打印进度'
+        printKind = 'warning'
+      }
+      else if (status.printStatus === 'unprinted') {
+        actionLabel = '打印单据'
+        printKind = 'warning'
+      }
+      const label = status.activeCommand ? '打印中' : (printStatusLabels[status.printStatus] ?? status.printStatus)
       const next: Record<string, unknown> = {
         printStatus: status,
         printStatusLoading: false,
         printStatusError: '',
         printStatusLabel: label,
+        printStatusKind: printKind,
         printActionLabel: actionLabel,
         printNetText: weightText(status.netMilliTonne),
         printAttemptsView: status.attempts.map(printAttemptView),
@@ -682,7 +702,8 @@ Page({
         printStatusLoading: false,
         printStatusError: '',
         printStatusLabel: '未查询',
-        printActionLabel: '打印详情',
+        printStatusKind: 'neutral',
+        printActionLabel: '打印单据',
         printNetText: '',
         printAttemptsView: [],
       })
@@ -1018,7 +1039,8 @@ Page({
       printStatusLoading: false,
       printStatusError: '',
       printStatusLabel: '未查询',
-      printActionLabel: '打印详情',
+      printStatusKind: 'neutral',
+      printActionLabel: '打印单据',
       printNetText: '',
       printAttemptsView: [],
       printReason: '',

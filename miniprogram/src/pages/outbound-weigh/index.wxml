@@ -1,4 +1,4 @@
-<view class="weigh-page {{tab === 'weigh' ? 'weigh-page--fixed' : 'weigh-page--history'}}">
+<view class="weigh-page {{tab === 'weigh' ? 'weigh-page--fixed' : 'weigh-page--history'}} {{tab === 'weigh' && current && current.status === 'completed' ? 'weigh-page--completed' : ''}}">
   <image class="top-bg" src="/assets/backgrounds/top_warm_wave_bg.png" mode="scaleToFill" aria-hidden="true" />
   <view wx:if="{{tab === 'history'}}" class="history-backdrop" aria-hidden="true">
     <view class="history-backdrop__glow history-backdrop__glow--right"></view>
@@ -56,40 +56,65 @@
             </view>
           </view>
 
-          <view wx:if="{{current && current.status === 'completed'}}" class="result-card">
-            <view class="result-heading">
-              <t-icon name="check-circle-filled" size="48rpx" color="#27865b" aria-hidden="true" />
-              <text class="result-title">厂端已出单</text>
+          <view wx:if="{{current && current.status === 'completed'}}" class="completion-stack">
+            <view class="completion-summary">
+              <view class="completion-heading">
+                <image class="completion-heading__icon" src="/assets/history/status-check.png" mode="aspectFit" aria-hidden="true" />
+                <text class="completion-heading__title">厂端已出单</text>
+              </view>
+              <view class="completion-net-row">
+                <text class="completion-net-label">净重</text>
+                <view class="completion-net">
+                  <text class="completion-net-value">{{netText}}</text>
+                  <text class="completion-unit">吨</text>
+                </view>
+              </view>
+              <view class="completion-details">
+                <view class="completion-row">
+                  <text class="completion-key">正式磅单号</text>
+                  <text class="completion-value completion-value--ticket">{{ticketText || '待同步'}}</text>
+                </view>
+                <view class="completion-row">
+                  <text class="completion-key">{{current.source === 'mobile_direct' ? '首磅毛重' : '首磅皮重'}}</text>
+                  <text class="completion-value">{{firstText}} 吨</text>
+                </view>
+                <view class="completion-row">
+                  <text class="completion-key">{{current.source === 'mobile_direct' ? '回磅皮重' : '回磅毛重'}}</text>
+                  <text class="completion-value">{{secondText}} 吨</text>
+                </view>
+              </view>
+              <view wx:if="{{message}}" class="completion-message">{{message}}</view>
             </view>
-            <view class="result-net-label">净重</view>
-            <view class="result-net">{{netText}}<text class="result-unit">吨</text></view>
-            <view class="result-row"><text class="result-k">正式磅单号</text><text class="result-v">{{ticketText || '待同步'}}</text></view>
-            <view class="result-row"><text class="result-k">{{current.source === 'mobile_direct' ? '首磅毛重' : '首磅皮重'}}</text><text class="result-v">{{firstText}} 吨</text></view>
-            <view class="result-row"><text class="result-k">{{current.source === 'mobile_direct' ? '回磅皮重' : '回磅毛重'}}</text><text class="result-v">{{secondText}} 吨</text></view>
-            <view wx:if="{{message}}" class="result-message">{{message}}</view>
-            <view class="result-print">
-              <view class="result-print__head">
-                <text class="result-print__label">打印状态</text>
-                <text class="result-print__state">{{printStatusLabel}}</text>
+
+            <view class="print-card">
+              <view class="print-card__head">
+                <view class="print-card__heading">
+                  <image class="print-card__icon" src="/assets/history/print.png" mode="aspectFit" aria-hidden="true" />
+                  <text class="print-card__title">打印状态</text>
+                </view>
+                <text class="print-status print-status--{{printStatusKind}}">{{printStatusLabel}}</text>
               </view>
-              <view wx:if="{{printStatusError}}" class="result-print__error">
+              <view wx:if="{{printStatusError}}" class="print-card__error">
                 {{printStatusError}}
-                <text class="result-print__retry" bindtap="retryPrintStatus">重试</text>
+                <text class="print-card__retry" bindtap="retryPrintStatus">重试</text>
               </view>
-              <view wx:elif="{{printStatusLoading}}" class="result-print__hint">正在查询厂端打印状态…</view>
-              <view wx:else class="result-print__hint">
-                <text wx:if="{{printStatus && printStatus.activeCommand}}">打印任务已提交，正在等待厂端打印机…</text>
-                <text wx:elif="{{printStatus && printStatus.needsVerify}}">上次打印结果未知，请先核实是否出纸。</text>
-                <text wx:elif="{{printStatus && printStatus.canPrint}}">{{printStatus.scanRequired ? '补打需在厂端扫码，点击查看详情。' : '可打印本次过磅单。'}}</text>
-                <text wx:elif="{{printStatus && printStatus.reprintCount >= printStatus.maxReprints}}">补打次数已达上限，最多补打2次。</text>
-                <text wx:elif="{{printStatus && printStatus.printStatus === 'printed'}}">本单已打印，可在打印记录中查看。</text>
-                <text wx:elif="{{printStatus}}">当前暂不可打印。</text>
-              </view>
-              <view class="result-print__action" bindtap="openCompletionPrintDialog" aria-role="button">
+              <view class="print-card__action" bindtap="openCompletionPrintDialog" aria-role="button" aria-label="{{printActionLabel}}">
+                <image class="print-card__action-icon" src="/assets/history/print.png" mode="aspectFit" aria-hidden="true" />
                 <text>{{printActionLabel}}</text>
               </view>
             </view>
-            <button class="primary-btn" bindtap="finish">完成</button>
+
+            <view class="finish-card">
+              <view class="finish-card__icon" aria-hidden="true"></view>
+              <view class="finish-card__copy">
+                <text class="finish-card__title">本次过磅已完成</text>
+                <text class="finish-card__desc">结束当前任务，返回业务页面</text>
+              </view>
+              <view class="finish-card__action" bindtap="finish" aria-role="button">
+                <text>结束并返回</text>
+                <view class="finish-card__arrow" aria-hidden="true"></view>
+              </view>
+            </view>
           </view>
 
           <view wx:elif="{{qr}}" class="qr-card {{qrExpired ? 'qr-card--expired' : qrExpiring ? 'qr-card--expiring' : ''}}">

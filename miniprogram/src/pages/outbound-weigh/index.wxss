@@ -173,6 +173,27 @@
   min-height: 0;
 }
 
+/* 完成页内容可能超过一屏；保留底部导航和山丘背景，内容自然滚动。 */
+.weigh-page--completed {
+  height: 100vh;
+  overflow: hidden auto;
+  background: #fff8f1;
+  -webkit-overflow-scrolling: touch;
+}
+
+.weigh-page--completed .weigh-content {
+  display: block;
+  height: auto;
+  min-height: 100vh;
+  padding-bottom: 200rpx;
+  padding-bottom: calc(200rpx + constant(safe-area-inset-bottom));
+  padding-bottom: calc(200rpx + env(safe-area-inset-bottom));
+}
+
+.weigh-page--completed .weigh-main {
+  display: block;
+}
+
 /* 顶部司机 / 车牌 */
 .identity-bar {
   box-sizing: border-box;
@@ -780,6 +801,316 @@
   text-align: left;
   background: var(--fc-warning-soft);
   border-radius: 16rpx;
+}
+
+/* 完成页 */
+.completion-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.completion-summary {
+  padding: 34rpx 30rpx 12rpx;
+  background: #fffdfb;
+  border: 1rpx solid var(--fc-border);
+  border-radius: 26rpx;
+  box-shadow: 0 14rpx 34rpx rgb(98 48 32 / 5%);
+}
+
+.completion-heading {
+  display: flex;
+  gap: 10rpx;
+  align-items: center;
+  justify-content: center;
+}
+
+.completion-heading__icon {
+  flex: none;
+  width: 40rpx;
+  height: 40rpx;
+}
+
+.completion-heading__title {
+  font-size: 34rpx;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--fc-success);
+}
+
+.completion-net-row {
+  display: flex;
+  gap: 14rpx;
+  align-items: flex-end;
+  justify-content: center;
+  margin-top: 20rpx;
+}
+
+.completion-net-label {
+  flex: none;
+  padding: 6rpx 16rpx;
+  margin-bottom: 14rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #8a5a12;
+  background: var(--fc-warning-soft);
+  border-radius: 999rpx;
+}
+
+.completion-net {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.completion-net-value {
+  font-size: 128rpx;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.02;
+  color: var(--fc-brand);
+  letter-spacing: -2rpx;
+}
+
+.completion-unit {
+  margin-left: 10rpx;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: var(--fc-text);
+}
+
+.completion-details {
+  margin-top: 24rpx;
+  border-top: 1rpx solid var(--fc-border);
+}
+
+.completion-row {
+  display: flex;
+  gap: 24rpx;
+  align-items: flex-start;
+  justify-content: space-between;
+  min-height: 76rpx;
+  padding: 18rpx 0;
+  font-size: 26rpx;
+  line-height: 1.45;
+  border-bottom: 1rpx solid var(--fc-border);
+}
+
+.completion-row:last-child {
+  border-bottom: 0;
+}
+
+.completion-key {
+  flex: none;
+  color: var(--fc-text-secondary);
+}
+
+.completion-value {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--fc-text);
+  text-align: right;
+  word-break: break-all;
+}
+
+.completion-value--ticket {
+  font-weight: 500;
+}
+
+.completion-message {
+  padding: 2rpx 0 18rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: var(--fc-text-secondary);
+  text-align: left;
+}
+
+.print-card {
+  padding: 28rpx 28rpx 24rpx;
+  background: #fffdfb;
+  border: 1rpx solid var(--fc-border);
+  border-radius: 24rpx;
+  box-shadow: 0 14rpx 34rpx rgb(98 48 32 / 5%);
+}
+
+.print-card__head {
+  display: flex;
+  gap: 16rpx;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.print-card__heading {
+  display: flex;
+  flex: 1;
+  gap: 12rpx;
+  align-items: center;
+  min-width: 0;
+}
+
+.print-card__icon {
+  flex: none;
+  width: 42rpx;
+  height: 42rpx;
+}
+
+.print-card__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 30rpx;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--fc-text);
+  white-space: nowrap;
+}
+
+.print-status {
+  flex: none;
+  padding: 6rpx 16rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  line-height: 1.4;
+  border-radius: 999rpx;
+}
+
+.print-status--neutral {
+  color: var(--fc-text-secondary);
+  background: var(--fc-surface-muted);
+}
+
+.print-status--warning {
+  color: #8a5a12;
+  background: var(--fc-warning-soft);
+}
+
+.print-status--success {
+  color: var(--fc-success);
+  background: var(--fc-success-soft);
+}
+
+.print-status--error {
+  color: var(--fc-error);
+  background: var(--fc-error-soft);
+}
+
+.print-card__error {
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: var(--fc-error);
+}
+
+.print-card__retry {
+  margin-left: 8rpx;
+  color: var(--fc-brand);
+  text-decoration: underline;
+}
+
+.print-card__action {
+  display: flex;
+  gap: 12rpx;
+  align-items: center;
+  justify-content: center;
+  min-height: 88rpx;
+  margin-top: 22rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--fc-brand);
+  background: #fff;
+  border: 2rpx solid #d9a79b;
+  border-radius: 20rpx;
+}
+
+.print-card__action:active {
+  background: var(--fc-brand-soft);
+}
+
+.print-card__action-icon {
+  flex: none;
+  width: 36rpx;
+  height: 36rpx;
+}
+
+.finish-card {
+  display: flex;
+  gap: 16rpx;
+  align-items: center;
+  padding: 24rpx;
+  background: #fff7ef;
+  border: 1rpx solid #f1e1d4;
+  border-radius: 24rpx;
+}
+
+.finish-card__icon {
+  position: relative;
+  flex: none;
+  width: 46rpx;
+  height: 46rpx;
+  border: 2rpx solid var(--fc-text);
+  border-radius: 50%;
+}
+
+.finish-card__icon::after {
+  position: absolute;
+  top: 12rpx;
+  left: 12rpx;
+  width: 18rpx;
+  height: 9rpx;
+  content: '';
+  border-bottom: 2rpx solid var(--fc-text);
+  border-left: 2rpx solid var(--fc-text);
+  transform: rotate(-45deg);
+}
+
+.finish-card__copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.finish-card__title {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--fc-text);
+}
+
+.finish-card__desc {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 24rpx;
+  line-height: 1.45;
+  color: var(--fc-text-secondary);
+}
+
+.finish-card__action {
+  display: flex;
+  flex: none;
+  gap: 8rpx;
+  align-items: center;
+  padding: 12rpx 18rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--fc-brand);
+  background: #fff;
+  border: 2rpx solid #d9a79b;
+  border-radius: 999rpx;
+}
+
+.finish-card__action:active {
+  background: var(--fc-brand-soft);
+}
+
+.finish-card__arrow {
+  width: 12rpx;
+  height: 12rpx;
+  border-top: 3rpx solid var(--fc-brand);
+  border-right: 3rpx solid var(--fc-brand);
+  transform: rotate(45deg);
 }
 
 /* 历史记录 */
@@ -1548,6 +1879,23 @@
   .qr-card {
     padding: 20rpx 24rpx;
   }
+
+  .completion-summary {
+    padding: 24rpx 26rpx 8rpx;
+  }
+
+  .completion-net-value {
+    font-size: 108rpx;
+  }
+
+  .completion-net-label {
+    margin-bottom: 10rpx;
+  }
+
+  .completion-row {
+    min-height: 64rpx;
+    padding: 14rpx 0;
+  }
 }
 
 @media (max-width: 340px) {
@@ -1575,6 +1923,24 @@
 
   .reading-value {
     font-size: 100rpx;
+  }
+
+  .completion-net-value {
+    font-size: 104rpx;
+  }
+
+  .completion-net-label {
+    font-size: 20rpx;
+  }
+
+  .finish-card {
+    gap: 12rpx;
+    padding: 20rpx;
+  }
+
+  .finish-card__action {
+    padding: 10rpx 14rpx;
+    font-size: 24rpx;
   }
 
   .qr-frame {
