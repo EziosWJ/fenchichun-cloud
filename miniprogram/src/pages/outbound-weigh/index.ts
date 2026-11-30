@@ -376,16 +376,19 @@ Page({
   applyCurrent(current?: OutboundWeighing | null) {
     if (current && current.id === this.ignoredCurrentID) {
       this.clearQRRefreshWait()
-      this.setData({
-        current: null,
-        qr: null,
-        statusLabel: '',
-        message: '',
-        weightLocked: false,
-        readingState: 'warn',
-        readingHint: '正在读取地磅',
-        busy: false,
-      })
+      // The completion page was dismissed locally. The server keeps returning
+      // the latest completed weighing, so do not reset the live scale state on
+      // every poll; otherwise the reading hint flickers back to "正在读取地磅".
+      if (this.data.current) {
+        this.setData({
+          current: null,
+          qr: null,
+          statusLabel: '',
+          message: '',
+          weightLocked: false,
+          busy: false,
+        })
+      }
       return
     }
     const previousStatus = this.lastStatus
