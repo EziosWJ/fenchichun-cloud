@@ -230,6 +230,8 @@ Page({
     qr: null as QrView | null,
     qrTitle: '',
     qrExpireText: '',
+    qrExpired: false,
+    qrExpiring: false,
     statusLabel: '',
     firstText: '',
     secondText: '',
@@ -282,6 +284,8 @@ Page({
   qrRefreshPending: false,
   qrRefreshCommitting: false,
   qrRefreshTimeout: null as ReturnType<typeof setTimeout> | null,
+  qrExpiryTimer: null as ReturnType<typeof setInterval> | null,
+  qrExpiryAt: '',
   printPollTimer: null as ReturnType<typeof setInterval> | null,
   printPollWeighingID: 0,
   printPollContext: 'completion' as 'completion' | 'history',
@@ -339,10 +343,12 @@ Page({
   onHide() {
     this.stopPolling()
     this.stopPrintPolling()
+    this.stopQrExpiryWatch(false)
   },
   onUnload() {
     this.stopPolling()
     this.stopPrintPolling()
+    this.stopQrExpiryWatch(false)
     try {
       wx.showTabBar({ animation: false })
     }
@@ -417,6 +423,16 @@ Page({
       message: current ? current.message : '',
       qr: keepQR ? this.data.qr : null,
       busy: terminal || refreshInvalidated ? false : (pendingRefresh ? true : this.data.busy),
+    }
+    if (keepQR && this.data.qr?.expiresAt) {
+      // A completed QR stays visible while the page is open; re-arm the visual
+      // expiry watch after returning from the background or the history tab.
+      this.startQrExpiryWatch(this.data.qr.expiresAt)
+    }
+    else if (!keepQR) {
+      this.stopQrExpiryWatch(false)
+      next.qrExpired = false
+      next.qrExpiring = false
     }
     if (!pendingRefresh) {
       next.weightLocked = !!lock
@@ -844,7 +860,10 @@ Page({
       qr: { ...qr, action, weighingId, image: '' },
       qrTitle: action === 'first' ? '首磅二维码' : '回磅二维码',
       qrExpireText: fullTimeText(qr.expiresAt),
+      qrExpired: false,
+      qrExpiring: false,
     })
+    this.startQrExpiryWatch(qr.expiresAt)
     // 真机对 <image> 的 HTTP 网络图限制较多；用 wx.request 取 PNG 后转成 data URL。
     wx.request({
       url: imageURL,
@@ -865,6 +884,50 @@ Page({
         }
       },
     })
+  },
+  startQrExpiryWatch(expiresAt: string) {
+    const expiresAtMs = new Date(expiresAt).getTime()
+    if (!Number.isFinite(expiresAtMs)) {
+      this.stopQrExpiryWatch(true)
+      return
+    }
+    if (this.qrExpiryTimer && this.qrExpiryAt === expiresAt) {
+      return
+    }
+    this.stopQrExpiryWatch(false)
+    this.qrExpiryAt = expiresAt
+    const update = () => {
+      const remaining = expiresAtMs - Date.now()
+      const expired = remaining <= 0
+      const expiring = !expired && remaining <= 2 * 60 * 1000
+      if (expired && this.qrExpiryTimer) {
+        clearInterval(this.qrExpiryTimer)
+        this.qrExpiryTimer = null
+      }
+      if (expired !== this.data.qrExpired || expiring !== this.data.qrExpiring) {
+        this.setData({ qrExpired: expired, qrExpiring: expiring })
+      }
+    }
+    update()
+    if (!this.data.qrExpired) {
+      this.qrExpiryTimer = setInterval(update, 1000)
+    }
+  },
+  stopQrExpiryWatch(reset: boolean) {
+    if (this.qrExpiryTimer) {
+      clearInterval(this.qrExpiryTimer)
+      this.qrExpiryTimer = null
+    }
+    this.qrExpiryAt = ''
+    if (reset && (this.data.qrExpired || this.data.qrExpiring)) {
+      this.setData({ qrExpired: false, qrExpiring: false })
+    }
+  },
+  tapQRRefresh() {
+    if (this.data.qrExpired) {
+      return
+    }
+    this.regenerateQR()
   },
   regenerateQR() {
     this.startQRRefresh()
@@ -937,9 +1000,12 @@ Page({
     this.ignoredCurrentID = current ? current.id : 0
     this.lastStatus = ''
     this.stopPrintPolling()
+    this.stopQrExpiryWatch(true)
     this.setData({
       current: null,
       qr: null,
+      qrExpired: false,
+      qrExpiring: false,
       statusLabel: '',
       message: '',
       firstText: '',
@@ -994,6 +1060,7 @@ Page({
     if (tab === 'history') {
       this.stopPolling()
       this.stopPrintPolling()
+      this.stopQrExpiryWatch(false)
       this.loadHistory(true)
       return
     }

@@ -17,7 +17,7 @@
     <view class="weigh-main">
       <view wx:if="{{tab === 'weigh'}}" class="identity-bar">
         <view class="identity-driver">
-          <image class="identity-driver-icon" src="/assets/icons/driver_outline.png" mode="aspectFit" aria-hidden="true" />
+          <image class="identity-avatar" src="/assets/outbound/driver-avatar.png" mode="aspectFit" aria-hidden="true" />
           <text class="identity-value">{{partyName || '—'}}</text>
         </view>
         <view class="identity-divider" aria-hidden="true"></view>
@@ -34,12 +34,7 @@
           <view wx:if="{{!(current && current.status === 'completed')}}" class="reading-card">
             <view class="reading-head">
               <view class="reading-title">
-                <view class="reading-icon" aria-hidden="true">
-                  <view class="reading-icon__beam"></view>
-                  <view class="reading-icon__post"></view>
-                  <view class="reading-icon__pan reading-icon__pan--left"></view>
-                  <view class="reading-icon__pan reading-icon__pan--right"></view>
-                </view>
+                <image class="reading-icon" src="/assets/outbound/icon-scale.png" mode="aspectFit" aria-hidden="true" />
                 <text class="reading-label">{{weightLocked ? '地磅读数已锁定' : '当前地磅读数'}}</text>
               </view>
               <text wx:if="{{mock}}" class="mock-badge">模拟</text>
@@ -52,9 +47,9 @@
               <view class="reading-status-line" aria-hidden="true"></view>
               <view class="reading-status reading-status--{{readingState}}" aria-role="status">
                 <image wx:if="{{readingState === 'locked'}}" class="reading-status__icon" src="/assets/history/status-lock.png" mode="aspectFit" aria-hidden="true" />
-                <t-icon wx:elif="{{readingState === 'ok'}}" name="check-circle-filled" size="30rpx" color="#27865b" aria-hidden="true" />
-                <t-icon wx:elif="{{readingState === 'warn'}}" name="time" size="30rpx" color="#8a5a12" aria-hidden="true" />
-                <t-icon wx:else name="error-circle-filled" size="30rpx" color="#b33f35" aria-hidden="true" />
+                <image wx:elif="{{readingState === 'ok'}}" class="reading-status__icon" src="/assets/history/status-check.png" mode="aspectFit" aria-hidden="true" />
+                <image wx:elif="{{readingState === 'warn'}}" class="reading-status__icon" src="/assets/history/status-clock.png" mode="aspectFit" aria-hidden="true" />
+                <image wx:else class="reading-status__icon" src="/assets/outbound/expired-alert.png" mode="aspectFit" aria-hidden="true" />
                 <text>{{readingHint}}</text>
               </view>
               <view class="reading-status-line" aria-hidden="true"></view>
@@ -97,26 +92,36 @@
             <button class="primary-btn" bindtap="finish">完成</button>
           </view>
 
-          <view wx:elif="{{qr}}" class="qr-card">
+          <view wx:elif="{{qr}}" class="qr-card {{qrExpired ? 'qr-card--expired' : qrExpiring ? 'qr-card--expiring' : ''}}">
             <view class="card-heading">
               <image class="card-heading__icon" src="/assets/icons/qr_outline.png" mode="aspectFit" aria-hidden="true" />
               <text class="card-title">{{qrTitle}}</text>
+              <text wx:if="{{qrExpiring && !qrExpired}}" class="qr-heading-badge">即将过期</text>
             </view>
-            <view class="qr-frame">
+            <view class="qr-frame {{qrExpired ? 'qr-frame--expired' : qrExpiring ? 'qr-frame--expiring' : ''}}" bindtap="tapQRRefresh" aria-role="button" aria-disabled="{{qrExpired}}" aria-label="{{qrExpired ? '二维码已过期，请使用下方按钮刷新' : '点击二维码刷新'}}">
               <view class="qr-corner qr-corner--tl" aria-hidden="true"></view>
               <view class="qr-corner qr-corner--tr" aria-hidden="true"></view>
               <view class="qr-corner qr-corner--bl" aria-hidden="true"></view>
               <view class="qr-corner qr-corner--br" aria-hidden="true"></view>
-              <image class="qr-image" src="{{qr.image}}" mode="aspectFit" aria-label="{{qrTitle}}" />
-              <view class="qr-refresh" bindtap="regenerateQR" aria-role="button" aria-label="重新生成二维码">
+              <image class="qr-image" src="{{qr.image}}" mode="aspectFit" aria-hidden="true" />
+              <view wx:if="{{qrExpired}}" class="qr-expired-overlay" aria-hidden="true">
+                <image class="qr-expired-icon" src="/assets/outbound/expired-alert.png" mode="aspectFit" />
+                <view class="qr-expired-label">二维码已过期</view>
+              </view>
+              <view wx:else class="qr-refresh" aria-hidden="true">
                 <t-loading wx:if="{{busy}}" theme="circular" size="44rpx" />
                 <image wx:else class="qr-refresh-icon" src="/assets/icons/refresh_outline.png" mode="aspectFit" aria-hidden="true" />
               </view>
             </view>
             <view class="qr-expiry">
-              <t-icon name="time" size="28rpx" color="#a74532" aria-hidden="true" />
+              <image class="qr-expiry__icon" src="/assets/history/status-clock.png" mode="aspectFit" aria-hidden="true" />
               <text>有效期至</text>
-              <text class="qr-expiry__value">{{qrExpireText}}</text>
+              <text class="qr-expiry__value {{qrExpired ? 'qr-expiry__value--expired' : ''}}">{{qrExpireText}}</text>
+            </view>
+            <view wx:if="{{qrExpired}}" class="qr-refresh-btn {{busy ? 'qr-refresh-btn--disabled' : ''}}" bindtap="regenerateQR" aria-role="button" aria-label="刷新二维码" aria-disabled="{{busy}}">
+              <view wx:if="{{busy}}" class="qr-refresh-btn__spinner" aria-hidden="true"></view>
+              <image wx:else class="qr-refresh-btn__icon" src="/assets/outbound/refresh-white.png" mode="aspectFit" aria-hidden="true" />
+              <text>{{busy ? '正在刷新…' : '刷新二维码'}}</text>
             </view>
           </view>
 
@@ -284,17 +289,22 @@
     </view>
   </view>
 
+  <view wx:if="{{tab === 'weigh'}}" class="cityscape" aria-hidden="true">
+    <image class="cityscape__image" src="/assets/outbound/city-hills.png" mode="widthFix" />
+    <view class="cityscape__fade"></view>
+  </view>
+
   <view class="bottom-nav">
     <view class="nav-item {{tab === 'weigh' ? 'nav-item--active' : ''}}" data-tab="weigh" bindtap="changeTab" aria-role="tab" aria-selected="{{tab === 'weigh'}}">
-      <t-icon name="chart" size="38rpx" color="{{tab === 'weigh' ? '#a74532' : '#777674'}}" aria-hidden="true" />
+      <image class="nav-icon" src="{{tab === 'weigh' ? '/assets/outbound/nav-weigh-active.png' : '/assets/outbound/nav-weigh.png'}}" mode="aspectFit" aria-hidden="true" />
       <text>过磅</text>
     </view>
     <view class="nav-item {{tab === 'history' ? 'nav-item--active' : ''}}" data-tab="history" bindtap="changeTab" aria-role="tab" aria-selected="{{tab === 'history'}}">
-      <t-icon name="history" size="38rpx" color="{{tab === 'history' ? '#a74532' : '#777674'}}" aria-hidden="true" />
+      <image class="nav-icon" src="{{tab === 'history' ? '/assets/outbound/nav-history-active.png' : '/assets/outbound/nav-history.png'}}" mode="aspectFit" aria-hidden="true" />
       <text>历史记录</text>
     </view>
     <view class="nav-exit" bindtap="exit" aria-role="button">
-      <t-icon name="logout" size="38rpx" color="#777674" aria-hidden="true" />
+      <image class="nav-icon" src="/assets/outbound/nav-exit.png" mode="aspectFit" aria-hidden="true" />
       <text>退出登录</text>
     </view>
   </view>
