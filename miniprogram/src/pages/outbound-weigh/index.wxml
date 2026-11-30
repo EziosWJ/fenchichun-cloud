@@ -271,8 +271,8 @@
                   </view>
                   <view class="record-main">
                     <view class="record-main__value">
-                      <text wx:if="{{item.showNetLabel}}" class="record-net-label">净重</text>
                       <view class="record-weight-line">
+                        <text wx:if="{{item.showNetLabel}}" class="record-net-label">净重</text>
                         <text class="record-weight">{{item.mainText}}</text>
                         <text class="record-unit">吨</text>
                       </view>
