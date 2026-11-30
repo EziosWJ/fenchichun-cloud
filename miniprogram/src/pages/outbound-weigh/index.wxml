@@ -76,11 +76,11 @@
                 </view>
                 <view class="completion-row">
                   <text class="completion-key">{{current.source === 'mobile_direct' ? '首磅毛重' : '首磅皮重'}}</text>
-                  <text class="completion-value">{{firstText}} 吨</text>
+                  <text class="completion-value completion-value--weight">{{firstText}}<text class="completion-value-unit"> 吨</text></text>
                 </view>
                 <view class="completion-row">
                   <text class="completion-key">{{current.source === 'mobile_direct' ? '回磅皮重' : '回磅毛重'}}</text>
-                  <text class="completion-value">{{secondText}} 吨</text>
+                  <text class="completion-value completion-value--weight">{{secondText}}<text class="completion-value-unit"> 吨</text></text>
                 </view>
               </view>
               <view wx:if="{{message}}" class="completion-message">{{message}}</view>
