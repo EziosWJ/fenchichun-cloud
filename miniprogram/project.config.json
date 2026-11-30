@@ -19,13 +19,14 @@
         "miniprogramNpmDistDir": "./dist"
       }
     ],
-    "ignoreUploadUnusedFiles": true,
+    "ignoreUploadUnusedFiles": false,
     "compileHotReLoad": false,
     "skylineRenderEnable": false,
     "packNpmManually": true,
     "urlCheck": false,
     "es6": true,
-    "minifyWXML": true
+    "minifyWXML": true,
+    "bigPackageSizeSupport": true
   },
   "simulatorType": "wechat",
   "simulatorPluginLibVersion": {},
@@ -38,7 +39,12 @@
   "libVersion": "3.13.2",
   "packOptions": {
     "ignore": [],
-    "include": []
+    "include": [
+      {
+        "type": "folder",
+        "value": "assets"
+      }
+    ]
   },
   "appid": "wx3fb7a0287d4cd3e2"
 }
