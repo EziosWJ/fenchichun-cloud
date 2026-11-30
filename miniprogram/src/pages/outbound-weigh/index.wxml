@@ -277,9 +277,9 @@
                         <text class="record-unit">吨</text>
                       </view>
                     </view>
-                    <view wx:if="{{item.printable}}" class="print-btn" catchtap="openHistoryPrintDialog" data-id="{{item.id}}" aria-role="button" aria-label="打印单据">
+                    <view wx:if="{{item.printable}}" class="print-btn" catchtap="openHistoryPrintDialog" data-id="{{item.id}}" aria-role="button" aria-label="打印">
                       <image class="print-icon" src="/assets/history/print.png" mode="aspectFit" aria-hidden="true" />
-                      <text>打印单据</text>
+                      <text>打印</text>
                     </view>
                   </view>
                 </view>
