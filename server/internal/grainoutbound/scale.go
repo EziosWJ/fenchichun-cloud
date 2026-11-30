@@ -23,6 +23,7 @@ type ScaleClient struct {
 	username     string
 	password     string
 	defaultScale string
+	staleAfter   time.Duration
 	http         *http.Client
 	mu           sync.Mutex
 	token        string
@@ -35,6 +36,7 @@ func NewScaleClient() *ScaleClient {
 		username:     strings.TrimSpace(os.Getenv("WEIGHBRIDGE_USERNAME")),
 		password:     os.Getenv("WEIGHBRIDGE_PASSWORD"),
 		defaultScale: strings.TrimSpace(os.Getenv("WEIGHBRIDGE_SCALE_CODE")),
+		staleAfter:   scaleStaleAfterFromEnv(),
 		http:         &http.Client{Timeout: 4 * time.Second},
 	}
 	if client.baseURL == "" && strings.EqualFold(os.Getenv("APP_ENV"), "dev") {
@@ -45,6 +47,21 @@ func NewScaleClient() *ScaleClient {
 		client.defaultScale = "WB01"
 	}
 	return client
+}
+
+// scaleStaleAfterFromEnv allows deployments with modest clock skew between the
+// cloud host and the factory host to accept a device reading for longer than the
+// default five seconds. Production keeps five seconds unless explicitly set.
+func scaleStaleAfterFromEnv() time.Duration {
+	value := strings.TrimSpace(os.Getenv("WEIGHBRIDGE_STALE_AFTER"))
+	if value == "" {
+		return 5 * time.Second
+	}
+	seconds, err := strconv.Atoi(value)
+	if err != nil || seconds < 1 || seconds > 300 {
+		return 5 * time.Second
+	}
+	return time.Duration(seconds) * time.Second
 }
 
 // Read reads the latest weight. stage is kept for callers that distinguish the
@@ -88,7 +105,7 @@ func (c *ScaleClient) Read(ctx context.Context, scaleCode, stage string) (ScaleR
 		reading.Message = "重量不可用，请等待仪表上报"
 	case !reading.Stable:
 		reading.Message = "读数不稳定，请等待稳定"
-	case data.ReceivedAt != nil && time.Since(*data.ReceivedAt) > 5*time.Second:
+	case data.ReceivedAt != nil && time.Since(*data.ReceivedAt) > c.staleAfter:
 		reading.Message = "称重读数已超时"
 	case reading.Message == "":
 		reading.Available = true

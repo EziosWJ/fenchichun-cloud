@@ -1,6 +1,9 @@
 package grainoutbound
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestParseTonneString(t *testing.T) {
 	for _, tc := range []struct {
@@ -30,5 +33,19 @@ func TestFormatTonnes(t *testing.T) {
 	}
 	if got := formatTonnes(8200); got != "8.200" {
 		t.Fatalf("formatTonnes = %s", got)
+	}
+}
+
+func TestScaleStaleAfterFromEnv(t *testing.T) {
+	if got := scaleStaleAfterFromEnv(); got != 5*time.Second {
+		t.Fatalf("default stale after = %s", got)
+	}
+	t.Setenv("WEIGHBRIDGE_STALE_AFTER", "20")
+	if got := scaleStaleAfterFromEnv(); got != 20*time.Second {
+		t.Fatalf("configured stale after = %s", got)
+	}
+	t.Setenv("WEIGHBRIDGE_STALE_AFTER", "bad")
+	if got := scaleStaleAfterFromEnv(); got != 5*time.Second {
+		t.Fatalf("invalid stale after = %s", got)
 	}
 }
