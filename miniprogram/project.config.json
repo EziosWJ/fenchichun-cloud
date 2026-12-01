@@ -19,7 +19,7 @@
         "miniprogramNpmDistDir": "./dist"
       }
     ],
-    "ignoreUploadUnusedFiles": false,
+    "ignoreUploadUnusedFiles": true,
     "compileHotReLoad": false,
     "skylineRenderEnable": false,
     "packNpmManually": true,
@@ -39,12 +39,7 @@
   "libVersion": "3.13.2",
   "packOptions": {
     "ignore": [],
-    "include": [
-      {
-        "type": "folder",
-        "value": "assets"
-      }
-    ]
+    "include": []
   },
   "appid": "wx3fb7a0287d4cd3e2"
 }

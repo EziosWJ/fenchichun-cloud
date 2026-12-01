@@ -255,7 +255,8 @@
         <block wx:else>
           <view class="record-list">
             <view wx:for="{{history}}" wx:key="id" class="record-card">
-              <image class="record-type" src="{{item.type === 'first' ? '/assets/history/tag-first.png' : '/assets/history/tag-second.png'}}" mode="aspectFit" aria-label="{{item.type === 'first' ? '首磅' : '回磅'}}" />
+              <image wx:if="{{item.type === 'first'}}" class="record-type" src="/assets/history/tag-first.png" mode="aspectFit" aria-label="首磅" />
+              <image wx:else class="record-type" src="/assets/history/tag-second.png" mode="aspectFit" aria-label="回磅" />
               <view class="record-body">
                 <view class="record-head">
                   <view class="record-top">
@@ -315,17 +316,19 @@
   </view>
 
   <view wx:if="{{tab === 'weigh'}}" class="cityscape" aria-hidden="true">
-    <image class="cityscape__image" src="/assets/outbound/city-hills.png" mode="widthFix" />
+    <image class="cityscape__image" src="/assets/outbound/city-hills.jpg" mode="widthFix" />
     <view class="cityscape__fade"></view>
   </view>
 
   <view class="bottom-nav">
     <view class="nav-item {{tab === 'weigh' ? 'nav-item--active' : ''}}" data-tab="weigh" bindtap="changeTab" aria-role="tab" aria-selected="{{tab === 'weigh'}}">
-      <image class="nav-icon" src="{{tab === 'weigh' ? '/assets/outbound/nav-weigh-active.png' : '/assets/outbound/nav-weigh.png'}}" mode="aspectFit" aria-hidden="true" />
+      <image wx:if="{{tab === 'weigh'}}" class="nav-icon" src="/assets/outbound/nav-weigh-active.png" mode="aspectFit" aria-hidden="true" />
+      <image wx:else class="nav-icon" src="/assets/outbound/nav-weigh.png" mode="aspectFit" aria-hidden="true" />
       <text>过磅</text>
     </view>
     <view class="nav-item {{tab === 'history' ? 'nav-item--active' : ''}}" data-tab="history" bindtap="changeTab" aria-role="tab" aria-selected="{{tab === 'history'}}">
-      <image class="nav-icon" src="{{tab === 'history' ? '/assets/outbound/nav-history-active.png' : '/assets/outbound/nav-history.png'}}" mode="aspectFit" aria-hidden="true" />
+      <image wx:if="{{tab === 'history'}}" class="nav-icon" src="/assets/outbound/nav-history-active.png" mode="aspectFit" aria-hidden="true" />
+      <image wx:else class="nav-icon" src="/assets/outbound/nav-history.png" mode="aspectFit" aria-hidden="true" />
       <text>历史记录</text>
     </view>
     <view class="nav-exit" bindtap="exit" aria-role="button">

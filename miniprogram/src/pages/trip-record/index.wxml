@@ -90,7 +90,7 @@
 
     <block wx:else>
       <view class="record-hero record-hero--{{hero.tone || 'default'}} record-hero--size-{{hero.size || 'md'}} record-hero--dot-{{hero.dotTone || 'brand'}}">
-        <image class="record-hero__bg" src="/ui-kit/record-top-bg.png" mode="aspectFill" aria-hidden="true" />
+        <image class="record-hero__bg" src="/ui-kit/record-top-bg.jpg" mode="aspectFill" aria-hidden="true" />
         <view class="record-hero__label"><view class="record-hero__dot"></view>{{hero.label}}</view>
         <view class="record-hero__value record-hero__value--{{hero.size || 'md'}}">
           <text>{{hero.value}}</text>
