@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,14 +28,51 @@ var (
 	ErrHandoff      = errors.New("二维码已失效，请重新生成")
 	ErrTerminated   = errors.New("首磅任务已终止，请重新首磅")
 	ErrLockedWeight = errors.New("厂端回传重量与手机锁定值不一致")
+	ErrAdmission    = errors.New("请先扫描称重二维码")
 )
+
+// ScaleBusyError carries the remaining hold time so the mobile and factory can
+// display the same countdown without trusting their local clocks.
+type ScaleBusyError struct{ Remaining time.Duration }
+
+func (e *ScaleBusyError) Error() string {
+	if e.Remaining <= 0 {
+		return "称重台使用中，请稍后再试"
+	}
+	return "称重台使用中，" + formatRemaining(e.Remaining)
+}
+
+// ClaimNotExpiredError prevents a supervisor from releasing a hold while the
+// factory is still inside its five-minute claim window.
+type ClaimNotExpiredError struct{ Remaining time.Duration }
+
+func (e *ClaimNotExpiredError) Error() string {
+	if e.Remaining <= 0 {
+		return "厂端处理已超时，可以强制释放"
+	}
+	return "厂端处理尚未超时，" + formatRemaining(e.Remaining) + "后可强制释放"
+}
+
+func formatRemaining(d time.Duration) string {
+	total := int64(d / time.Second)
+	if total < 0 {
+		total = 0
+	}
+	return fmt.Sprintf("剩余 %d 分 %d 秒", total/60, total%60)
+}
 
 const (
 	outboundRoleCode = "GRAIN_OUT"
 	distillerCode    = "C-M-0006"
 	businessZone     = "Asia/Shanghai"
 	sessionTTL       = 6 * time.Hour
-	qrTTL            = 10 * time.Minute
+
+	holdTTLConfigKey = "grain.outbound-hold-ttl-minutes"
+	holdTTLDefault   = 10 * time.Minute
+	claimTimeout     = 5 * time.Minute
+
+	admissionPrefix = "fc-admit:"
+	handoffPrefix   = "fc-handoff:"
 
 	statusFirstQRReady   = "first_qr_ready"
 	statusFirstScanning  = "first_scanning"
@@ -51,6 +90,11 @@ const (
 	handoffFailed     = "failed"
 	handoffSuperseded = "superseded"
 	handoffExpired    = "expired"
+
+	holdHeld     = "held"
+	holdClaimed  = "claimed"
+	holdReleased = "released"
+	holdExpired  = "expired"
 )
 
 var activeStatuses = []string{
@@ -94,12 +138,275 @@ func (r *Repository) UserName(ctx context.Context, userID int64) (string, error)
 	return name, err
 }
 
-// Current expires only a first QR that was never scanned. Once a factory task
-// exists, the session stays visible and cannot be replaced by a new first weigh
-// until the factory reports a termination.
-func (r *Repository) Current(ctx context.Context, userID int64) (*Weighing, error) {
+// Admission returns the permanent admission QR for this account, creating it on
+// first use. The token is stored in plaintext because the owner must be able to
+// display the same fixed QR again after restarting the mini program.
+func (r *Repository) Admission(ctx context.Context, account Account) (*Admission, error) {
+	var row admissionRow
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("user_id = ?", account.UserID).Take(&row).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			token, tokenErr := randomToken()
+			if tokenErr != nil {
+				return tokenErr
+			}
+			if err := tx.Exec(`INSERT INTO grain_outbound_admission
+				(user_id, token, plate, party_code, site_code, scale_code, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+				ON CONFLICT (user_id) DO NOTHING`,
+				account.UserID, token, account.Plate, account.PartyCode,
+				account.SiteCode, account.ScaleCode).Error; err != nil {
+				return err
+			}
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("user_id = ?", account.UserID).Take(&row).Error; err != nil {
+				return err
+			}
+		} else if err != nil {
+			return err
+		}
+		if row.Plate != account.Plate || row.PartyCode != account.PartyCode ||
+			row.SiteCode != account.SiteCode || row.ScaleCode != account.ScaleCode {
+			if err := tx.Table("grain_outbound_admission").Where("id = ?", row.ID).
+				Updates(map[string]any{
+					"plate": account.Plate, "party_code": account.PartyCode,
+					"site_code": account.SiteCode, "scale_code": account.ScaleCode,
+					"updated_at": time.Now(),
+				}).Error; err != nil {
+				return err
+			}
+			row.Plate, row.PartyCode = account.Plate, account.PartyCode
+			row.SiteCode, row.ScaleCode = account.SiteCode, account.ScaleCode
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &Admission{
+		QRValue:  admissionPrefix + row.Token,
+		Admitted: row.AdmittedAt != nil, AdmittedAt: row.AdmittedAt,
+	}, nil
+}
+
+// ClaimAdmission consumes an admission QR at the factory scanner. The QR itself
+// does not expire; each successful scan refreshes the admitted snapshot, and the
+// snapshot is cleared when the mobile creates a weighing QR.
+func (r *Repository) ClaimAdmission(ctx context.Context, token, siteCode, scaleCode string) (AdmissionClaimResponse, error) {
+	token = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(token), admissionPrefix))
+	if token == "" {
+		return AdmissionClaimResponse{}, ErrAdmission
+	}
+	var result AdmissionClaimResponse
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var row admissionRow
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("token = ?", token).Take(&row).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrAdmission
+		}
+		if err != nil {
+			return err
+		}
+		if row.SiteCode != strings.TrimSpace(siteCode) || row.ScaleCode != strings.TrimSpace(scaleCode) {
+			return ErrAdmission
+		}
+		var account struct {
+			Plate   string
+			Enabled bool
+		}
+		if err := tx.Table("grain_outbound_account").
+			Select("plate, enabled").Where("user_id = ?", row.UserID).Take(&account).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAdmission
+			}
+			return err
+		}
+		if !account.Enabled || account.Plate != row.Plate {
+			return ErrAdmission
+		}
+		var partyName string
+		if err := tx.Table("wb_cloud_party").Select("COALESCE(name, '')").
+			Where("code = ?", row.PartyCode).Scan(&partyName).Error; err != nil {
+			return err
+		}
+		now := time.Now()
+		if err := tx.Table("grain_outbound_admission").Where("id = ?", row.ID).
+			Updates(map[string]any{"admitted_at": now, "updated_at": now}).Error; err != nil {
+			return err
+		}
+		var mobileAccount string
+		if err := tx.Table("sys_user").Select("COALESCE(NULLIF(nickname, ''), username)").
+			Where("id = ?", row.UserID).Scan(&mobileAccount).Error; err != nil {
+			return err
+		}
+		result = AdmissionClaimResponse{
+			Plate: row.Plate, PartyCode: row.PartyCode, PartyName: partyName,
+			MobileAccount: mobileAccount, SiteCode: row.SiteCode, ScaleCode: row.ScaleCode,
+			AdmittedAt: now, Message: "称重二维码扫描成功",
+		}
+		return nil
+	})
+	return result, err
+}
+
+// HoldStatus returns the single live hold on a scale. Expired holds are released
+// first so both the phone and the factory workstation observe the same state.
+func (r *Repository) HoldStatus(ctx context.Context, siteCode, scaleCode string, viewerUserID int64) (*ScaleHoldView, error) {
 	now := time.Now()
-	if err := r.expireUnscannedFirst(ctx, r.db, userID, now); err != nil {
+	if err := r.releaseExpiredHolds(ctx, r.db, siteCode, scaleCode, now); err != nil {
+		return nil, err
+	}
+	var row holdViewRow
+	err := r.db.WithContext(ctx).Table("grain_outbound_scale_hold h").
+		Select(`h.id, h.site_code, h.scale_code, h.user_id, h.weighing_id, h.action,
+			h.status, h.weight_milli_tonne, h.locked_at, h.expires_at, h.claimed_at,
+			COALESCE(w.plate, '') AS plate,
+			COALESCE(NULLIF(u.nickname, ''), u.username, '') AS mobile_account`).
+		Joins("LEFT JOIN sys_user u ON u.id = h.user_id").
+		Joins("LEFT JOIN grain_outbound_weighing w ON w.id = h.weighing_id").
+		Where("h.site_code = ? AND h.scale_code = ? AND h.status IN ?",
+			siteCode, scaleCode, []string{holdHeld, holdClaimed}).
+		Order("h.id DESC").Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	remaining := int64(row.ExpiresAt.Sub(now) / time.Second)
+	claimElapsed := int64(0)
+	claimExpired := false
+	if row.Status == holdClaimed && row.ClaimedAt != nil {
+		claimElapsed = int64(now.Sub(*row.ClaimedAt) / time.Second)
+		if claimElapsed < 0 {
+			claimElapsed = 0
+		}
+		deadline := row.ClaimedAt.Add(claimTimeout)
+		remaining = int64(deadline.Sub(now) / time.Second)
+		claimExpired = remaining <= 0
+	}
+	if remaining < 0 {
+		remaining = 0
+	}
+	return &ScaleHoldView{
+		Active: true, Mine: viewerUserID != 0 && row.UserID == viewerUserID,
+		ID: row.ID, WeighingID: row.WeighingID, Action: row.Action, Status: row.Status,
+		Plate: row.Plate, MobileAccount: row.MobileAccount,
+		WeightMilliTonne: row.WeightMilliTonne, LockedAt: &row.LockedAt,
+		ExpiresAt: &row.ExpiresAt, ClaimedAt: row.ClaimedAt,
+		RemainingSeconds: remaining, ClaimElapsedSeconds: claimElapsed,
+		ClaimExpired:    claimExpired,
+		CanForceRelease: row.Status == holdHeld || claimExpired,
+	}, nil
+}
+
+// HoldTTL reads 配置管理 → 手机称重码占用有效期. Invalid or missing values fall
+// back to ten minutes and are clamped to the documented 1-60 minute range.
+func (r *Repository) HoldTTL(ctx context.Context) time.Duration {
+	var raw string
+	err := r.db.WithContext(ctx).Table("sys_config").Select("config_value").
+		Where("config_key = ? AND deleted = 0 AND status = 1", holdTTLConfigKey).
+		Scan(&raw).Error
+	if err != nil {
+		return holdTTLDefault
+	}
+	minutes, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || minutes < 1 || minutes > 60 {
+		return holdTTLDefault
+	}
+	return time.Duration(minutes) * time.Minute
+}
+
+// ForceReleaseHold is the supervisor escape hatch. An unscanned hold can be
+// released immediately; a claimed hold may only be released after the factory
+// claim timeout. It only releases the scale lease: an existing factory
+// awaiting_second task is a business record and must be terminated explicitly
+// by the operator, not as a side effect of releasing the scale.
+func (r *Repository) ForceReleaseHold(ctx context.Context, siteCode, scaleCode, reason, operator string) error {
+	reason = strings.TrimSpace(reason)
+	operator = strings.TrimSpace(operator)
+	if operator != "" {
+		reason = "操作员[" + operator + "]：" + reason
+	}
+	now := time.Now()
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := r.lockScale(ctx, tx, siteCode, scaleCode); err != nil {
+			return err
+		}
+		if err := r.releaseExpiredHolds(ctx, tx, siteCode, scaleCode, now); err != nil {
+			return err
+		}
+		hold, err := r.activeHoldTx(ctx, tx, siteCode, scaleCode)
+		if err != nil {
+			return err
+		}
+		if hold == nil {
+			return nil
+		}
+		if hold.Status == holdClaimed {
+			deadline := now
+			if hold.ClaimedAt != nil {
+				deadline = hold.ClaimedAt.Add(claimTimeout)
+			}
+			if deadline.After(now) {
+				return &ClaimNotExpiredError{Remaining: deadline.Sub(now)}
+			}
+		}
+		var weighing struct {
+			Status string
+		}
+		if err := tx.Table("grain_outbound_weighing").
+			Select("status").Where("id = ?", hold.WeighingID).Take(&weighing).Error; err != nil {
+			return err
+		}
+		if err := tx.Table("grain_outbound_scale_hold").Where("id = ?", hold.ID).
+			Updates(map[string]any{
+				"status": holdReleased, "released_at": now,
+				"release_reason": reason, "updated_at": now,
+			}).Error; err != nil {
+			return err
+		}
+		switch hold.Action {
+		case "first":
+			if weighing.Status == statusFirstQRReady || weighing.Status == statusFirstScanning {
+				if err := tx.Table("grain_outbound_weighing").Where("id = ?", hold.WeighingID).
+					Updates(map[string]any{
+						"status": statusExpired, "message": reason,
+						"expires_at": nil, "updated_at": now,
+					}).Error; err != nil {
+					return err
+				}
+			}
+		case "second":
+			if weighing.Status == statusSecondQRReady || weighing.Status == statusSecondScanning {
+				if err := tx.Table("grain_outbound_weighing").Where("id = ?", hold.WeighingID).
+					Updates(map[string]any{
+						"status":                    statusFirstRecorded,
+						"second_weight_milli_tonne": 0,
+						"second_at":                 nil,
+						"net_milli_tonne":           0,
+						"message":                   reason,
+						"updated_at":                now,
+					}).Error; err != nil {
+					return err
+				}
+			}
+		}
+		return r.supersedeHandoffs(ctx, tx, hold.WeighingID, hold.Action, now)
+	})
+}
+
+// Current expires only unscanned QR rows. Once a factory task exists, the
+// session stays visible and cannot be replaced by a new first weigh until the
+// factory reports a termination.
+func (r *Repository) Current(ctx context.Context, account Account) (*Weighing, error) {
+	now := time.Now()
+	if err := r.releaseExpiredHolds(ctx, r.db, account.SiteCode, account.ScaleCode, now); err != nil {
+		return nil, err
+	}
+	if err := r.expireUnscannedFirst(ctx, r.db, account.UserID, now); err != nil {
 		return nil, err
 	}
 	var row Weighing
@@ -113,8 +420,9 @@ func (r *Repository) Current(ctx context.Context, userID int64) (*Weighing, erro
 			w.factory_task_no, w.capture_status, w.message, w.expires_at`).
 		Joins("LEFT JOIN wb_cloud_party p ON p.code = w.party_code").
 		Joins("LEFT JOIN wb_cloud_site s ON s.code = w.site_code").
-		Where("w.user_id = ?", userID).
-		Order("w.id DESC").Limit(1).Scan(&row).Error
+		Where("w.user_id = ?", account.UserID).
+		Order("CASE WHEN w.status IN ('first_qr_ready','first_scanning','first_recorded','second_qr_ready','second_scanning') THEN 0 ELSE 1 END, w.id DESC").
+		Limit(1).Scan(&row).Error
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +459,12 @@ func (r *Repository) History(ctx context.Context, userID int64, q HistoryQuery) 
 	}
 	base := r.db.WithContext(ctx).Table("grain_outbound_weighing").
 		Where("user_id = ?", userID).
-		Where("status NOT IN ?", []string{statusCancelled, statusTerminated, statusExpired})
+		Where("status NOT IN ?", []string{statusCancelled, statusTerminated})
+	if q.Status == "" {
+		// Expired QR attempts are retained for audit but kept out of the
+		// default history; the mobile can request status=expired explicitly.
+		base = base.Where("status <> ?", statusExpired)
+	}
 	if q.From != nil {
 		base = base.Where(historyTime+" >= ?", *q.From)
 	}
@@ -171,6 +484,8 @@ func (r *Repository) History(ctx context.Context, userID int64, q HistoryQuery) 
 		})
 	case "completed":
 		base = base.Where("status = ?", statusCompleted)
+	case "expired":
+		base = base.Where("status = ?", statusExpired)
 	}
 
 	var summary struct {
@@ -203,12 +518,56 @@ func (r *Repository) History(ctx context.Context, userID int64, q HistoryQuery) 
 }
 
 func (r *Repository) CreateFirstQR(ctx context.Context, account Account, weight int64, at time.Time) (*Weighing, error) {
+	ttl := r.HoldTTL(ctx)
 	token, tokenHash, err := newHandoffToken()
 	if err != nil {
 		return nil, err
 	}
 	var weighingID int64
+	var qrExpiresAt time.Time
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := r.lockScale(ctx, tx, account.SiteCode, account.ScaleCode); err != nil {
+			return err
+		}
+		if err := r.releaseExpiredHolds(ctx, tx, account.SiteCode, account.ScaleCode, at); err != nil {
+			return err
+		}
+		hold, err := r.activeHoldTx(ctx, tx, account.SiteCode, account.ScaleCode)
+		if err != nil {
+			return err
+		}
+		if hold != nil {
+			if hold.UserID != account.UserID {
+				return &ScaleBusyError{Remaining: hold.ExpiresAt.Sub(at)}
+			}
+			if hold.Action != "first" {
+				return ErrActive
+			}
+			var status string
+			if err := tx.Table("grain_outbound_weighing").Select("status").
+				Where("id = ?", hold.WeighingID).Scan(&status).Error; err != nil {
+				return err
+			}
+			if status != statusFirstQRReady {
+				return ErrConflict
+			}
+			weighingID, qrExpiresAt = hold.WeighingID, hold.ExpiresAt
+			if err := tx.Table("grain_outbound_weighing").Where("id = ?", weighingID).
+				Updates(map[string]any{
+					"plate": account.Plate, "party_code": account.PartyCode,
+					"site_code": account.SiteCode, "scale_code": account.ScaleCode,
+					"updated_at": at, "message": "",
+				}).Error; err != nil {
+				return err
+			}
+			if err := r.supersedeHandoffs(ctx, tx, weighingID, "first", at); err != nil {
+				return err
+			}
+			return r.insertHandoffAt(ctx, tx, weighingID, "first", tokenHash, at, qrExpiresAt)
+		}
+
+		// A first_qr_ready row without a hold can only be legacy data. Expire it
+		// before creating the new exclusive hold.
 		if err := r.expireUnscannedFirst(ctx, tx, account.UserID, at); err != nil {
 			return err
 		}
@@ -220,35 +579,41 @@ func (r *Repository) CreateFirstQR(ctx context.Context, account Account, weight 
 			if existing.Status != statusFirstQRReady {
 				return ErrActive
 			}
-			weighingID = existing.ID
-			if err := tx.Table("grain_outbound_weighing").Where("id = ?", weighingID).
+			if err := tx.Table("grain_outbound_weighing").Where("id = ?", existing.ID).
 				Updates(map[string]any{
-					"plate":                    account.Plate,
-					"party_code":               account.PartyCode,
-					"site_code":                account.SiteCode,
-					"scale_code":               account.ScaleCode,
-					"first_weight_milli_tonne": weight,
-					"first_at":                 at,
-					"expires_at":               at.Add(sessionTTL),
-					"updated_at":               at,
-					"message":                  "",
+					"status": statusExpired, "expires_at": nil,
+					"message": "首磅二维码已过期，请重新扫描称重二维码后再生成", "updated_at": at,
 				}).Error; err != nil {
 				return err
 			}
-			if err := r.supersedeHandoffs(ctx, tx, weighingID, "first", at); err != nil {
-				return err
-			}
-		} else {
-			if err := tx.Raw(`INSERT INTO grain_outbound_weighing
-				(user_id, plate, party_code, site_code, scale_code, first_weight_milli_tonne, first_at,
-				 status, source, expires_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'mobile_scan', ?, ?) RETURNING id`,
-				account.UserID, account.Plate, account.PartyCode, account.SiteCode, account.ScaleCode,
-				weight, at, statusFirstQRReady, at.Add(sessionTTL), at).Scan(&weighingID).Error; err != nil {
+			if err := r.supersedeHandoffs(ctx, tx, existing.ID, "first", at); err != nil {
 				return err
 			}
 		}
-		return r.insertHandoff(ctx, tx, weighingID, "first", tokenHash, at, qrTTL)
+		if weight <= 0 {
+			return ErrWeight
+		}
+		if err := r.consumeAdmission(ctx, tx, account); err != nil {
+			return err
+		}
+		expires := at.Add(ttl)
+		if err := tx.Raw(`INSERT INTO grain_outbound_weighing
+			(user_id, plate, party_code, site_code, scale_code, first_weight_milli_tonne, first_at,
+			 status, source, expires_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'mobile_scan', ?, ?) RETURNING id`,
+			account.UserID, account.Plate, account.PartyCode, account.SiteCode, account.ScaleCode,
+			weight, at, statusFirstQRReady, expires, at).Scan(&weighingID).Error; err != nil {
+			return err
+		}
+		if err := r.insertHold(ctx, tx, holdRow{
+			SiteCode: account.SiteCode, ScaleCode: account.ScaleCode,
+			UserID: account.UserID, WeighingID: weighingID, Action: "first",
+			WeightMilliTonne: weight, LockedAt: at, ExpiresAt: expires,
+		}); err != nil {
+			return err
+		}
+		qrExpiresAt = expires
+		return r.insertHandoffAt(ctx, tx, weighingID, "first", tokenHash, at, qrExpiresAt)
 	})
 	if err != nil {
 		return nil, err
@@ -257,17 +622,55 @@ func (r *Repository) CreateFirstQR(ctx context.Context, account Account, weight 
 	if err != nil {
 		return nil, err
 	}
-	current.QR = &HandoffQR{Value: "fc-handoff:" + token, ExpiresAt: at.Add(qrTTL)}
+	current.QR = &HandoffQR{Value: handoffPrefix + token, ExpiresAt: qrExpiresAt}
 	return current, nil
 }
 
 func (r *Repository) CreateSecondQR(ctx context.Context, account Account, weight int64, at time.Time) (*Weighing, error) {
+	ttl := r.HoldTTL(ctx)
 	token, tokenHash, err := newHandoffToken()
 	if err != nil {
 		return nil, err
 	}
 	var weighingID int64
+	var qrExpiresAt time.Time
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := r.lockScale(ctx, tx, account.SiteCode, account.ScaleCode); err != nil {
+			return err
+		}
+		if err := r.releaseExpiredHolds(ctx, tx, account.SiteCode, account.ScaleCode, at); err != nil {
+			return err
+		}
+		hold, err := r.activeHoldTx(ctx, tx, account.SiteCode, account.ScaleCode)
+		if err != nil {
+			return err
+		}
+		if hold != nil {
+			if hold.UserID != account.UserID {
+				return &ScaleBusyError{Remaining: hold.ExpiresAt.Sub(at)}
+			}
+			if hold.Action != "second" {
+				return ErrActive
+			}
+			var status string
+			if err := tx.Table("grain_outbound_weighing").Select("status").
+				Where("id = ?", hold.WeighingID).Scan(&status).Error; err != nil {
+				return err
+			}
+			if status != statusSecondQRReady {
+				return ErrConflict
+			}
+			weighingID, qrExpiresAt = hold.WeighingID, hold.ExpiresAt
+			if err := tx.Table("grain_outbound_weighing").Where("id = ?", weighingID).
+				Updates(map[string]any{"updated_at": at, "message": ""}).Error; err != nil {
+				return err
+			}
+			if err := r.supersedeHandoffs(ctx, tx, weighingID, "second", at); err != nil {
+				return err
+			}
+			return r.insertHandoffAt(ctx, tx, weighingID, "second", tokenHash, at, qrExpiresAt)
+		}
+
 		existing, err := r.activeTx(ctx, tx, account.UserID)
 		if err != nil {
 			return err
@@ -285,6 +688,9 @@ func (r *Repository) CreateSecondQR(ctx context.Context, account Account, weight
 			return ErrWeight
 		}
 		weighingID = existing.ID
+		if err := r.consumeAdmission(ctx, tx, account); err != nil {
+			return err
+		}
 		if err := tx.Table("grain_outbound_weighing").Where("id = ?", weighingID).
 			Updates(map[string]any{
 				"status":                    statusSecondQRReady,
@@ -295,10 +701,19 @@ func (r *Repository) CreateSecondQR(ctx context.Context, account Account, weight
 			}).Error; err != nil {
 			return err
 		}
+		expires := at.Add(ttl)
+		if err := r.insertHold(ctx, tx, holdRow{
+			SiteCode: account.SiteCode, ScaleCode: account.ScaleCode,
+			UserID: account.UserID, WeighingID: weighingID, Action: "second",
+			WeightMilliTonne: weight, LockedAt: at, ExpiresAt: expires,
+		}); err != nil {
+			return err
+		}
 		if err := r.supersedeHandoffs(ctx, tx, weighingID, "second", at); err != nil {
 			return err
 		}
-		return r.insertHandoff(ctx, tx, weighingID, "second", tokenHash, at, qrTTL)
+		qrExpiresAt = expires
+		return r.insertHandoffAt(ctx, tx, weighingID, "second", tokenHash, at, qrExpiresAt)
 	})
 	if err != nil {
 		return nil, err
@@ -307,16 +722,37 @@ func (r *Repository) CreateSecondQR(ctx context.Context, account Account, weight
 	if err != nil {
 		return nil, err
 	}
-	current.QR = &HandoffQR{Value: "fc-handoff:" + token, ExpiresAt: at.Add(qrTTL)}
+	current.QR = &HandoffQR{Value: handoffPrefix + token, ExpiresAt: qrExpiresAt}
 	return current, nil
 }
 
-// Cancel only releases a QR that has not been scanned. After the factory has a
-// task, cancellation belongs to the factory PC.
-func (r *Repository) Cancel(ctx context.Context, userID int64) error {
+// Cancel releases an unscanned hold immediately. After the factory has claimed
+// the handoff, cancellation belongs to the factory workstation.
+func (r *Repository) Cancel(ctx context.Context, account Account) error {
 	now := time.Now()
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		existing, err := r.activeTx(ctx, tx, userID)
+		if err := r.lockScale(ctx, tx, account.SiteCode, account.ScaleCode); err != nil {
+			return err
+		}
+		if err := r.releaseExpiredHolds(ctx, tx, account.SiteCode, account.ScaleCode, now); err != nil {
+			return err
+		}
+		hold, err := r.activeHoldTx(ctx, tx, account.SiteCode, account.ScaleCode)
+		if err != nil {
+			return err
+		}
+		if hold != nil {
+			if hold.UserID != account.UserID || hold.Status != holdHeld {
+				return ErrConflict
+			}
+			if err := r.releaseHoldForWeighing(ctx, tx, hold, "用户取消占用", now); err != nil {
+				return err
+			}
+			return r.supersedeHandoffs(ctx, tx, hold.WeighingID, hold.Action, now)
+		}
+
+		// Legacy fallback: rows created before scale holds existed.
+		existing, err := r.activeTx(ctx, tx, account.UserID)
 		if err != nil || existing == nil {
 			return err
 		}
@@ -339,8 +775,6 @@ func (r *Repository) Cancel(ctx context.Context, userID int64) error {
 				return err
 			}
 			return r.supersedeHandoffs(ctx, tx, existing.ID, "second", now)
-		case statusFirstScanning, statusSecondScanning:
-			return ErrConflict
 		default:
 			return ErrConflict
 		}
@@ -352,6 +786,10 @@ func (r *Repository) Claim(ctx context.Context, token, siteCode, scaleCode strin
 	var result ClaimResponse
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
+		siteCode, scaleCode = strings.TrimSpace(siteCode), strings.TrimSpace(scaleCode)
+		if err := r.releaseExpiredHolds(ctx, tx, siteCode, scaleCode, now); err != nil {
+			return err
+		}
 		var handoff handoffRow
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("token_hash = ?", tokenHash).Take(&handoff).Error; err != nil {
@@ -363,14 +801,14 @@ func (r *Repository) Claim(ctx context.Context, token, siteCode, scaleCode strin
 		if handoff.Status != handoffIssued && handoff.Status != handoffClaimed && handoff.Status != handoffCompleted && handoff.Status != handoffFailed {
 			return ErrHandoff
 		}
-		if handoff.Status != handoffCompleted && handoff.ExpiresAt.Before(now) {
+		if (handoff.Status == handoffIssued || handoff.Status == handoffFailed) && handoff.ExpiresAt.Before(now) {
 			return ErrHandoff
 		}
 		var weighing Weighing
 		if err := tx.Table("grain_outbound_weighing").Where("id = ?", handoff.WeighingID).Take(&weighing).Error; err != nil {
 			return err
 		}
-		if weighing.SiteCode != strings.TrimSpace(siteCode) || weighing.ScaleCode != strings.TrimSpace(scaleCode) {
+		if weighing.SiteCode != siteCode || weighing.ScaleCode != scaleCode {
 			return ErrHandoff
 		}
 		if handoff.Status != handoffCompleted {
@@ -379,6 +817,32 @@ func (r *Repository) Claim(ctx context.Context, token, siteCode, scaleCode strin
 			}
 			if handoff.Action == "second" && weighing.Status != statusSecondQRReady && weighing.Status != statusSecondScanning {
 				return ErrConflict
+			}
+		}
+		var hold *holdRow
+		if handoff.Status != handoffCompleted {
+			var row holdRow
+			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("weighing_id = ? AND action = ? AND status IN ?", weighing.ID, handoff.Action, []string{holdHeld, holdClaimed}).
+				Order("id DESC").Take(&row).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrHandoff
+			}
+			if err != nil {
+				return err
+			}
+			if row.SiteCode != siteCode || row.ScaleCode != scaleCode {
+				return ErrHandoff
+			}
+			hold = &row
+			if hold.Status == holdHeld {
+				if hold.ExpiresAt.Before(now) {
+					return ErrHandoff
+				}
+				if err := tx.Table("grain_outbound_scale_hold").Where("id = ?", hold.ID).
+					Updates(map[string]any{"status": holdClaimed, "claimed_at": now, "updated_at": now}).Error; err != nil {
+					return err
+				}
 			}
 		}
 		claimStatus := handoff.Status
@@ -402,6 +866,10 @@ func (r *Repository) Claim(ctx context.Context, token, siteCode, scaleCode strin
 			Where("id = ?", weighingUserID(tx, weighing.ID)).Scan(&account).Error; err != nil {
 			return err
 		}
+		expiresAt := handoff.ExpiresAt
+		if hold != nil {
+			expiresAt = hold.ExpiresAt
+		}
 		result = ClaimResponse{
 			HandoffID: handoff.ID, WeighingID: weighing.ID, Action: handoff.Action,
 			Status: claimStatus, Plate: weighing.Plate, PartyCode: weighing.PartyCode,
@@ -409,7 +877,7 @@ func (r *Repository) Claim(ctx context.Context, token, siteCode, scaleCode strin
 			SiteCode: weighing.SiteCode, ScaleCode: weighing.ScaleCode,
 			FactoryTaskNo: weighing.FactoryTaskNo, FirstWeightMilliTonne: weighing.FirstWeightMilliTonne,
 			FirstAt: weighing.FirstAt, SecondWeightMilliTonne: weighing.SecondWeightMilliTonne,
-			SecondAt: weighing.SecondAt, ExpiresAt: handoff.ExpiresAt,
+			SecondAt: weighing.SecondAt, ExpiresAt: expiresAt,
 		}
 		return nil
 	})
@@ -417,12 +885,26 @@ func (r *Repository) Claim(ctx context.Context, token, siteCode, scaleCode strin
 }
 
 func (r *Repository) Result(ctx context.Context, in ResultRequest) error {
-	tokenHash := hashToken(in.Token)
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
 		var handoff handoffRow
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("token_hash = ?", tokenHash).Take(&handoff).Error; err != nil {
+		var err error
+		if strings.TrimSpace(in.Token) != "" {
+			tokenHash := hashToken(in.Token)
+			err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("token_hash = ?", tokenHash).Take(&handoff).Error
+		} else if in.WeighingID > 0 {
+			// Factory-side reconciliation after a stuck claim. The public
+			// handoff token is not stored on the factory PC, so the cloud finds
+			// the latest handoff for the weighing/action and applies the same
+			// locked-weight checks as a token result.
+			err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("weighing_id = ? AND action = ?", in.WeighingID, strings.TrimSpace(in.Action)).
+				Order("id DESC").Take(&handoff).Error
+		} else {
+			return ErrHandoff
+		}
+		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrHandoff
 			}
@@ -444,6 +926,10 @@ func (r *Repository) Result(ctx context.Context, in ResultRequest) error {
 		if weighing.SiteCode != strings.TrimSpace(in.SiteCode) || weighing.ScaleCode != strings.TrimSpace(in.ScaleCode) {
 			return ErrHandoff
 		}
+		hold, err := r.holdForWeighingTx(ctx, tx, weighing.ID, handoff.Action)
+		if err != nil {
+			return err
+		}
 		resultJSON, _ := json.Marshal(in)
 		switch strings.TrimSpace(in.Status) {
 		case "failed":
@@ -451,15 +937,32 @@ func (r *Repository) Result(ctx context.Context, in ResultRequest) error {
 				Updates(map[string]any{"status": handoffFailed, "result": resultJSON, "updated_at": now, "completed_at": now}).Error; err != nil {
 				return err
 			}
-			status := statusFirstQRReady
+			if err := r.releaseHoldTx(ctx, tx, hold, "厂端采集失败", now); err != nil {
+				return err
+			}
 			if handoff.Action == "second" {
-				status = statusSecondQRReady
+				return tx.Table("grain_outbound_weighing").Where("id = ?", weighing.ID).
+					Updates(map[string]any{
+						"status":                    statusFirstRecorded,
+						"second_weight_milli_tonne": 0,
+						"second_at":                 nil,
+						"net_milli_tonne":           0,
+						"message":                   in.Message,
+						"expires_at":                weighing.FirstAt.Add(sessionTTL),
+						"updated_at":                now,
+					}).Error
 			}
 			return tx.Table("grain_outbound_weighing").Where("id = ?", weighing.ID).
-				Updates(map[string]any{"status": status, "message": in.Message, "updated_at": now}).Error
+				Updates(map[string]any{
+					"status": statusExpired, "message": in.Message,
+					"expires_at": nil, "updated_at": now,
+				}).Error
 		case "terminated":
 			if err := tx.Table("grain_outbound_handoff").Where("id = ?", handoff.ID).
 				Updates(map[string]any{"status": handoffCompleted, "result": resultJSON, "updated_at": now, "completed_at": now}).Error; err != nil {
+				return err
+			}
+			if err := r.releaseHoldTx(ctx, tx, hold, "厂端终止", now); err != nil {
 				return err
 			}
 			return tx.Table("grain_outbound_weighing").Where("id = ?", weighing.ID).
@@ -476,6 +979,9 @@ func (r *Repository) Result(ctx context.Context, in ResultRequest) error {
 			}
 			if err := tx.Table("grain_outbound_handoff").Where("id = ?", handoff.ID).
 				Updates(map[string]any{"status": handoffCompleted, "result": resultJSON, "updated_at": now, "completed_at": now}).Error; err != nil {
+				return err
+			}
+			if err := r.releaseHoldTx(ctx, tx, hold, "厂端已确认首磅", now); err != nil {
 				return err
 			}
 			lockedAt := weighing.FirstAt
@@ -519,6 +1025,9 @@ func (r *Repository) Result(ctx context.Context, in ResultRequest) error {
 				Updates(map[string]any{"status": handoffCompleted, "result": resultJSON, "updated_at": now, "completed_at": now}).Error; err != nil {
 				return err
 			}
+			if err := r.releaseHoldTx(ctx, tx, hold, "厂端已出单", now); err != nil {
+				return err
+			}
 			if err := tx.Table("grain_outbound_weighing").Where("id = ?", weighing.ID).
 				Updates(map[string]any{
 					"status":                    statusCompleted,
@@ -558,10 +1067,62 @@ func (r *Repository) TerminateByTask(ctx context.Context, siteCode, taskNo, reas
 			Updates(map[string]any{"status": statusTerminated, "message": reason, "expires_at": nil, "updated_at": now}).Error; err != nil {
 			return err
 		}
+		if hold, err := r.activeHoldForWeighingTx(ctx, tx, weighing.ID); err != nil {
+			return err
+		} else if err := r.releaseHoldTx(ctx, tx, hold, "厂端终止", now); err != nil {
+			return err
+		}
 		return tx.Table("grain_outbound_handoff").
 			Where("weighing_id = ? AND status IN ?", weighing.ID, []string{handoffIssued, handoffClaimed, handoffFailed}).
 			Updates(map[string]any{"status": handoffSuperseded, "updated_at": now}).Error
 	})
+}
+
+type admissionRow struct {
+	ID         int64
+	UserID     int64
+	Token      string
+	Plate      string
+	PartyCode  string
+	SiteCode   string
+	ScaleCode  string
+	AdmittedAt *time.Time
+}
+
+func (admissionRow) TableName() string { return "grain_outbound_admission" }
+
+type holdRow struct {
+	ID               int64
+	SiteCode         string
+	ScaleCode        string
+	UserID           int64
+	WeighingID       int64
+	Action           string
+	Status           string
+	WeightMilliTonne int64
+	LockedAt         time.Time
+	ExpiresAt        time.Time
+	ClaimedAt        *time.Time
+	ReleasedAt       *time.Time
+	ReleaseReason    string
+}
+
+func (holdRow) TableName() string { return "grain_outbound_scale_hold" }
+
+type holdViewRow struct {
+	ID               int64
+	SiteCode         string
+	ScaleCode        string
+	UserID           int64
+	WeighingID       int64
+	Action           string
+	Status           string
+	WeightMilliTonne int64
+	LockedAt         time.Time
+	ExpiresAt        time.Time
+	ClaimedAt        *time.Time
+	Plate            string
+	MobileAccount    string
 }
 
 type handoffRow struct {
@@ -573,6 +1134,173 @@ type handoffRow struct {
 }
 
 func (handoffRow) TableName() string { return "grain_outbound_handoff" }
+
+// lockScale serializes hold creation/release per physical scale. The partial
+// unique index is the last-resort guard across application instances.
+func (r *Repository) lockScale(ctx context.Context, tx *gorm.DB, siteCode, scaleCode string) error {
+	return tx.WithContext(ctx).Exec("SELECT pg_advisory_xact_lock(hashtext(?))",
+		siteCode+":"+scaleCode).Error
+}
+
+func (r *Repository) consumeAdmission(ctx context.Context, tx *gorm.DB, account Account) error {
+	var row admissionRow
+	err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("user_id = ?", account.UserID).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrAdmission
+	}
+	if err != nil {
+		return err
+	}
+	if row.AdmittedAt == nil || row.Plate != account.Plate || row.PartyCode != account.PartyCode ||
+		row.SiteCode != account.SiteCode || row.ScaleCode != account.ScaleCode {
+		return ErrAdmission
+	}
+	return tx.WithContext(ctx).Table("grain_outbound_admission").Where("id = ?", row.ID).
+		Updates(map[string]any{"admitted_at": nil, "updated_at": time.Now()}).Error
+}
+
+func (r *Repository) insertHold(ctx context.Context, tx *gorm.DB, hold holdRow) error {
+	return tx.WithContext(ctx).Table("grain_outbound_scale_hold").Create(map[string]any{
+		"site_code": hold.SiteCode, "scale_code": hold.ScaleCode,
+		"user_id": hold.UserID, "weighing_id": hold.WeighingID,
+		"action": hold.Action, "status": holdHeld,
+		"weight_milli_tonne": hold.WeightMilliTonne,
+		"locked_at":          hold.LockedAt, "expires_at": hold.ExpiresAt,
+		"updated_at": hold.LockedAt,
+	}).Error
+}
+
+func (r *Repository) activeHoldTx(ctx context.Context, tx *gorm.DB, siteCode, scaleCode string) (*holdRow, error) {
+	var row holdRow
+	err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("site_code = ? AND scale_code = ? AND status IN ?",
+			siteCode, scaleCode, []string{holdHeld, holdClaimed}).
+		Order("id DESC").Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func (r *Repository) holdForWeighingTx(ctx context.Context, tx *gorm.DB, weighingID int64, action string) (*holdRow, error) {
+	var row holdRow
+	err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("weighing_id = ? AND action = ? AND status IN ?", weighingID, action, []string{holdHeld, holdClaimed}).
+		Order("id DESC").Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func (r *Repository) activeHoldForWeighingTx(ctx context.Context, tx *gorm.DB, weighingID int64) (*holdRow, error) {
+	var row holdRow
+	err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("weighing_id = ? AND status IN ?", weighingID, []string{holdHeld, holdClaimed}).
+		Order("id DESC").Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func (r *Repository) releaseHoldTx(ctx context.Context, tx *gorm.DB, hold *holdRow, reason string, now time.Time) error {
+	if hold == nil {
+		return nil
+	}
+	return tx.WithContext(ctx).Table("grain_outbound_scale_hold").Where("id = ?", hold.ID).
+		Updates(map[string]any{
+			"status": holdReleased, "released_at": now,
+			"release_reason": reason, "updated_at": now,
+		}).Error
+}
+
+// releaseExpiredHolds turns unscanned holds into expired history. A first QR
+// becomes an expired record; a second QR returns to first_recorded so the
+// vehicle can rescan admission and retry the second weigh.
+func (r *Repository) releaseExpiredHolds(ctx context.Context, db *gorm.DB, siteCode, scaleCode string, now time.Time) error {
+	if strings.TrimSpace(siteCode) == "" || strings.TrimSpace(scaleCode) == "" {
+		return nil
+	}
+	var rows []holdRow
+	if err := db.WithContext(ctx).Raw(`UPDATE grain_outbound_scale_hold
+		SET status = ?, released_at = ?, updated_at = ?
+		WHERE site_code = ? AND scale_code = ? AND status = ? AND expires_at < ?
+		RETURNING id, site_code, scale_code, user_id, weighing_id, action, status,
+			weight_milli_tonne, locked_at, expires_at, claimed_at, released_at, release_reason`,
+		holdExpired, now, now, siteCode, scaleCode, holdHeld, now).Scan(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		switch row.Action {
+		case "first":
+			if err := db.WithContext(ctx).Table("grain_outbound_weighing").
+				Where("id = ? AND status = ?", row.WeighingID, statusFirstQRReady).
+				Updates(map[string]any{
+					"status": statusExpired, "expires_at": nil,
+					"message": "首磅二维码已过期，请重新扫描称重二维码后再生成", "updated_at": now,
+				}).Error; err != nil {
+				return err
+			}
+		case "second":
+			if err := db.WithContext(ctx).Table("grain_outbound_weighing").
+				Where("id = ? AND status = ?", row.WeighingID, statusSecondQRReady).
+				Updates(map[string]any{
+					"status":                    statusFirstRecorded,
+					"second_weight_milli_tonne": 0,
+					"second_at":                 nil,
+					"net_milli_tonne":           0,
+					"message":                   "回磅二维码已过期，请重新扫描称重二维码后再生成",
+					"updated_at":                now,
+				}).Error; err != nil {
+				return err
+			}
+		}
+		if err := db.WithContext(ctx).Table("grain_outbound_handoff").
+			Where("weighing_id = ? AND action = ? AND status IN ?", row.WeighingID, row.Action,
+				[]string{handoffIssued, handoffFailed}).
+			Updates(map[string]any{"status": handoffExpired, "updated_at": now}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// releaseHoldForWeighing is the user-initiated cancel path for a live hold.
+func (r *Repository) releaseHoldForWeighing(ctx context.Context, tx *gorm.DB, hold *holdRow, reason string, now time.Time) error {
+	switch hold.Action {
+	case "first":
+		if err := tx.WithContext(ctx).Table("grain_outbound_weighing").Where("id = ?", hold.WeighingID).
+			Updates(map[string]any{"status": statusCancelled, "expires_at": nil, "message": reason, "updated_at": now}).Error; err != nil {
+			return err
+		}
+	case "second":
+		if err := tx.WithContext(ctx).Table("grain_outbound_weighing").Where("id = ?", hold.WeighingID).
+			Updates(map[string]any{
+				"status":                    statusFirstRecorded,
+				"second_weight_milli_tonne": 0,
+				"second_at":                 nil,
+				"net_milli_tonne":           0,
+				"message":                   reason,
+				"updated_at":                now,
+			}).Error; err != nil {
+			return err
+		}
+	default:
+		return ErrConflict
+	}
+	return r.releaseHoldTx(ctx, tx, hold, reason, now)
+}
 
 func (r *Repository) expireUnscannedFirst(ctx context.Context, db *gorm.DB, userID int64, now time.Time) error {
 	var ids []int64
@@ -589,7 +1317,7 @@ func (r *Repository) expireUnscannedFirst(ctx context.Context, db *gorm.DB, user
 		return err
 	}
 	return db.WithContext(ctx).Table("grain_outbound_handoff").
-		Where("weighing_id IN ? AND status IN ?", ids, []string{handoffIssued, handoffClaimed, handoffFailed}).
+		Where("weighing_id IN ? AND status IN ?", ids, []string{handoffIssued, handoffFailed}).
 		Updates(map[string]any{"status": handoffExpired, "updated_at": now}).Error
 }
 
@@ -628,10 +1356,10 @@ func (r *Repository) byID(ctx context.Context, id int64) (*Weighing, error) {
 	return &row, err
 }
 
-func (r *Repository) insertHandoff(ctx context.Context, tx *gorm.DB, weighingID int64, action, tokenHash string, at time.Time, ttl time.Duration) error {
+func (r *Repository) insertHandoffAt(ctx context.Context, tx *gorm.DB, weighingID int64, action, tokenHash string, at, expiresAt time.Time) error {
 	return tx.WithContext(ctx).Table("grain_outbound_handoff").Create(map[string]any{
 		"weighing_id": weighingID, "action": action, "token_hash": tokenHash,
-		"status": handoffIssued, "expires_at": at.Add(ttl), "updated_at": at,
+		"status": handoffIssued, "expires_at": expiresAt, "updated_at": at,
 	}).Error
 }
 
@@ -648,12 +1376,19 @@ func (r *Repository) supersedeOtherHandoffs(ctx context.Context, tx *gorm.DB, we
 }
 
 func newHandoffToken() (string, string, error) {
-	buf := make([]byte, 32)
-	if _, err := rand.Read(buf); err != nil {
+	token, err := randomToken()
+	if err != nil {
 		return "", "", err
 	}
-	token := base64.RawURLEncoding.EncodeToString(buf)
 	return token, hashToken(token), nil
+}
+
+func randomToken() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
 func hashToken(token string) string {

@@ -16,6 +16,30 @@ export interface OutboundQr {
   image: string
 }
 
+export interface OutboundAdmission {
+  qrValue: string
+  admitted: boolean
+  admittedAt?: string
+}
+
+export interface OutboundHold {
+  active: boolean
+  mine: boolean
+  id?: number
+  action?: 'first' | 'second' | string
+  status?: string
+  plate?: string
+  mobileAccount?: string
+  weightMilliTonne?: number
+  lockedAt?: string
+  expiresAt?: string
+  claimedAt?: string
+  remainingSeconds: number
+  claimElapsedSeconds?: number
+  claimExpired?: boolean
+  canForceRelease?: boolean
+}
+
 export interface OutboundWeighing {
   id: number
   status: string
@@ -41,10 +65,14 @@ export interface OutboundWeighing {
 
 export interface OutboundProfile extends OutboundAccount {
   current?: OutboundWeighing
+  admission?: OutboundAdmission
+  hold?: OutboundHold
 }
 
 export interface CurrentResponse {
   current?: OutboundWeighing
+  admission?: OutboundAdmission
+  hold?: OutboundHold
 }
 
 export interface ScaleReading {
@@ -86,7 +114,7 @@ export interface HistoryQuery {
   page?: number
   pageSize?: number
   type?: 'first' | 'second'
-  status?: 'pending' | 'completed'
+  status?: 'pending' | 'completed' | 'expired'
   from?: string
   to?: string
 }

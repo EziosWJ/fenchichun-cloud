@@ -148,6 +148,72 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/distiller-grains/export": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "text/csv"
+                ],
+                "tags": [
+                    "酒糟统计"
+                ],
+                "summary": "导出酒糟出库明细（CSV，Excel 可直接打开）",
+                "responses": {}
+            }
+        },
+        "/api/v1/distiller-grains/stats": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "按客户筛选酒糟出厂净重，支持本日、本周、本月与任意时间段。",
+                "tags": [
+                    "酒糟统计"
+                ],
+                "summary": "酒糟出库统计",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "today/yesterday/week/last-week/month/last-month/range",
+                        "name": "period",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "开始日期，period=range 时必填",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "结束日期，period=range 时必填",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "客户编码",
+                        "name": "customerCode",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/weighbridge.ApiEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/grain-intake/deduction-categories": {
             "get": {
                 "security": [

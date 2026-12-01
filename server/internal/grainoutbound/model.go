@@ -29,6 +29,50 @@ type HandoffQR struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
+// Admission is the permanent per-account/plate/site/scale QR. Scanning it at
+// the factory proves the person and vehicle are on site; the admitted flag is
+// consumed when a first/second weighing QR is generated.
+type Admission struct {
+	QRValue    string     `json:"qrValue"`
+	Admitted   bool       `json:"admitted"`
+	AdmittedAt *time.Time `json:"admittedAt,omitempty"`
+}
+
+// ScaleHoldView is the mobile/factory view of the one exclusive hold on a
+// physical scale. Remaining seconds are computed by the cloud so the phone does
+// not depend on its own clock.
+type ScaleHoldView struct {
+	Active              bool       `json:"active"`
+	Mine                bool       `json:"mine"`
+	ID                  int64      `json:"id,omitempty"`
+	WeighingID          int64      `json:"weighingId,omitempty"`
+	Action              string     `json:"action,omitempty"`
+	Status              string     `json:"status,omitempty"`
+	Plate               string     `json:"plate,omitempty"`
+	MobileAccount       string     `json:"mobileAccount,omitempty"`
+	WeightMilliTonne    int64      `json:"weightMilliTonne,omitempty"`
+	LockedAt            *time.Time `json:"lockedAt,omitempty"`
+	ExpiresAt           *time.Time `json:"expiresAt,omitempty"`
+	ClaimedAt           *time.Time `json:"claimedAt,omitempty"`
+	RemainingSeconds    int64      `json:"remainingSeconds"`
+	ClaimElapsedSeconds int64      `json:"claimElapsedSeconds"`
+	ClaimExpired        bool       `json:"claimExpired"`
+	CanForceRelease     bool       `json:"canForceRelease"`
+}
+
+// AdmissionClaimResponse is returned to the factory scanner after an admission
+// QR is consumed. The operator can cross-check the account and plate.
+type AdmissionClaimResponse struct {
+	Plate         string    `json:"plate"`
+	PartyCode     string    `json:"partyCode"`
+	PartyName     string    `json:"partyName"`
+	MobileAccount string    `json:"mobileAccount"`
+	SiteCode      string    `json:"siteCode"`
+	ScaleCode     string    `json:"scaleCode"`
+	AdmittedAt    time.Time `json:"admittedAt"`
+	Message       string    `json:"message"`
+}
+
 // Weighing is one mobile weighing session. First is the tare for an outbound
 // load and second is the gross; the factory is the source of the official
 // values and the official ticket number.
@@ -58,7 +102,9 @@ type Weighing struct {
 
 type Profile struct {
 	Account
-	Current *Weighing `json:"current,omitempty"`
+	Admission *Admission     `json:"admission,omitempty"`
+	Hold      *ScaleHoldView `json:"hold,omitempty"`
+	Current   *Weighing      `json:"current,omitempty"`
 }
 
 // HistoryWeighing is one mobile weighing session shown in the account's
@@ -147,6 +193,7 @@ type ClaimResponse struct {
 // the reported weights must match them when present.
 type ResultRequest struct {
 	Token                  string    `json:"token"`
+	WeighingID             int64     `json:"weighingId,omitempty"`
 	SiteCode               string    `json:"siteCode"`
 	ScaleCode              string    `json:"scaleCode"`
 	Action                 string    `json:"action"`
@@ -169,4 +216,21 @@ type TerminateRequest struct {
 	SiteCode      string `json:"siteCode"`
 	FactoryTaskNo string `json:"factoryTaskNo"`
 	Reason        string `json:"reason"`
+}
+
+// AdmissionClaimRequest is the factory scanner reading the permanent admission
+// QR. The token is the fc-admit: value shown by the mobile page.
+type AdmissionClaimRequest struct {
+	Token     string `json:"token"`
+	SiteCode  string `json:"siteCode"`
+	ScaleCode string `json:"scaleCode"`
+}
+
+// HoldReleaseRequest is the supervisor force-release action on the factory
+// workstation. A reason and operator are mandatory for the audit trail.
+type HoldReleaseRequest struct {
+	SiteCode  string `json:"siteCode"`
+	ScaleCode string `json:"scaleCode"`
+	Reason    string `json:"reason"`
+	Operator  string `json:"operator"`
 }

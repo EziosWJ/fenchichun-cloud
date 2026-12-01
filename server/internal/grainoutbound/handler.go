@@ -78,6 +78,14 @@ func (h *Handler) RegisterFactory(router gin.IRouter) {
 	group.POST("/terminate", h.terminate)
 	group.GET("/qr", h.qrImage)
 
+	admissions := router.Group("/grain-outbound/admissions")
+	admissions.POST("/claim", h.claimAdmission)
+
+	holds := router.Group("/grain-outbound/holds")
+	holds.GET("/current", h.holdCurrent)
+	holds.POST("/release", h.holdRelease)
+	holds.POST("/reconcile", h.reconcileResult)
+
 	prints := router.Group("/grain-outbound/factory")
 	prints.POST("/mobile-prints/claim", h.claimPrintCommands)
 	prints.POST("/mobile-prints/scan", h.claimPrintScan)
@@ -109,13 +117,18 @@ func (h *Handler) me(c *gin.Context) {
 	if !ok {
 		return
 	}
-	current, err := h.repo.Current(c.Request.Context(), account.UserID)
+	current, err := h.repo.Current(c.Request.Context(), account)
 	if err != nil {
 		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "读取过磅状态失败", nil)
 		return
 	}
+	admission, hold, err := h.admissionAndHold(c, account)
+	if err != nil {
+		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "读取称重码状态失败", nil)
+		return
+	}
 	markExpiredMessage(current)
-	platformhttp.OK(c, Profile{Account: account, Current: current})
+	platformhttp.OK(c, Profile{Account: account, Admission: admission, Hold: hold, Current: current})
 }
 
 func (h *Handler) current(c *gin.Context) {
@@ -123,13 +136,30 @@ func (h *Handler) current(c *gin.Context) {
 	if !ok {
 		return
 	}
-	current, err := h.repo.Current(c.Request.Context(), account.UserID)
+	current, err := h.repo.Current(c.Request.Context(), account)
 	if err != nil {
 		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "读取过磅状态失败", nil)
 		return
 	}
+	admission, hold, err := h.admissionAndHold(c, account)
+	if err != nil {
+		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "读取称重码状态失败", nil)
+		return
+	}
 	markExpiredMessage(current)
-	platformhttp.OK(c, gin.H{"current": current})
+	platformhttp.OK(c, gin.H{"current": current, "admission": admission, "hold": hold})
+}
+
+func (h *Handler) admissionAndHold(c *gin.Context, account Account) (*Admission, *ScaleHoldView, error) {
+	admission, err := h.repo.Admission(c.Request.Context(), account)
+	if err != nil {
+		return nil, nil, err
+	}
+	hold, err := h.repo.HoldStatus(c.Request.Context(), account.SiteCode, account.ScaleCode, account.UserID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return admission, hold, nil
 }
 
 func (h *Handler) weight(c *gin.Context) {
@@ -137,7 +167,7 @@ func (h *Handler) weight(c *gin.Context) {
 	if !ok {
 		return
 	}
-	current, err := h.repo.Current(c.Request.Context(), account.UserID)
+	current, err := h.repo.Current(c.Request.Context(), account)
 	if err != nil {
 		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "读取过磅状态失败", nil)
 		return
@@ -171,7 +201,7 @@ func (h *Handler) history(c *gin.Context) {
 		return
 	}
 	status := strings.TrimSpace(c.Query("status"))
-	if status != "" && status != "pending" && status != "completed" {
+	if status != "" && status != "pending" && status != "completed" && status != "expired" {
 		platformhttp.WriteError(c, http.StatusBadRequest, http.StatusBadRequest, "状态参数错误", nil)
 		return
 	}
@@ -204,8 +234,13 @@ func (h *Handler) firstQR(c *gin.Context) {
 	if !ok {
 		return
 	}
+	refresh, err := h.qrPrecheck(c, account, "first")
+	if err != nil {
+		writeWeighingError(c, err)
+		return
+	}
 	reading, _ := h.scale.Read(c.Request.Context(), account.ScaleCode, "first")
-	if !reading.Available {
+	if !refresh && !reading.Available {
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, reading.Message, nil)
 		return
 	}
@@ -222,8 +257,13 @@ func (h *Handler) secondQR(c *gin.Context) {
 	if !ok {
 		return
 	}
+	refresh, err := h.qrPrecheck(c, account, "second")
+	if err != nil {
+		writeWeighingError(c, err)
+		return
+	}
 	reading, _ := h.scale.Read(c.Request.Context(), account.ScaleCode, "second")
-	if !reading.Available {
+	if !refresh && !reading.Available {
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, reading.Message, nil)
 		return
 	}
@@ -235,12 +275,39 @@ func (h *Handler) secondQR(c *gin.Context) {
 	platformhttp.OK(c, current)
 }
 
+// qrPrecheck keeps the user-facing error order clear: another account's hold is
+// reported as busy before the admission requirement, while refreshing an
+// existing own hold never asks for admission again.
+func (h *Handler) qrPrecheck(c *gin.Context, account Account, action string) (bool, error) {
+	hold, err := h.repo.HoldStatus(c.Request.Context(), account.SiteCode, account.ScaleCode, account.UserID)
+	if err != nil {
+		return false, err
+	}
+	if hold != nil {
+		if !hold.Mine {
+			return false, &ScaleBusyError{Remaining: time.Duration(hold.RemainingSeconds) * time.Second}
+		}
+		if hold.Action != action {
+			return false, ErrActive
+		}
+		return true, nil
+	}
+	admission, err := h.repo.Admission(c.Request.Context(), account)
+	if err != nil {
+		return false, err
+	}
+	if admission == nil || !admission.Admitted {
+		return false, ErrAdmission
+	}
+	return false, nil
+}
+
 func (h *Handler) cancel(c *gin.Context) {
 	account, ok := h.account(c)
 	if !ok {
 		return
 	}
-	if err := h.repo.Cancel(c.Request.Context(), account.UserID); err != nil {
+	if err := h.repo.Cancel(c.Request.Context(), account); err != nil {
 		writeWeighingError(c, err)
 		return
 	}
@@ -287,6 +354,69 @@ func (h *Handler) terminate(c *gin.Context) {
 	platformhttp.OK(c, nil)
 }
 
+func (h *Handler) claimAdmission(c *gin.Context) {
+	var in AdmissionClaimRequest
+	if c.ShouldBindJSON(&in) != nil || strings.TrimSpace(in.Token) == "" || strings.TrimSpace(in.SiteCode) == "" || strings.TrimSpace(in.ScaleCode) == "" {
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "称重码参数错误", nil)
+		return
+	}
+	result, err := h.repo.ClaimAdmission(c.Request.Context(), in.Token, in.SiteCode, in.ScaleCode)
+	if err != nil {
+		writeHandoffError(c, err)
+		return
+	}
+	platformhttp.OK(c, result)
+}
+
+func (h *Handler) holdCurrent(c *gin.Context) {
+	siteCode := strings.TrimSpace(c.Query("siteCode"))
+	scaleCode := strings.TrimSpace(c.Query("scaleCode"))
+	if siteCode == "" || scaleCode == "" {
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "厂区或地磅参数错误", nil)
+		return
+	}
+	hold, err := h.repo.HoldStatus(c.Request.Context(), siteCode, scaleCode, 0)
+	if err != nil {
+		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "读取称重台占用失败", nil)
+		return
+	}
+	platformhttp.OK(c, gin.H{"hold": hold})
+}
+
+func (h *Handler) holdRelease(c *gin.Context) {
+	var in HoldReleaseRequest
+	if c.ShouldBindJSON(&in) != nil || strings.TrimSpace(in.SiteCode) == "" || strings.TrimSpace(in.ScaleCode) == "" || strings.TrimSpace(in.Reason) == "" {
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "强制释放参数错误", nil)
+		return
+	}
+	if err := h.repo.ForceReleaseHold(c.Request.Context(), in.SiteCode, in.ScaleCode, in.Reason, in.Operator); err != nil {
+		writeHandoffError(c, err)
+		return
+	}
+	platformhttp.OK(c, nil)
+}
+
+// reconcileResult lets the factory push an already-created local task/ticket
+// back to the cloud before a supervisor releases a stuck claimed hold. The same
+// locked-weight checks as the token result path apply.
+func (h *Handler) reconcileResult(c *gin.Context) {
+	var in ResultRequest
+	if c.ShouldBindJSON(&in) != nil || in.WeighingID <= 0 || strings.TrimSpace(in.SiteCode) == "" ||
+		strings.TrimSpace(in.ScaleCode) == "" || strings.TrimSpace(in.Action) == "" || strings.TrimSpace(in.Status) == "" {
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "厂端结果补传参数错误", nil)
+		return
+	}
+	if in.Action != "first" && in.Action != "second" {
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "厂端结果补传参数错误", nil)
+		return
+	}
+	if err := h.repo.Result(c.Request.Context(), in); err != nil {
+		writeHandoffError(c, err)
+		return
+	}
+	platformhttp.OK(c, nil)
+}
+
 func (h *Handler) account(c *gin.Context) (Account, bool) {
 	principal, ok := auth.PrincipalFromContext(c.Request.Context())
 	if !ok {
@@ -311,7 +441,15 @@ func (h *Handler) account(c *gin.Context) (Account, bool) {
 }
 
 func writeWeighingError(c *gin.Context, err error) {
+	var busy *ScaleBusyError
+	var claim *ClaimNotExpiredError
 	switch {
+	case errors.As(err, &busy):
+		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, busy.Error(), nil)
+	case errors.As(err, &claim):
+		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, claim.Error(), nil)
+	case errors.Is(err, ErrAdmission):
+		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrAdmission.Error(), nil)
 	case errors.Is(err, ErrActive):
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrActive.Error(), nil)
 	case errors.Is(err, ErrNoFirst):
@@ -330,7 +468,15 @@ func writeWeighingError(c *gin.Context, err error) {
 }
 
 func writeHandoffError(c *gin.Context, err error) {
+	var busy *ScaleBusyError
+	var claim *ClaimNotExpiredError
 	switch {
+	case errors.As(err, &busy):
+		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, busy.Error(), nil)
+	case errors.As(err, &claim):
+		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, claim.Error(), nil)
+	case errors.Is(err, ErrAdmission):
+		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrAdmission.Error(), nil)
 	case errors.Is(err, ErrHandoff):
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrHandoff.Error(), nil)
 	case errors.Is(err, ErrConflict):

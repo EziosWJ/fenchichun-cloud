@@ -3,16 +3,15 @@ package sysconfig
 import (
 	"context"
 	"errors"
-	"net/http"
-	"strconv"
-	"strings"
-	"time"
-
 	"fenchichun.local/server/internal/audit"
 	"fenchichun.local/server/internal/auth"
 	platform "fenchichun.local/server/internal/platform/http"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
 )
 
 const (
@@ -283,6 +282,12 @@ func (s *Service) Status(c context.Context, m audit.Metadata, id, st int64) erro
 func valid(v Input) error {
 	if strings.TrimSpace(v.ConfigName) == "" || len(v.ConfigName) > 100 || strings.TrimSpace(v.ConfigKey) == "" || len(v.ConfigKey) > 100 || len(v.ConfigValue) > 500 || (v.Status != nil && (*v.Status < 0 || *v.Status > 1)) {
 		return ErrInvalid
+	}
+	if strings.TrimSpace(v.ConfigKey) == "grain.outbound-hold-ttl-minutes" {
+		minutes, err := strconv.Atoi(strings.TrimSpace(v.ConfigValue))
+		if err != nil || minutes < 1 || minutes > 60 {
+			return ErrInvalid
+		}
 	}
 	return nil
 }

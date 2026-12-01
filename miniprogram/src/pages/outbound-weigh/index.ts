@@ -1,11 +1,10 @@
-import type { HistoryQuery, HistoryWeighing, OutboundPrintAttempt, OutboundPrintStatus, OutboundProfile, OutboundQr, OutboundWeighing, ScaleReading } from '@/features/outbound/api'
+import type { HistoryQuery, HistoryWeighing, OutboundAdmission, OutboundHold, OutboundPrintAttempt, OutboundPrintStatus, OutboundProfile, OutboundQr, OutboundWeighing, ScaleReading } from '@/features/outbound/api'
 import { routes } from '@/config/routes'
 import { grainService } from '@/features/grain/api-service'
 import { errorMessage, requireLogin } from '@/features/grain/page'
-import { createOutboundPrintScan, firstWeighQR, handoffQrImage, outboundCurrent, outboundHistory, outboundPrintStatus, outboundProfile, outboundWeight, printQrImage, secondWeighQR, startOutboundPrint, verifyOutboundPrint } from '@/features/outbound/api'
+import { cancelPending, createOutboundPrintScan, firstWeighQR, handoffQrImage, outboundCurrent, outboundHistory, outboundPrintStatus, outboundProfile, outboundWeight, printQrImage, secondWeighQR, startOutboundPrint, verifyOutboundPrint } from '@/features/outbound/api'
 
 type HistoryType = 'all' | 'first' | 'second'
-type HistoryStatus = 'all' | 'pending' | 'completed'
 type HistoryRange = 'today' | '7d' | '30d' | '3m' | 'custom'
 
 interface QrView extends OutboundQr {
@@ -99,8 +98,8 @@ function statusText(status: string) {
     second_scanning: '厂端回磅采集处理中',
     completed: '厂端已出单',
     terminated: '厂端已终止首磅任务',
-    expired: '首磅二维码已过期',
-    cancelled: '已取消',
+    expired: '二维码已过期，请重新扫描称重二维码',
+    cancelled: '已取消，请重新扫描称重二维码',
   }
   return labels[status] || status
 }
@@ -205,7 +204,7 @@ const historyRangeLabels: Record<HistoryRange, string> = {
   'custom': '自定义',
 }
 
-const hiddenHistoryStatuses = new Set(['cancelled', 'terminated', 'expired'])
+const hiddenHistoryStatuses = new Set(['cancelled', 'terminated'])
 
 Page({
   data: {
@@ -227,6 +226,14 @@ Page({
     available: false,
     mock: false,
     current: null as OutboundWeighing | null,
+    admission: null as OutboundAdmission | null,
+    admitted: false,
+    admissionImage: '',
+    admissionVisible: false,
+    admissionStage: 'first' as 'first' | 'second',
+    hold: null as OutboundHold | null,
+    holdText: '',
+    holdRemaining: 0,
     qr: null as QrView | null,
     qrTitle: '',
     qrExpireText: '',
@@ -245,7 +252,6 @@ Page({
     historyError: '',
     history: [] as HistoryView[],
     historyType: 'all' as HistoryType,
-    historyStatus: 'all' as HistoryStatus,
     historyRange: '3m' as HistoryRange,
     historyRangeLabel: historyRangeLabels['3m'],
     historyFrom: monthsAgo(3),
@@ -287,6 +293,12 @@ Page({
   qrRefreshTimeout: null as ReturnType<typeof setTimeout> | null,
   qrExpiryTimer: null as ReturnType<typeof setInterval> | null,
   qrExpiryAt: '',
+  holdTimer: null as ReturnType<typeof setInterval> | null,
+  holdBaseAt: 0,
+  holdBaseRemaining: 0,
+  holdBaseClaimElapsed: 0,
+  admissionQrValue: '',
+  admissionKnown: false,
   printPollTimer: null as ReturnType<typeof setInterval> | null,
   printPollWeighingID: 0,
   printPollContext: 'completion' as 'completion' | 'history',
@@ -300,6 +312,7 @@ Page({
     this.printPollWeighingID = 0
     this.printPollContext = 'completion'
     this.printStatusRequestID = 0
+    this.admissionKnown = false
     this.measureNavigation()
   },
   onResize() {
@@ -345,11 +358,13 @@ Page({
     this.stopPolling()
     this.stopPrintPolling()
     this.stopQrExpiryWatch(false)
+    this.stopHoldTimer()
   },
   onUnload() {
     this.stopPolling()
     this.stopPrintPolling()
     this.stopQrExpiryWatch(false)
+    this.stopHoldTimer()
     try {
       wx.showTabBar({ animation: false })
     }
@@ -372,6 +387,8 @@ Page({
         plate: profile.plate,
         partyName: profile.partyName,
       })
+      this.applyAdmission(profile.admission)
+      this.applyHold(profile.hold)
       this.applyCurrent(profile.current)
       if (this.data.tab === 'weigh') {
         this.startPolling()
@@ -379,6 +396,157 @@ Page({
     }).catch((error) => {
       this.setData({ loading: false, error: errorMessage(error) })
     })
+  },
+  applyAdmission(admission?: OutboundAdmission | null) {
+    if (!admission) {
+      return
+    }
+    const wasAdmitted = this.data.admitted
+    const isAdmitted = !!admission.admitted
+    const firstObservation = !this.admissionKnown
+    this.admissionKnown = true
+    if (admission.admitted !== this.data.admitted || admission.qrValue !== this.data.admission?.qrValue) {
+      this.setData({ admission, admitted: isAdmitted })
+    }
+    if (admission.qrValue && admission.qrValue !== this.admissionQrValue) {
+      this.admissionQrValue = admission.qrValue
+      this.loadAdmissionQr(admission.qrValue)
+    }
+    if (!firstObservation && isAdmitted && !wasAdmitted) {
+      const current = this.data.current
+      const second = !!current && (
+        current.status === 'first_recorded' || current.status === 'second_qr_ready' || current.status === 'second_scanning'
+      )
+      wx.showToast({
+        title: second ? '扫码成功，可以继续回磅' : '扫码成功，可以开始首磅',
+        icon: 'success',
+        duration: 2000,
+      })
+    }
+    this.updateAdmissionVisible()
+  },
+  loadAdmissionQr(value: string) {
+    if (!value) {
+      return
+    }
+    wx.request({
+      url: handoffQrImage(value),
+      method: 'GET',
+      responseType: 'arraybuffer',
+      success: (response) => {
+        if (response.statusCode !== 200 || !response.data) {
+          return
+        }
+        try {
+          const base64 = wx.arrayBufferToBase64(response.data as ArrayBuffer)
+          if (this.admissionQrValue === value) {
+            this.setData({ admissionImage: `data:image/png;base64,${base64}` })
+          }
+        }
+        catch {
+          // 保留空图，用户可退出重进刷新。
+        }
+      },
+    })
+  },
+  reloadAdmissionQr() {
+    if (this.admissionQrValue) {
+      this.loadAdmissionQr(this.admissionQrValue)
+    }
+  },
+  applyHold(hold?: OutboundHold | null) {
+    if (!hold || !hold.active) {
+      this.stopHoldTimer()
+      if (this.data.hold || this.data.holdText || this.data.holdRemaining) {
+        this.setData({ hold: null, holdText: '', holdRemaining: 0 })
+      }
+      this.updateAdmissionVisible()
+      return
+    }
+    this.holdBaseAt = Date.now()
+    this.holdBaseRemaining = Math.max(0, hold.remainingSeconds || 0)
+    this.holdBaseClaimElapsed = Math.max(0, hold.claimElapsedSeconds || 0)
+    this.setData({ hold }, () => {
+      if (this.holdTimer) {
+        this.updateHoldText()
+      }
+      else {
+        this.startHoldTimer()
+      }
+      this.updateAdmissionVisible()
+    })
+  },
+  applyLocalHold(action: 'first' | 'second', expiresAt: string, plate: string) {
+    const expiresAtMs = new Date(expiresAt).getTime()
+    const remaining = Number.isFinite(expiresAtMs) ? Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000)) : 0
+    this.applyHold({
+      active: true,
+      mine: true,
+      action,
+      status: 'held',
+      plate,
+      expiresAt,
+      remainingSeconds: remaining,
+      claimElapsedSeconds: 0,
+    })
+  },
+  updateAdmissionVisible() {
+    const current = this.data.current
+    const hold = this.data.hold
+    const qrActive = !!this.data.qr
+    const mineResume = !!(hold && hold.active && hold.mine && !qrActive
+      && current && (current.status === 'first_qr_ready' || current.status === 'second_qr_ready'))
+    const scanning = !!(current && (current.status === 'first_scanning' || current.status === 'second_scanning'))
+    const otherHold = !!(hold && hold.active && !hold.mine)
+    const completed = !!(current && current.status === 'completed')
+    const visible = !this.data.admitted && !qrActive && !mineResume && !scanning && !otherHold && !completed
+    const stageIsSecond = !!current && (
+      current.status === 'first_recorded' || current.status === 'second_qr_ready' || current.status === 'second_scanning'
+    )
+    const stage: 'first' | 'second' = stageIsSecond ? 'second' : 'first'
+    const patch: Record<string, unknown> = {}
+    if (visible !== this.data.admissionVisible) {
+      patch.admissionVisible = visible
+    }
+    if (stage !== this.data.admissionStage) {
+      patch.admissionStage = stage
+    }
+    if (Object.keys(patch).length > 0) {
+      this.setData(patch)
+    }
+  },
+  startHoldTimer() {
+    this.stopHoldTimer()
+    this.updateHoldText()
+    this.holdTimer = setInterval(() => this.updateHoldText(), 1000)
+  },
+  stopHoldTimer() {
+    if (this.holdTimer) {
+      clearInterval(this.holdTimer)
+      this.holdTimer = null
+    }
+  },
+  updateHoldText() {
+    const hold = this.data.hold
+    if (!hold || !hold.active) {
+      return
+    }
+    const elapsedSinceBase = Math.max(0, Math.floor((Date.now() - this.holdBaseAt) / 1000))
+    let text = ''
+    let remaining = 0
+    if (hold.status === 'claimed') {
+      const elapsed = this.holdBaseClaimElapsed + elapsedSinceBase
+      text = `厂端处理中 ${Math.floor(elapsed / 60)} 分 ${elapsed % 60} 秒`
+    }
+    else {
+      remaining = Math.max(0, this.holdBaseRemaining - elapsedSinceBase)
+      text = hold.mine
+        ? `剩余 ${Math.floor(remaining / 60)} 分 ${remaining % 60} 秒`
+        : `称重台使用中，剩余 ${Math.floor(remaining / 60)} 分 ${remaining % 60} 秒`
+    }
+    if (text !== this.data.holdText || remaining !== this.data.holdRemaining) {
+      this.setData({ holdText: text, holdRemaining: remaining })
+    }
   },
   applyCurrent(current?: OutboundWeighing | null) {
     if (current && current.id === this.ignoredCurrentID) {
@@ -395,6 +563,7 @@ Page({
           weightLocked: false,
           busy: false,
         })
+        this.updateAdmissionVisible()
       }
       return
     }
@@ -448,6 +617,7 @@ Page({
       }
     }
     this.setData(next)
+    this.updateAdmissionVisible()
     if (!pendingRefresh && wasLocked && !lock) {
       this.refreshWeight()
     }
@@ -552,6 +722,8 @@ Page({
   },
   refreshCurrent() {
     outboundCurrent().then((value) => {
+      this.applyAdmission(value.admission)
+      this.applyHold(value.hold)
       this.applyCurrent(value.current)
     }).catch(() => {
       // 当前状态读取失败不打断称重读数，下一次轮询继续。
@@ -803,6 +975,14 @@ Page({
       wx.showToast({ title: '正在处理，请稍候', icon: 'none' })
       return
     }
+    if (!this.data.admitted) {
+      wx.showToast({ title: '请先扫描称重二维码', icon: 'none' })
+      return
+    }
+    if (this.data.hold && this.data.hold.active && !this.data.hold.mine) {
+      wx.showToast({ title: this.data.holdText || '称重台使用中', icon: 'none' })
+      return
+    }
     const reading = this.data.reading
     if (!this.data.available || !reading || !reading.stable) {
       const hint = !reading ? '地磅读数不可用' : (!reading.available ? (reading.message || '地磅读数不可用') : '读数尚未稳定，请稍候')
@@ -820,9 +1000,10 @@ Page({
         }
         this.setData({ busy: true })
         firstWeighQR().then((current) => {
-          this.setData({ busy: false })
+          this.setData({ busy: false, admitted: false })
           this.applyCurrent(current)
           if (current.qr) {
+            this.applyLocalHold('first', current.qr.expiresAt, current.plate)
             this.setQr(current.qr, 'first', current.id)
             wx.showToast({ title: '首磅二维码已生成，请让厂端扫码', icon: 'none' })
           }
@@ -838,6 +1019,14 @@ Page({
   doSecond() {
     const current = this.data.current
     if (this.data.busy || !current || current.status !== 'first_recorded') {
+      return
+    }
+    if (!this.data.admitted) {
+      wx.showToast({ title: '回磅前请重新扫描称重二维码', icon: 'none' })
+      return
+    }
+    if (this.data.hold && this.data.hold.active && !this.data.hold.mine) {
+      wx.showToast({ title: this.data.holdText || '称重台使用中', icon: 'none' })
       return
     }
     const reading = this.data.reading
@@ -860,9 +1049,10 @@ Page({
         }
         this.setData({ busy: true })
         secondWeighQR().then((value) => {
-          this.setData({ busy: false })
+          this.setData({ busy: false, admitted: false })
           this.applyCurrent(value)
           if (value.qr) {
+            this.applyLocalHold('second', value.qr.expiresAt, value.plate)
             this.setQr(value.qr, 'second', value.id)
             wx.showToast({ title: '回磅二维码已生成，请让厂端扫码', icon: 'none' })
           }
@@ -885,6 +1075,7 @@ Page({
       qrExpiring: false,
     })
     this.startQrExpiryWatch(qr.expiresAt)
+    this.updateAdmissionVisible()
     // 真机对 <image> 的 HTTP 网络图限制较多；用 wx.request 取 PNG 后转成 data URL。
     wx.request({
       url: imageURL,
@@ -921,6 +1112,11 @@ Page({
       const remaining = expiresAtMs - Date.now()
       const expired = remaining <= 0
       const expiring = !expired && remaining <= 2 * 60 * 1000
+      if (expired && !this.data.qrExpired) {
+        // Let the server decide whether the hold is really gone; if it is, the
+        // next poll switches the page back to the weighing QR card.
+        this.refreshCurrent()
+      }
       if (expired && this.qrExpiryTimer) {
         clearInterval(this.qrExpiryTimer)
         this.qrExpiryTimer = null
@@ -997,9 +1193,10 @@ Page({
     const request = action === 'first' ? firstWeighQR : secondWeighQR
     request().then((value) => {
       this.clearQRRefreshWait()
-      this.setData({ busy: false })
+      this.setData({ busy: false, admitted: false })
       this.applyCurrent(value)
       if (value.qr) {
+        this.applyLocalHold(action, value.qr.expiresAt, value.plate)
         this.setQr(value.qr, action, value.id)
         wx.showToast({ title: '二维码已刷新', icon: 'none' })
       }
@@ -1015,6 +1212,36 @@ Page({
     this.setData({ busy: false })
     this.applyCurrent(this.data.current)
     wx.showToast({ title: message, icon: 'none' })
+  },
+  confirmCancelHold() {
+    if (this.data.busy || !this.data.hold || !this.data.hold.mine) {
+      return
+    }
+    wx.showModal({
+      title: '取消称重台占用',
+      content: '取消后本次二维码立即失效，需要重新扫描称重二维码后才能再次称重。',
+      confirmText: '取消占用',
+      confirmColor: '#b45309',
+      success: ({ confirm }) => {
+        if (!confirm) {
+          return
+        }
+        this.setData({ busy: true })
+        cancelPending().then(() => {
+          this.applyHold(null)
+          this.setData({ busy: false, qr: null, admitted: false, weightLocked: false })
+          this.stopQrExpiryWatch(true)
+          this.updateAdmissionVisible()
+          wx.showToast({ title: '已释放称重台，请重新扫描称重二维码', icon: 'none' })
+          this.refreshCurrent()
+          this.refreshWeight()
+        }).catch((error) => {
+          this.setData({ busy: false })
+          wx.showToast({ title: errorMessage(error), icon: 'none' })
+          this.refreshCurrent()
+        })
+      },
+    })
   },
   finish() {
     const current = this.data.current
@@ -1050,6 +1277,7 @@ Page({
       printQrHint: '',
       printNotice: '',
     })
+    this.updateAdmissionVisible()
     this.refreshWeight()
   },
   backToWeigh() {
@@ -1140,13 +1368,6 @@ Page({
     }
     this.setData({ historyType: type }, () => this.loadHistory(true))
   },
-  changeHistoryStatus(event: WechatMiniprogram.TouchEvent) {
-    const status = event.currentTarget.dataset.status as HistoryStatus
-    if (status === this.data.historyStatus) {
-      return
-    }
-    this.setData({ historyStatus: status }, () => this.loadHistory(true))
-  },
   changeHistoryFrom(event: WechatMiniprogram.PickerChange) {
     const from = String(event.detail.value)
     if (this.data.historyTo && from > this.data.historyTo) {
@@ -1180,9 +1401,6 @@ Page({
     }
     if (this.data.historyType !== 'all') {
       query.type = this.data.historyType
-    }
-    if (this.data.historyStatus !== 'all') {
-      query.status = this.data.historyStatus
     }
     const currentRequestID = Number.isFinite(this.historyRequestID) ? this.historyRequestID : 0
     const requestID = reset ? currentRequestID + 1 : currentRequestID
@@ -1223,33 +1441,21 @@ Page({
       })
       return
     }
-    const summaryQuery: HistoryQuery = {
-      page: 1,
-      pageSize: 1,
-      from: bounds.from,
-      to: bounds.to,
-      type: query.type,
-    }
-    const pendingRequest = outboundHistory({ ...summaryQuery, status: 'pending' }).catch(() => null)
-    const completedRequest = outboundHistory({ ...summaryQuery, status: 'completed' }).catch(() => null)
-    Promise.all([listRequest, pendingRequest, completedRequest]).then(([result, pending, completed]) => {
+    listRequest.then((result) => {
       if (requestID !== this.historyRequestID) {
         return
       }
       const records = (result.records ?? [])
         .filter(item => !hiddenHistoryStatuses.has(item.status))
         .map(historyView)
-      const summaryAvailable = !!pending && !!completed
-      const total = summaryAvailable ? pending.total + completed.total : result.total
-      const totalNet = summaryAvailable ? completed.totalNetMilliTonne : result.totalNetMilliTonne
       this.setData({
         historyLoading: false,
         historyLoadingMore: false,
         history: records,
         historyPage: page,
-        historyHasMore: result.hasMore && records.length < total,
-        historyTotal: total,
-        historyTotalNetText: weightText(totalNet),
+        historyHasMore: result.hasMore && records.length < result.total,
+        historyTotal: result.total,
+        historyTotalNetText: weightText(result.totalNetMilliTonne),
       })
     }).catch((error) => {
       if (requestID !== this.historyRequestID) {

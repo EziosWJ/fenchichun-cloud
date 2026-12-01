@@ -31,7 +31,7 @@
         <loading-state wx:if="{{loading}}" text="正在加载出库信息" />
         <error-state wx:elif="{{error}}" text="{{error}}" bind:retry="load" />
         <block wx:else>
-          <view wx:if="{{!(current && current.status === 'completed')}}" class="reading-card">
+          <view wx:if="{{!(current && current.status === 'completed') && !admissionVisible}}" class="reading-card">
             <view class="reading-head">
               <view class="reading-title">
                 <image class="reading-icon" src="/assets/outbound/icon-scale.png" mode="aspectFit" aria-hidden="true" />
@@ -143,11 +143,33 @@
               <text>有效期至</text>
               <text class="qr-expiry__value {{qrExpired ? 'qr-expiry__value--expired' : ''}}">{{qrExpireText}}</text>
             </view>
+            <view wx:if="{{hold && hold.mine && !qrExpired}}" class="qr-hold-line">
+              <text class="qr-hold-line__text">{{holdText}}</text>
+              <text class="qr-hold-line__cancel" bindtap="confirmCancelHold" aria-role="button">取消占用</text>
+            </view>
             <view wx:if="{{qrExpired}}" class="qr-refresh-btn {{busy ? 'qr-refresh-btn--disabled' : ''}}" bindtap="regenerateQR" aria-role="button" aria-label="刷新二维码" aria-disabled="{{busy}}">
               <view wx:if="{{busy}}" class="qr-refresh-btn__spinner" aria-hidden="true"></view>
               <image wx:else class="qr-refresh-btn__icon" src="/assets/outbound/refresh-white.png" mode="aspectFit" aria-hidden="true" />
               <text>{{busy ? '正在刷新…' : '刷新二维码'}}</text>
             </view>
+          </view>
+
+          <view wx:elif="{{hold && hold.active && !hold.mine}}" class="action-card hold-busy-card">
+            <image class="hold-busy-icon" src="/assets/history/status-clock.png" mode="aspectFit" aria-hidden="true" />
+            <view class="pending-title">称重台使用中</view>
+            <view class="hold-countdown">{{holdText}}</view>
+            <view class="action-hint">{{hold.plate || '其他车辆'}} 正在{{hold.action === 'second' ? '回磅' : '首磅'}}，请等待对方完成或到期释放。</view>
+          </view>
+
+          <view wx:elif="{{hold && hold.active && hold.mine && !qr && current && (current.status === 'first_qr_ready' || current.status === 'second_qr_ready')}}" class="action-card hold-mine-card">
+            <view class="action-heading">
+              <t-icon name="check-circle-filled" size="44rpx" color="#b45309" aria-hidden="true" />
+              <text class="pending-title">称重台已占用</text>
+            </view>
+            <view class="hold-countdown">{{holdText}}</view>
+            <view class="action-hint">重新打开页面后需刷新二维码；锁定重量和到期时间不会改变。</view>
+            <button class="primary-btn {{busy ? 'primary-btn--disabled' : ''}}" bindtap="regenerateQR">{{busy ? '正在重新读取地磅…' : '刷新二维码'}}</button>
+            <view class="hold-cancel" bindtap="confirmCancelHold" aria-role="button">取消占用</view>
           </view>
 
           <view wx:elif="{{current && (current.status === 'first_scanning' || current.status === 'second_scanning')}}" class="action-card processing-card">
@@ -157,12 +179,35 @@
             <view wx:if="{{message}}" class="result-message">{{message}}</view>
           </view>
 
+          <view wx:elif="{{admissionVisible}}" class="admission-card">
+            <view class="card-heading">
+              <image class="card-heading__icon" src="/assets/icons/qr_outline.png" mode="aspectFit" aria-hidden="true" />
+              <text class="card-title">称重二维码</text>
+            </view>
+            <view class="qr-frame admission-qr-frame">
+              <view class="qr-corner qr-corner--tl" aria-hidden="true"></view>
+              <view class="qr-corner qr-corner--tr" aria-hidden="true"></view>
+              <view class="qr-corner qr-corner--bl" aria-hidden="true"></view>
+              <view class="qr-corner qr-corner--br" aria-hidden="true"></view>
+              <image wx:if="{{admissionImage}}" class="qr-image" src="{{admissionImage}}" mode="aspectFit" aria-hidden="true" />
+              <view wx:else class="admission-qr-loading"><t-loading theme="circular" size="52rpx" /></view>
+            </view>
+            <view class="admission-stage admission-stage--{{admissionStage}}">
+              <view class="admission-stage__head">
+                <text class="admission-stage__label">下一步</text>
+                <text class="admission-stage__value">{{admissionStage === 'second' ? '回磅' : '首磅'}}</text>
+              </view>
+              <text class="admission-stage__hint">{{admissionStage === 'second' ? '扫描此码后生成回磅二维码' : '扫描此码后生成首磅二维码'}}</text>
+            </view>
+            <view wx:if="{{!admissionImage}}" class="admission-retry" bindtap="reloadAdmissionQr" aria-role="button">二维码加载失败？点击重试</view>
+          </view>
+
           <view wx:elif="{{current && current.status === 'first_recorded'}}" class="action-card">
             <view class="action-heading">
               <t-icon name="check-circle-filled" size="44rpx" color="#27865b" aria-hidden="true" />
               <text class="pending-title">首磅已确认</text>
             </view>
-            <view class="action-hint">请装货后回磅，上方显示当前地磅读数。</view>
+            <view class="action-hint">已扫码 · 请装货后回磅，上方显示当前地磅读数。</view>
             <button class="primary-btn {{busy ? 'primary-btn--disabled' : ''}}" bindtap="doSecond">回磅</button>
           </view>
 
@@ -171,16 +216,10 @@
             <view class="primary-btn {{busy ? 'primary-btn--disabled' : ''}}" bindtap="regenerateQR">{{busy ? '正在重新读取地磅…' : (current.status === 'first_qr_ready' ? '生成首磅二维码' : '生成回磅二维码')}}</view>
           </view>
 
-          <view wx:elif="{{current && (current.status === 'terminated' || current.status === 'expired' || current.status === 'cancelled')}}" class="action-card">
-            <view class="pending-title">{{statusLabel}}</view>
-            <view wx:if="{{message}}" class="result-message">{{message}}</view>
-            <button class="primary-btn {{busy ? 'primary-btn--disabled' : ''}}" bindtap="doFirst">重新首磅</button>
-          </view>
-
           <view wx:else class="action-card idle-card">
             <view class="idle-copy">
               <text class="idle-title">开始首磅</text>
-              <text class="idle-desc">空车停稳后生成首磅二维码</text>
+              <text class="idle-desc">已扫码 · 空车停稳后生成首磅二维码</text>
             </view>
             <button class="primary-btn idle-btn {{busy ? 'primary-btn--disabled' : ''}}" bindtap="doFirst">首磅</button>
           </view>

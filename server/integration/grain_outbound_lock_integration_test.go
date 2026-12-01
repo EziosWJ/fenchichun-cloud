@@ -32,6 +32,18 @@ func TestPostgresGrainOutboundKeepsQRGenerationLockedWeights(t *testing.T) {
 	repo := grainoutbound.NewRepository(database.GORM)
 	ctx := context.Background()
 	account := grainoutbound.Account{UserID: userID, PartyCode: "P1", PartyName: "测试客户", Plate: "晋A12345", SiteCode: "S1", SiteName: "测试厂", ScaleCode: "WB01"}
+	if err := database.GORM.Exec(`INSERT INTO grain_outbound_account (user_id,party_code,plate,site_code,scale_code,enabled)
+		VALUES (?,?,?,?,?,true) ON CONFLICT (user_id) DO UPDATE SET plate=EXCLUDED.plate`,
+		account.UserID, account.PartyCode, account.Plate, account.SiteCode, account.ScaleCode).Error; err != nil {
+		t.Fatal(err)
+	}
+	admission, err := repo.Admission(ctx, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ClaimAdmission(ctx, admission.QRValue, "S1", "WB01"); err != nil {
+		t.Fatal(err)
+	}
 	firstAt := time.Now().UTC().Add(-2 * time.Minute).Truncate(time.Second)
 	weighing, err := repo.CreateFirstQR(ctx, account, 10000, firstAt)
 	if err != nil {
@@ -60,6 +72,9 @@ func TestPostgresGrainOutboundKeepsQRGenerationLockedWeights(t *testing.T) {
 	}
 
 	secondAt := firstAt.Add(time.Minute)
+	if _, err := repo.ClaimAdmission(ctx, admission.QRValue, "S1", "WB01"); err != nil {
+		t.Fatal(err)
+	}
 	secondWeighing, err := repo.CreateSecondQR(ctx, account, 32000, secondAt)
 	if err != nil {
 		t.Fatal(err)
@@ -97,5 +112,12 @@ func TestPostgresGrainOutboundKeepsQRGenerationLockedWeights(t *testing.T) {
 	}
 	if firstWeight != 10000 || secondWeight != 32000 || net != 22000 || status != "completed" || !storedSecondAt.Equal(secondAt) {
 		t.Fatalf("stored weighing = %d/%d/%d %s %v", firstWeight, secondWeight, net, status, storedSecondAt)
+	}
+	replay, err := repo.Claim(ctx, secondWeighing.QR.Value, "S1", "WB01")
+	if err != nil {
+		t.Fatalf("completed handoff replay: %v", err)
+	}
+	if replay.Status != "completed" {
+		t.Fatalf("completed handoff replay = %+v", replay)
 	}
 }

@@ -3199,6 +3199,47 @@ paths:
       summary: 当前用户可见菜单
       tags:
       - 认证
+  /api/v1/distiller-grains/export:
+    get:
+      produces:
+      - text/csv
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: 导出酒糟出库明细（CSV，Excel 可直接打开）
+      tags:
+      - 酒糟统计
+  /api/v1/distiller-grains/stats:
+    get:
+      description: 按客户筛选酒糟出厂净重，支持本日、本周、本月与任意时间段。
+      parameters:
+      - description: today/yesterday/week/last-week/month/last-month/range
+        in: query
+        name: period
+        required: true
+        type: string
+      - description: 开始日期，period=range 时必填
+        in: query
+        name: from
+        type: string
+      - description: 结束日期，period=range 时必填
+        in: query
+        name: to
+        type: string
+      - description: 客户编码
+        in: query
+        name: customerCode
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/weighbridge.ApiEnvelope'
+      security:
+      - BearerAuth: []
+      summary: 酒糟出库统计
+      tags:
+      - 酒糟统计
   /api/v1/grain-intake/deduction-categories:
     get:
       responses:

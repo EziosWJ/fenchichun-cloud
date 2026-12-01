@@ -384,7 +384,8 @@
 /* 卡片通用 */
 .action-card,
 .result-card,
-.qr-card {
+.qr-card,
+.admission-card {
   flex-shrink: 0;
   padding: 30rpx 30rpx 28rpx;
   margin-top: 16rpx;
@@ -411,6 +412,123 @@
   color: var(--fc-warning-text);
   background: var(--fc-warning-soft);
   border-radius: 999rpx;
+}
+
+.qr-hold-line {
+  display: flex;
+  gap: 16rpx;
+  align-items: center;
+  justify-content: center;
+  margin-top: 14rpx;
+  font-size: 24rpx;
+}
+
+.qr-hold-line__text {
+  font-variant-numeric: tabular-nums;
+  color: var(--fc-warning-text);
+}
+
+.qr-hold-line__cancel {
+  color: var(--fc-text-tertiary);
+  text-decoration: underline;
+}
+
+.hold-countdown {
+  margin-top: 10rpx;
+  font-size: 40rpx;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: var(--fc-warning-text);
+}
+
+.hold-busy-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  align-items: center;
+}
+
+.hold-busy-icon {
+  width: 64rpx;
+  height: 64rpx;
+}
+
+.hold-cancel {
+  margin-top: 18rpx;
+  font-size: 24rpx;
+  color: var(--fc-text-tertiary);
+  text-decoration: underline;
+}
+
+.admission-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  align-items: center;
+  padding: 16rpx 20rpx;
+  margin-top: 16rpx;
+  text-align: center;
+  border: 1rpx solid transparent;
+  border-radius: 18rpx;
+}
+
+.admission-stage--first {
+  color: #9a4d0f;
+  background: #fff3e6;
+  border-color: #f2c98f;
+}
+
+.admission-stage--second {
+  color: #0f6b58;
+  background: #e9f6f2;
+  border-color: #b9dfd4;
+}
+
+.admission-stage__head {
+  display: flex;
+  gap: 12rpx;
+  align-items: baseline;
+  justify-content: center;
+}
+
+.admission-stage__label {
+  font-size: 24rpx;
+  font-weight: 600;
+  letter-spacing: 2rpx;
+  opacity: .78;
+}
+
+.admission-stage__value {
+  font-size: 48rpx;
+  font-weight: 800;
+  line-height: 1.05;
+}
+
+.admission-stage__hint {
+  font-size: 24rpx;
+  line-height: 1.4;
+  opacity: .9;
+}
+
+.admission-qr-frame {
+  margin-top: 18rpx;
+}
+
+.admission-qr-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.admission-retry {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: var(--fc-brand);
+  text-align: center;
+  text-decoration: underline;
 }
 
 .action-card {
