@@ -1607,11 +1607,11 @@
   padding: 4rpx 12rpx;
   margin-bottom: 10rpx;
   font-size: 22rpx;
-  font-weight: 500;
-  line-height: 1.3;
-  color: #7a5a2e;
-  background: #f9e9da;
-  border-radius: 8rpx;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #8a5a3b;
+  background: #f7ece3;
+  border-radius: 999rpx;
 }
 
 .print-btn {
@@ -1708,6 +1708,61 @@
   width: 1rpx;
   height: 38rpx;
   background: rgb(167 69 50 / 28%);
+}
+
+/* 回磅卡片：三层信息结构，首磅卡片保持原样 */
+.record-card--second {
+  background: #fff;
+  border-color: #f0e7de;
+  box-shadow: 0 12rpx 28rpx rgb(178 118 78 / 6%);
+}
+
+.record-card--second::before,
+.record-card--second::after {
+  display: none;
+}
+
+.record-compare--second {
+  display: grid;
+  grid-template-columns: 1fr 1rpx 1fr;
+  gap: 24rpx;
+  align-items: stretch;
+  height: auto;
+  padding: 20rpx 2rpx 4rpx;
+  margin-top: 16rpx;
+  background: transparent;
+  border-top: 1rpx solid #f1ede7;
+  border-radius: 0;
+}
+
+.compare-item--second {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+  padding: 0;
+  text-align: center;
+}
+
+.compare-item--second .compare-label {
+  font-size: 24rpx;
+  color: #8a7d73;
+}
+
+.compare-item--second .compare-value {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #25282b;
+}
+
+.compare-divider--second {
+  align-self: stretch;
+  width: 1rpx;
+  height: auto;
+  min-height: 56rpx;
+  background: #f1ede7;
 }
 
 .history-more {

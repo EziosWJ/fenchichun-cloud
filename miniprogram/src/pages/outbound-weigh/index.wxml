@@ -254,7 +254,7 @@
         </view>
         <block wx:else>
           <view class="record-list">
-            <view wx:for="{{history}}" wx:key="id" class="record-card">
+            <view wx:for="{{history}}" wx:key="id" class="record-card {{item.type === 'second' ? 'record-card--second' : ''}}">
               <image wx:if="{{item.type === 'first'}}" class="record-type" src="/assets/history/tag-first.png" mode="aspectFit" aria-label="首磅" />
               <image wx:else class="record-type" src="/assets/history/tag-second.png" mode="aspectFit" aria-label="回磅" />
               <view class="record-body">
@@ -288,13 +288,13 @@
                   <image class="record-hint__icon" src="/assets/history/status-info.png" mode="aspectFit" aria-hidden="true" />
                   <text>{{item.infoText}}</text>
                 </view>
-                <view wx:if="{{item.type === 'second'}}" class="record-compare">
-                  <view class="compare-item">
+                <view wx:if="{{item.type === 'second'}}" class="record-compare record-compare--second">
+                  <view class="compare-item compare-item--second">
                     <text class="compare-label">首磅重量</text>
                     <text class="compare-value">{{item.firstText}}<text class="compare-unit">吨</text></text>
                   </view>
-                  <view class="compare-divider" aria-hidden="true"></view>
-                  <view class="compare-item">
+                  <view class="compare-divider compare-divider--second" aria-hidden="true"></view>
+                  <view class="compare-item compare-item--second">
                     <text class="compare-label">回磅重量</text>
                     <text class="compare-value">{{item.secondText}}<text class="compare-unit">吨</text></text>
                   </view>
