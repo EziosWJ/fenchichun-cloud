@@ -68,6 +68,7 @@ function finalNet(ticket: Ticket): string {
 function sourceLabel(value: string | null | undefined): string {
   if (value === 'collected') return '采集';
   if (value === 'manual') return '手工';
+  if (value === 'mobile_locked') return '手机锁定';
   return value || '—';
 }
 

@@ -47,7 +47,7 @@ function weight(value: string): string {
 }
 
 function source(value: string): string {
-  return ({ manual: '手工录入', collected: '设备采集' } as Record<string, string>)[value] || value || '—';
+  return ({ manual: '手工录入', collected: '设备采集', mobile_locked: '手机锁定' } as Record<string, string>)[value] || value || '—';
 }
 
 function dateValue(value?: string) {

@@ -335,6 +335,8 @@ func writeHandoffError(c *gin.Context, err error) {
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrHandoff.Error(), nil)
 	case errors.Is(err, ErrConflict):
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrConflict.Error(), nil)
+	case errors.Is(err, ErrLockedWeight):
+		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrLockedWeight.Error(), nil)
 	case errors.Is(err, ErrWeight):
 		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, ErrWeight.Error(), nil)
 	default:

@@ -119,28 +119,32 @@ type ClaimRequest struct {
 	ScaleCode string `json:"scaleCode"`
 }
 
-// ClaimResponse gives the factory the session context. The factory still owns
-// the official weight, photos and ticket.
+// ClaimResponse gives the factory the session context. Mobile handoff records
+// use the mobile-locked weights carried here; the factory owns the photos and
+// the formal ticket.
 type ClaimResponse struct {
-	HandoffID             int64     `json:"handoffId"`
-	WeighingID            int64     `json:"weighingId"`
-	Action                string    `json:"action"`
-	Status                string    `json:"status"`
-	Plate                 string    `json:"plate"`
-	PartyCode             string    `json:"partyCode"`
-	PartyName             string    `json:"partyName"`
-	MaterialCode          string    `json:"materialCode"`
-	MobileAccount         string    `json:"mobileAccount"`
-	SiteCode              string    `json:"siteCode"`
-	ScaleCode             string    `json:"scaleCode"`
-	FactoryTaskNo         string    `json:"factoryTaskNo,omitempty"`
-	FirstWeightMilliTonne int64     `json:"firstWeightMilliTonne,omitempty"`
-	FirstAt               time.Time `json:"firstAt,omitempty"`
-	ExpiresAt             time.Time `json:"expiresAt"`
+	HandoffID              int64      `json:"handoffId"`
+	WeighingID             int64      `json:"weighingId"`
+	Action                 string     `json:"action"`
+	Status                 string     `json:"status"`
+	Plate                  string     `json:"plate"`
+	PartyCode              string     `json:"partyCode"`
+	PartyName              string     `json:"partyName"`
+	MaterialCode           string     `json:"materialCode"`
+	MobileAccount          string     `json:"mobileAccount"`
+	SiteCode               string     `json:"siteCode"`
+	ScaleCode              string     `json:"scaleCode"`
+	FactoryTaskNo          string     `json:"factoryTaskNo,omitempty"`
+	FirstWeightMilliTonne  int64      `json:"firstWeightMilliTonne,omitempty"`
+	FirstAt                time.Time  `json:"firstAt,omitempty"`
+	SecondWeightMilliTonne int64      `json:"secondWeightMilliTonne,omitempty"`
+	SecondAt               *time.Time `json:"secondAt,omitempty"`
+	ExpiresAt              time.Time  `json:"expiresAt"`
 }
 
-// ResultRequest is sent by the factory after first/second capture. Token is the
-// same one-time token that was scanned, proving possession of the handoff.
+// ResultRequest is sent by the factory after creating the mobile_scan task or
+// ticket. The cloud keeps the QR-generation locked weights as authoritative;
+// the reported weights must match them when present.
 type ResultRequest struct {
 	Token                  string    `json:"token"`
 	SiteCode               string    `json:"siteCode"`

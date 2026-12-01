@@ -16,15 +16,16 @@ import (
 )
 
 var (
-	ErrForbidden  = errors.New("没有酒糟出库权限")
-	ErrNoAccount  = errors.New("未绑定出库人和车牌")
-	ErrConflict   = errors.New("过磅状态已变化，请刷新后重试")
-	ErrActive     = errors.New("已有进行中的酒糟过磅，请先完成当前车辆")
-	ErrNoFirst    = errors.New("请先完成首磅")
-	ErrWeight     = errors.New("回磅重量必须大于首磅重量")
-	ErrExpired    = errors.New("首磅已超过6小时，请联系厂端终止后再重新首磅")
-	ErrHandoff    = errors.New("二维码已失效，请重新生成")
-	ErrTerminated = errors.New("首磅任务已终止，请重新首磅")
+	ErrForbidden    = errors.New("没有酒糟出库权限")
+	ErrNoAccount    = errors.New("未绑定出库人和车牌")
+	ErrConflict     = errors.New("过磅状态已变化，请刷新后重试")
+	ErrActive       = errors.New("已有进行中的酒糟过磅，请先完成当前车辆")
+	ErrNoFirst      = errors.New("请先完成首磅")
+	ErrWeight       = errors.New("回磅重量必须大于首磅重量")
+	ErrExpired      = errors.New("首磅已超过6小时，请联系厂端终止后再重新首磅")
+	ErrHandoff      = errors.New("二维码已失效，请重新生成")
+	ErrTerminated   = errors.New("首磅任务已终止，请重新首磅")
+	ErrLockedWeight = errors.New("厂端回传重量与手机锁定值不一致")
 )
 
 const (
@@ -407,7 +408,8 @@ func (r *Repository) Claim(ctx context.Context, token, siteCode, scaleCode strin
 			PartyName: weighing.PartyName, MaterialCode: distillerCode, MobileAccount: account,
 			SiteCode: weighing.SiteCode, ScaleCode: weighing.ScaleCode,
 			FactoryTaskNo: weighing.FactoryTaskNo, FirstWeightMilliTonne: weighing.FirstWeightMilliTonne,
-			FirstAt: weighing.FirstAt, ExpiresAt: handoff.ExpiresAt,
+			FirstAt: weighing.FirstAt, SecondWeightMilliTonne: weighing.SecondWeightMilliTonne,
+			SecondAt: weighing.SecondAt, ExpiresAt: handoff.ExpiresAt,
 		}
 		return nil
 	})
@@ -463,19 +465,26 @@ func (r *Repository) Result(ctx context.Context, in ResultRequest) error {
 			return tx.Table("grain_outbound_weighing").Where("id = ?", weighing.ID).
 				Updates(map[string]any{"status": statusTerminated, "message": in.Message, "expires_at": nil, "updated_at": now}).Error
 		case "first_recorded":
-			if handoff.Action != "first" || in.FirstWeightMilliTonne <= 0 || in.FirstAt.IsZero() {
+			if handoff.Action != "first" || weighing.FirstWeightMilliTonne <= 0 || weighing.FirstAt.IsZero() {
 				return ErrHandoff
+			}
+			// The QR-generation snapshot is authoritative for mobile handoff.
+			// The factory may send the same locked value back for compatibility;
+			// it must never replace the locked value with a later D12 reading.
+			if in.FirstWeightMilliTonne != 0 && in.FirstWeightMilliTonne != weighing.FirstWeightMilliTonne {
+				return ErrLockedWeight
 			}
 			if err := tx.Table("grain_outbound_handoff").Where("id = ?", handoff.ID).
 				Updates(map[string]any{"status": handoffCompleted, "result": resultJSON, "updated_at": now, "completed_at": now}).Error; err != nil {
 				return err
 			}
-			expires := in.FirstAt.Add(sessionTTL)
+			lockedAt := weighing.FirstAt
+			expires := lockedAt.Add(sessionTTL)
 			if err := tx.Table("grain_outbound_weighing").Where("id = ?", weighing.ID).
 				Updates(map[string]any{
 					"status":                    statusFirstRecorded,
-					"first_weight_milli_tonne":  in.FirstWeightMilliTonne,
-					"first_at":                  in.FirstAt,
+					"first_weight_milli_tonne":  weighing.FirstWeightMilliTonne,
+					"first_at":                  lockedAt,
 					"second_weight_milli_tonne": 0,
 					"second_at":                 nil,
 					"net_milli_tonne":           0,
@@ -489,13 +498,23 @@ func (r *Repository) Result(ctx context.Context, in ResultRequest) error {
 			}
 			return r.supersedeOtherHandoffs(ctx, tx, weighing.ID, "first", handoff.ID, now)
 		case "completed":
-			if handoff.Action != "second" || in.SecondWeightMilliTonne <= 0 || in.SecondAt.IsZero() || strings.TrimSpace(in.FactoryTicketNo) == "" {
+			if handoff.Action != "second" || weighing.FirstWeightMilliTonne <= 0 || weighing.SecondWeightMilliTonne <= 0 || weighing.SecondAt == nil || weighing.SecondAt.IsZero() || strings.TrimSpace(in.FactoryTicketNo) == "" {
 				return ErrHandoff
 			}
-			net := in.SecondWeightMilliTonne - weighing.FirstWeightMilliTonne
+			// Keep the two mobile-locked values and their lock time. A factory
+			// D12 reading reported here is only a cross-check, never the ticket
+			// weight for a mobile_scan handoff.
+			if in.FirstWeightMilliTonne != 0 && in.FirstWeightMilliTonne != weighing.FirstWeightMilliTonne {
+				return ErrLockedWeight
+			}
+			if in.SecondWeightMilliTonne != 0 && in.SecondWeightMilliTonne != weighing.SecondWeightMilliTonne {
+				return ErrLockedWeight
+			}
+			net := weighing.SecondWeightMilliTonne - weighing.FirstWeightMilliTonne
 			if net <= 0 {
 				return ErrWeight
 			}
+			lockedSecondAt := *weighing.SecondAt
 			if err := tx.Table("grain_outbound_handoff").Where("id = ?", handoff.ID).
 				Updates(map[string]any{"status": handoffCompleted, "result": resultJSON, "updated_at": now, "completed_at": now}).Error; err != nil {
 				return err
@@ -503,8 +522,8 @@ func (r *Repository) Result(ctx context.Context, in ResultRequest) error {
 			if err := tx.Table("grain_outbound_weighing").Where("id = ?", weighing.ID).
 				Updates(map[string]any{
 					"status":                    statusCompleted,
-					"second_weight_milli_tonne": in.SecondWeightMilliTonne,
-					"second_at":                 in.SecondAt,
+					"second_weight_milli_tonne": weighing.SecondWeightMilliTonne,
+					"second_at":                 lockedSecondAt,
 					"net_milli_tonne":           net,
 					"ticket_no":                 strings.TrimSpace(in.FactoryTicketNo),
 					"factory_task_no":           in.FactoryTaskNo,
