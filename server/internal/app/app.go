@@ -22,6 +22,7 @@ import (
 	"fenchichun.local/server/internal/miniprogram"
 	"fenchichun.local/server/internal/monitoring"
 	"fenchichun.local/server/internal/notification"
+	"fenchichun.local/server/internal/patrol"
 	platformhttp "fenchichun.local/server/internal/platform/http"
 	"fenchichun.local/server/internal/rbac"
 	"fenchichun.local/server/internal/sysconfig"
@@ -52,6 +53,7 @@ type Dependencies struct {
 	Granary      *granary.Handler
 	MiniProgram  *miniprogram.Handler
 	Outbound     *grainoutbound.Handler
+	Patrol       *patrol.Handler
 }
 
 // Application is the assembled HTTP application and its process logger.
@@ -113,6 +115,10 @@ func New(cfg config.Config, readiness platformhttp.ReadinessChecker, deps Depend
 
 	if deps.Outbound != nil {
 		deps.Outbound.Register(authenticated)
+	}
+
+	if deps.Patrol != nil {
+		deps.Patrol.Register(authenticated)
 	}
 
 	if deps.Laboratory != nil {
