@@ -1,0 +1,69 @@
+package patrol
+
+import "time"
+
+// Point is one physical patrol checkpoint. Code is written to the NFC tag and
+// TagUID pins that code to one physical tag.
+type Point struct {
+	ID        int64     `json:"id"`
+	Code      string    `json:"code"`
+	Name      string    `json:"name"`
+	TagUID    string    `json:"tagUid"`
+	Latitude  *float64  `json:"latitude,omitempty"`
+	Longitude *float64  `json:"longitude,omitempty"`
+	Accuracy  *float64  `json:"accuracy,omitempty"`
+	Enabled   bool      `json:"enabled"`
+	CreatedBy int64     `json:"-"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+func (Point) TableName() string { return "patrol_point" }
+
+// Record is one punch-in event. Point and user names are snapshotted so later
+// renames do not rewrite history.
+type Record struct {
+	ID              int64      `json:"id"`
+	UserID          int64      `json:"-"`
+	UserName        string     `json:"userName"`
+	PointID         int64      `json:"pointId"`
+	PointCode       string     `json:"pointCode"`
+	PointName       string     `json:"pointName"`
+	TagUID          string     `json:"tagUid"`
+	DeviceTime      *time.Time `json:"deviceTime,omitempty"`
+	ServerTime      time.Time  `json:"serverTime"`
+	Latitude        *float64   `json:"latitude,omitempty"`
+	Longitude       *float64   `json:"longitude,omitempty"`
+	Accuracy        *float64   `json:"accuracy,omitempty"`
+	ClientRequestID string     `json:"-"`
+	CreatedAt       time.Time  `json:"createdAt"`
+}
+
+func (Record) TableName() string { return "patrol_record" }
+
+type PointInput struct {
+	Code      string   `json:"code"`
+	Name      string   `json:"name"`
+	TagUID    string   `json:"tagUid"`
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
+	Accuracy  *float64 `json:"accuracy"`
+}
+
+type PointUpdate struct {
+	Name      *string  `json:"name"`
+	Enabled   *bool    `json:"enabled"`
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
+	Accuracy  *float64 `json:"accuracy"`
+}
+
+type PunchInput struct {
+	Code            string     `json:"code"`
+	TagUID          string     `json:"tagUid"`
+	Latitude        *float64   `json:"latitude"`
+	Longitude       *float64   `json:"longitude"`
+	Accuracy        *float64   `json:"accuracy"`
+	DeviceTime      *time.Time `json:"deviceTime"`
+	ClientRequestID string     `json:"clientRequestId"`
+}

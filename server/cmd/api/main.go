@@ -27,6 +27,7 @@ import (
 	"fenchichun.local/server/internal/miniprogram"
 	"fenchichun.local/server/internal/monitoring"
 	"fenchichun.local/server/internal/notification"
+	"fenchichun.local/server/internal/patrol"
 	platformdatabase "fenchichun.local/server/internal/platform/database"
 	"fenchichun.local/server/internal/rbac"
 	"fenchichun.local/server/internal/sysconfig"
@@ -146,6 +147,7 @@ func main() {
 		MiniProgram:  miniprogram.NewHandler(miniprogram.NewService(miniprogram.NewRepository(database.GORM))),
 		Weighbridge:  weighbridge.NewHandler(weighService),
 		Outbound:     grainoutbound.NewHandler(database.GORM),
+		Patrol:       patrol.NewHandler(database.GORM),
 	})
 	if err != nil {
 		slog.Error("build application", "error", err)
