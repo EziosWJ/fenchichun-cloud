@@ -86,3 +86,25 @@ type Operator struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 }
+
+// Plan is the non-scheduling patrol reminder rule of one point: whether the
+// point must be punched and how long silence may last before yellow/red alert.
+type Plan struct {
+	PointID        int64      `json:"pointId"`
+	Code           string     `json:"code"`
+	Name           string     `json:"name"`
+	PointEnabled   bool       `json:"pointEnabled"`
+	Required       bool       `json:"required"`
+	YellowMinutes  int        `json:"yellowMinutes"`
+	RedMinutes     int        `json:"redMinutes"`
+	Status         string     `json:"status"`
+	ElapsedMinutes int64      `json:"elapsedMinutes"`
+	StartedAt      time.Time  `json:"startedAt"`
+	LastPunchAt    *time.Time `json:"lastPunchAt,omitempty"`
+}
+
+type PlanUpdate struct {
+	Required      bool `json:"required"`
+	YellowMinutes int  `json:"yellowMinutes"`
+	RedMinutes    int  `json:"redMinutes"`
+}
