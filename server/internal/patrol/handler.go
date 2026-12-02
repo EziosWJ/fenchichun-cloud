@@ -20,6 +20,7 @@ import (
 var (
 	codePattern = regexp.MustCompile(`^NFC[0-9]{1,6}$`)
 	uidPattern  = regexp.MustCompile(`^[0-9A-F]{8,64}$`)
+	patrolZone  = time.FixedZone("Asia/Shanghai", 8*60*60)
 )
 
 type Handler struct{ repo *Repository }
@@ -32,6 +33,9 @@ func (h *Handler) Register(router gin.IRouter) {
 	group.GET("/points/next-code", h.nextCode)
 	group.POST("/points", h.createPoint)
 	group.PATCH("/points/:id", h.updatePoint)
+	group.PATCH("/points/:id/tag", h.replaceTag)
+	group.DELETE("/points/:id", h.deletePoint)
+	group.GET("/operators", h.operators)
 	group.GET("/records", h.listRecords)
 	group.POST("/records", h.punch)
 }
@@ -146,6 +150,76 @@ func (h *Handler) updatePoint(c *gin.Context) {
 	platformhttp.OK(c, gin.H{"point": point})
 }
 
+func (h *Handler) replaceTag(c *gin.Context) {
+	principal, ok := h.requireAdmin(c)
+	if !ok {
+		return
+	}
+	id, err := parseID(c.Param("id"))
+	if err != nil {
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "巡更点编号无效", nil)
+		return
+	}
+	var in TagReplaceInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "参数错误", nil)
+		return
+	}
+	uid, err := normalizeUID(in.TagUID)
+	if err != nil {
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, err.Error(), nil)
+		return
+	}
+	point, err := h.repo.ReplaceTag(c.Request.Context(), id, uid, principal.UserID)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrNotFound):
+			platformhttp.WriteError(c, http.StatusNotFound, platformhttp.CodeNotFound, "巡更点不存在", nil)
+		case errors.Is(err, ErrConflict):
+			platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "该标签已绑定其他巡更点", nil)
+		default:
+			platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "更换标签失败", nil)
+		}
+		return
+	}
+	platformhttp.OK(c, gin.H{"point": point})
+}
+
+func (h *Handler) deletePoint(c *gin.Context) {
+	if _, ok := h.requireAdmin(c); !ok {
+		return
+	}
+	id, err := parseID(c.Param("id"))
+	if err != nil {
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "巡更点编号无效", nil)
+		return
+	}
+	if err := h.repo.DeletePoint(c.Request.Context(), id); err != nil {
+		switch {
+		case errors.Is(err, ErrNotFound):
+			platformhttp.WriteError(c, http.StatusNotFound, platformhttp.CodeNotFound, "巡更点不存在", nil)
+		case errors.Is(err, ErrHasRecords):
+			platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrHasRecords.Error(), nil)
+		default:
+			platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "删除巡更点失败", nil)
+		}
+		return
+	}
+	platformhttp.OK(c, nil)
+}
+
+func (h *Handler) operators(c *gin.Context) {
+	if _, ok := h.requireAdmin(c); !ok {
+		return
+	}
+	operators, err := h.repo.ListOperators(c.Request.Context())
+	if err != nil {
+		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "读取巡更人员失败", nil)
+		return
+	}
+	platformhttp.OK(c, gin.H{"operators": operators})
+}
+
 func (h *Handler) punch(c *gin.Context) {
 	principal, ok := h.requirePunch(c)
 	if !ok {
@@ -217,18 +291,48 @@ func (h *Handler) listRecords(c *gin.Context) {
 	if _, ok := h.requireAdmin(c); !ok {
 		return
 	}
-	limit := 100
-	if value := c.Query("limit"); value != "" {
+	query := RecordQuery{Page: 1, PageSize: 20}
+	if value := c.Query("page"); value != "" {
 		if parsed, err := parseID(value); err == nil {
-			limit = int(parsed)
+			query.Page = int(parsed)
 		}
 	}
-	records, err := h.repo.ListRecords(c.Request.Context(), limit)
+	if value := c.Query("pageSize"); value != "" {
+		if parsed, err := parseID(value); err == nil {
+			query.PageSize = int(parsed)
+		}
+	}
+	if value := c.Query("pointId"); value != "" {
+		if parsed, err := parseID(value); err == nil {
+			query.PointID = parsed
+		}
+	}
+	if value := c.Query("userId"); value != "" {
+		if parsed, err := parseID(value); err == nil {
+			query.UserID = parsed
+		}
+	}
+	if value := c.Query("from"); value != "" {
+		if parsed, err := time.ParseInLocation("2006-01-02", value, patrolZone); err == nil {
+			query.From = &parsed
+		}
+	}
+	if value := c.Query("to"); value != "" {
+		if parsed, err := time.ParseInLocation("2006-01-02", value, patrolZone); err == nil {
+			next := parsed.AddDate(0, 0, 1)
+			query.To = &next
+		}
+	}
+	records, total, err := h.repo.ListRecords(c.Request.Context(), query)
 	if err != nil {
 		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "读取打卡记录失败", nil)
 		return
 	}
-	platformhttp.OK(c, gin.H{"records": records})
+	platformhttp.OK(c, gin.H{
+		"records": records, "total": total,
+		"page": query.Page, "pageSize": query.PageSize,
+		"hasMore": int64(query.Page*query.PageSize) < total,
+	})
 }
 
 func (h *Handler) requireAdmin(c *gin.Context) (auth.Principal, bool) {

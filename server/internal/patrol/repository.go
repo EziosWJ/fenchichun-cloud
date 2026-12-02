@@ -16,6 +16,8 @@ var (
 	ErrConflict = errors.New("编号或标签已被占用")
 	// ErrNotFound means the patrol point no longer exists.
 	ErrNotFound = errors.New("巡更点不存在")
+	// ErrHasRecords blocks deleting a point that already has punch history.
+	ErrHasRecords = errors.New("该巡更点已有打卡记录，只能停用")
 )
 
 const (
@@ -46,7 +48,9 @@ func (r *Repository) UserName(ctx context.Context, userID int64) (string, error)
 
 func (r *Repository) ListPoints(ctx context.Context) ([]Point, error) {
 	rows := make([]Point, 0)
-	err := r.db.WithContext(ctx).Order("code ASC").Find(&rows).Error
+	err := r.db.WithContext(ctx).Model(&Point{}).
+		Select(`patrol_point.*, (SELECT COUNT(*) FROM patrol_record r WHERE r.point_id = patrol_point.id) AS record_count`).
+		Order("code ASC").Scan(&rows).Error
 	return rows, err
 }
 
@@ -140,11 +144,111 @@ func (r *Repository) CreateRecord(ctx context.Context, record Record) (Record, b
 	return record, false, err
 }
 
-func (r *Repository) ListRecords(ctx context.Context, limit int) ([]Record, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 100
+func (r *Repository) ListRecords(ctx context.Context, q RecordQuery) ([]Record, int64, error) {
+	page := q.Page
+	if page <= 0 {
+		page = 1
+	}
+	pageSize := q.PageSize
+	if pageSize <= 0 || pageSize > 100 {
+		pageSize = 20
+	}
+	base := r.db.WithContext(ctx).Model(&Record{})
+	if q.From != nil {
+		base = base.Where("server_time >= ?", *q.From)
+	}
+	if q.To != nil {
+		base = base.Where("server_time < ?", *q.To)
+	}
+	if q.PointID > 0 {
+		base = base.Where("point_id = ?", q.PointID)
+	}
+	if q.UserID > 0 {
+		base = base.Where("user_id = ?", q.UserID)
+	}
+	var total int64
+	if err := base.Count(&total).Error; err != nil {
+		return nil, 0, err
 	}
 	rows := make([]Record, 0)
-	err := r.db.WithContext(ctx).Order("server_time DESC, id DESC").Limit(limit).Find(&rows).Error
+	err := base.Order("server_time DESC, id DESC").
+		Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error
+	return rows, total, err
+}
+
+func (r *Repository) ListOperators(ctx context.Context) ([]Operator, error) {
+	rows := make([]Operator, 0)
+	err := r.db.WithContext(ctx).Table("sys_user u").
+		Select("DISTINCT u.id, COALESCE(NULLIF(u.nickname, ''), u.username) AS name").
+		Joins("JOIN sys_user_role ur ON ur.user_id = u.id").
+		Joins("JOIN sys_role r ON r.id = ur.role_id").
+		Where("u.deleted = 0 AND u.status = 1 AND r.deleted = 0 AND r.role_code IN ?", []string{patrolRoleCode, adminRoleCode}).
+		Order("name ASC").Scan(&rows).Error
 	return rows, err
+}
+
+// ReplaceTag binds a replacement physical tag to an existing point and keeps
+// the old UID in patrol_tag_change for audit.
+func (r *Repository) ReplaceTag(ctx context.Context, id int64, tagUID string, actor int64) (Point, error) {
+	var updated Point
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var point Point
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Take(&point).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if point.TagUID == tagUID {
+			updated = point
+			return nil
+		}
+		var used int64
+		if err := tx.Model(&Point{}).Where("tag_uid = ? AND id <> ?", tagUID, id).Count(&used).Error; err != nil {
+			return err
+		}
+		if used > 0 {
+			return ErrConflict
+		}
+		now := time.Now()
+		if err := tx.Exec(`INSERT INTO patrol_tag_change
+			(point_id, old_tag_uid, new_tag_uid, changed_by, changed_at)
+			VALUES (?, ?, ?, ?, ?)`, id, point.TagUID, tagUID, actor, now).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&Point{}).Where("id = ?", id).Updates(map[string]any{
+			"tag_uid": tagUID, "updated_at": now,
+		}).Error; err != nil {
+			if strings.Contains(err.Error(), "duplicate key") {
+				return ErrConflict
+			}
+			return err
+		}
+		point.TagUID = tagUID
+		point.UpdatedAt = now
+		updated = point
+		return nil
+	})
+	return updated, err
+}
+
+// DeletePoint removes a point only when it has never been punched.
+func (r *Repository) DeletePoint(ctx context.Context, id int64) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var points int64
+		if err := tx.Model(&Point{}).Where("id = ?", id).Count(&points).Error; err != nil {
+			return err
+		}
+		if points == 0 {
+			return ErrNotFound
+		}
+		var records int64
+		if err := tx.Model(&Record{}).Where("point_id = ?", id).Count(&records).Error; err != nil {
+			return err
+		}
+		if records > 0 {
+			return ErrHasRecords
+		}
+		return tx.Where("id = ?", id).Delete(&Point{}).Error
+	})
 }
