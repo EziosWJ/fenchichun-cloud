@@ -12,7 +12,28 @@
 }
 
 .weigh-page--history {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
   background: #fcf6f0;
+}
+
+.weigh-page--history .weigh-content {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding-bottom: 112rpx;
+  padding-bottom: calc(112rpx + constant(safe-area-inset-bottom));
+  padding-bottom: calc(112rpx + env(safe-area-inset-bottom));
+}
+
+.weigh-page--history .weigh-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .custom-nav {
@@ -1242,11 +1263,34 @@
 }
 
 /* 历史记录 */
+.history-sticky {
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+  padding-top: 4rpx;
+}
+
+.history-fade {
+  height: 28rpx;
+  margin: 0 -24rpx -2rpx;
+  pointer-events: none;
+  background: linear-gradient(180deg, #fdf1e5 0%, rgb(252 246 240 / 0%) 100%);
+}
+
+.history-scroll {
+  box-sizing: border-box;
+  flex: 1;
+  height: 0;
+  min-height: 0;
+  padding-top: 4rpx;
+  padding-bottom: 12rpx;
+}
+
 .history-filters {
   display: flex;
   gap: 36rpx;
   align-items: center;
-  margin: 4rpx 0 38rpx;
+  margin: 4rpx 0 14rpx;
 }
 
 .history-range {
@@ -1339,7 +1383,7 @@
 }
 
 .history-filters--custom {
-  margin-bottom: 12rpx;
+  margin-bottom: 8rpx;
 }
 
 .history-custom-range {
@@ -1347,7 +1391,7 @@
   align-items: center;
   justify-content: center;
   padding: 6rpx;
-  margin: 0 0 18rpx;
+  margin: 0 0 10rpx;
   background: rgb(255 255 255 / 82%);
   border: 1rpx solid rgb(255 255 255 / 90%);
   border-radius: 24rpx;
@@ -1432,8 +1476,8 @@
   position: relative;
   display: flex;
   align-items: center;
-  min-height: 146rpx;
-  padding: 18rpx 18rpx 16rpx 22rpx;
+  min-height: 122rpx;
+  padding: 14rpx 16rpx 12rpx 20rpx;
   overflow: hidden;
   background:
     linear-gradient(108deg, rgb(255 255 255 / 78%) 0%, rgb(255 253 251 / 62%) 52%, rgb(255 246 237 / 44%) 100%);
@@ -1484,7 +1528,7 @@
   display: flex;
   gap: 8rpx;
   align-items: center;
-  font-size: 27rpx;
+  font-size: 25rpx;
   font-weight: 500;
   line-height: 1.2;
   color: #3f3b38;
@@ -1493,14 +1537,14 @@
 
 .history-summary__icon {
   flex: none;
-  width: 37rpx;
-  height: 37rpx;
+  width: 32rpx;
+  height: 32rpx;
 }
 
 .history-summary__value {
-  margin-top: 2rpx;
+  margin-top: 1rpx;
   overflow: hidden;
-  font-size: 52rpx;
+  font-size: 46rpx;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   line-height: 1.08;
@@ -1520,7 +1564,7 @@
 .history-summary__divider {
   flex: none;
   width: 1rpx;
-  height: 84rpx;
+  height: 64rpx;
   margin: 0 18rpx;
   background: rgb(167 69 50 / 18%);
 }
@@ -1530,8 +1574,8 @@
   right: -4rpx;
   bottom: 0;
   z-index: 0;
-  width: 244rpx;
-  height: 132rpx;
+  width: 216rpx;
+  height: 116rpx;
   filter: saturate(1.22) contrast(1.04) brightness(1.03);
 }
 
@@ -1573,29 +1617,6 @@
   border: 1rpx solid rgb(255 255 255 / 86%);
   border-radius: 24rpx;
   box-shadow: 0 16rpx 34rpx rgb(178 118 78 / 8%);
-}
-
-.record-card::before {
-  position: absolute;
-  right: -80rpx;
-  bottom: -86rpx;
-  width: 370rpx;
-  height: 250rpx;
-  content: '';
-  background: radial-gradient(ellipse, rgb(255 210 174 / 58%) 0%, rgb(255 238 225 / 0%) 70%);
-  border-radius: 50%;
-}
-
-.record-card::after {
-  position: absolute;
-  top: 106rpx;
-  left: 150rpx;
-  width: 410rpx;
-  height: 110rpx;
-  content: '';
-  background: radial-gradient(ellipse, rgb(255 246 236 / 92%) 0%, rgb(255 246 236 / 0%) 72%);
-  border-radius: 50%;
-  transform: rotate(-6deg);
 }
 
 .record-type {
@@ -1833,11 +1854,6 @@
   background: #fff;
   border-color: #f0e7de;
   box-shadow: 0 12rpx 28rpx rgb(178 118 78 / 6%);
-}
-
-.record-card--second::before,
-.record-card--second::after {
-  display: none;
 }
 
 .record-compare--second {

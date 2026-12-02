@@ -227,6 +227,7 @@
       </block>
 
       <block wx:else>
+        <view class="history-sticky">
         <view class="history-filters {{historyRange === 'custom' ? 'history-filters--custom' : ''}}">
           <view class="history-range" bindtap="changeHistoryRange" aria-role="button" aria-label="选择日期范围">
             <image class="history-range__icon" src="/assets/history/calendar.png" mode="aspectFit" aria-hidden="true" />
@@ -284,7 +285,10 @@
           </view>
           <image class="history-summary__truck" src="/assets/history/truck.png" mode="aspectFit" aria-hidden="true" />
         </view>
+          <view class="history-fade" aria-hidden="true"></view>
+        </view>
 
+        <scroll-view class="history-scroll" scroll-y enable-back-to-top lower-threshold="120" scroll-top="{{historyScrollTop}}" bindscrolltolower="onHistoryScrollToLower">
         <loading-state wx:if="{{historyLoading}}" text="正在加载过磅历史" />
         <error-state wx:elif="{{historyError}}" text="{{historyError}}" bind:retry="retryHistory" />
         <view wx:elif="{{history.length === 0}}" class="history-empty">
@@ -350,6 +354,7 @@
             <text wx:else>没有更多记录</text>
           </view>
         </block>
+        </scroll-view>
       </block>
     </view>
   </view>

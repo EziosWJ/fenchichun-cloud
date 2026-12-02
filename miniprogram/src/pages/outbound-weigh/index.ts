@@ -261,6 +261,7 @@ Page({
     historyHasMore: false,
     historyTotal: 0,
     historyTotalNetText: '0.000',
+    historyScrollTop: 0,
     printStatus: null as OutboundPrintStatus | null,
     printStatusLoading: false,
     printStatusError: '',
@@ -377,6 +378,15 @@ Page({
       return
     }
     this.loadHistory(false)
+  },
+  onHistoryScrollToLower() {
+    if (this.data.tab !== 'history' || !this.data.historyHasMore || this.data.historyLoading || this.data.historyLoadingMore) {
+      return
+    }
+    this.loadHistory(false)
+  },
+  resetHistoryScroll() {
+    this.setData({ historyScrollTop: 1 }, () => this.setData({ historyScrollTop: 0 }))
   },
   load() {
     this.setData({ loading: true, error: '', busy: false })
@@ -1409,6 +1419,7 @@ Page({
     }
     if (reset) {
       this.setData({ historyLoading: true, historyLoadingMore: false, historyError: '' })
+      this.resetHistoryScroll()
     }
     else {
       this.setData({ historyLoadingMore: true })
