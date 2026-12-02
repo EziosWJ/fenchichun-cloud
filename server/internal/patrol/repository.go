@@ -241,7 +241,7 @@ func (r *Repository) UpsertPlan(ctx context.Context, pointID int64, in PlanUpdat
 			if err := tx.Exec(`INSERT INTO patrol_plan
 				(point_id, required, yellow_minutes, red_minutes, started_at, updated_by, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?)`,
-				pointID, in.Required, in.YellowMinutes, in.RedMinutes, now, actor, now).Error; err != nil {
+				pointID, in.Required, in.YellowHours*60, in.RedHours*60, now, actor, now).Error; err != nil {
 				return err
 			}
 		case findErr != nil:
@@ -254,7 +254,7 @@ func (r *Repository) UpsertPlan(ctx context.Context, pointID int64, in PlanUpdat
 			if err := tx.Exec(`UPDATE patrol_plan
 				SET required = ?, yellow_minutes = ?, red_minutes = ?, started_at = ?, updated_by = ?, updated_at = ?
 				WHERE point_id = ?`,
-				in.Required, in.YellowMinutes, in.RedMinutes, startedAt, actor, now, pointID).Error; err != nil {
+				in.Required, in.YellowHours*60, in.RedHours*60, startedAt, actor, now, pointID).Error; err != nil {
 				return err
 			}
 		}
@@ -276,14 +276,22 @@ func applyPlanStatus(plan *Plan, now time.Time) {
 		elapsed = 0
 	}
 	plan.ElapsedMinutes = elapsed
+	plan.YellowHours = plan.YellowMinutes / 60
+	if plan.YellowHours < 1 {
+		plan.YellowHours = 1
+	}
+	plan.RedHours = plan.RedMinutes / 60
+	if plan.RedHours <= plan.YellowHours {
+		plan.RedHours = plan.YellowHours + 1
+	}
 	if !plan.PointEnabled || !plan.Required {
 		plan.Status = "off"
 		return
 	}
 	switch {
-	case elapsed >= int64(plan.RedMinutes):
+	case elapsed >= int64(plan.RedHours)*60:
 		plan.Status = "red"
-	case elapsed >= int64(plan.YellowMinutes):
+	case elapsed >= int64(plan.YellowHours)*60:
 		plan.Status = "yellow"
 	default:
 		plan.Status = "normal"

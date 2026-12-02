@@ -249,8 +249,8 @@ func (h *Handler) updatePlan(c *gin.Context) {
 		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "参数错误", nil)
 		return
 	}
-	if in.YellowMinutes <= 0 || in.RedMinutes <= 0 || in.RedMinutes <= in.YellowMinutes || in.RedMinutes > 100000 {
-		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "红色预警时间必须大于黄色预警时间", nil)
+	if in.YellowHours <= 0 || in.RedHours <= 0 || in.RedHours <= in.YellowHours || in.RedHours > 2000 {
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "红色提醒小时数必须大于黄色提醒", nil)
 		return
 	}
 	plan, err := h.repo.UpsertPlan(c.Request.Context(), pointID, in, principal.UserID)
