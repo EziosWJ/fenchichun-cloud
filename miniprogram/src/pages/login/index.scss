@@ -151,6 +151,7 @@
 }
 
 .login-control {
+  position: relative;
   display: flex;
   gap: 16rpx;
   align-items: center;
@@ -175,6 +176,39 @@
 
 .login-placeholder {
   color: var(--fc-text-secondary);
+}
+
+.password-field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 104rpx;
+}
+
+.password-display {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  font-size: 32rpx;
+  color: var(--fc-text);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.password-display.is-placeholder {
+  color: var(--fc-text-secondary);
+}
+
+.password-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 104rpx;
+  color: transparent;
+  caret-color: #a74532;
+  background: transparent;
 }
 
 .password-toggle {
@@ -202,12 +236,4 @@
 
 .login-button {
   margin-top: 40rpx;
-}
-
-.login-hint {
-  margin-top: 40rpx;
-  font-size: 26rpx;
-  line-height: 1.5;
-  color: var(--fc-text-secondary);
-  text-align: center;
 }
