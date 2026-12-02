@@ -5,17 +5,18 @@ import "time"
 // Point is one physical patrol checkpoint. Code is written to the NFC tag and
 // TagUID pins that code to one physical tag.
 type Point struct {
-	ID        int64     `json:"id"`
-	Code      string    `json:"code"`
-	Name      string    `json:"name"`
-	TagUID    string    `json:"tagUid"`
-	Latitude  *float64  `json:"latitude,omitempty"`
-	Longitude *float64  `json:"longitude,omitempty"`
-	Accuracy  *float64  `json:"accuracy,omitempty"`
-	Enabled   bool      `json:"enabled"`
-	CreatedBy int64     `json:"-"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID          int64     `json:"id"`
+	Code        string    `json:"code"`
+	Name        string    `json:"name"`
+	TagUID      string    `json:"tagUid"`
+	Latitude    *float64  `json:"latitude,omitempty"`
+	Longitude   *float64  `json:"longitude,omitempty"`
+	Accuracy    *float64  `json:"accuracy,omitempty"`
+	Enabled     bool      `json:"enabled"`
+	RecordCount int64     `json:"recordCount" gorm:"->"`
+	CreatedBy   int64     `json:"-"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
 func (Point) TableName() string { return "patrol_point" }
@@ -66,4 +67,22 @@ type PunchInput struct {
 	Accuracy        *float64   `json:"accuracy"`
 	DeviceTime      *time.Time `json:"deviceTime"`
 	ClientRequestID string     `json:"clientRequestId"`
+}
+
+type TagReplaceInput struct {
+	TagUID string `json:"tagUid"`
+}
+
+type RecordQuery struct {
+	From     *time.Time
+	To       *time.Time
+	PointID  int64
+	UserID   int64
+	Page     int
+	PageSize int
+}
+
+type Operator struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
 }
