@@ -187,6 +187,109 @@ func (r *Repository) ListOperators(ctx context.Context) ([]Operator, error) {
 	return rows, err
 }
 
+const planSelect = `SELECT p.id AS point_id, p.code, p.name, p.enabled AS point_enabled,
+	COALESCE(pl.required, FALSE) AS required,
+	COALESCE(pl.yellow_minutes, 120) AS yellow_minutes,
+	COALESCE(pl.red_minutes, 240) AS red_minutes,
+	COALESCE(pl.started_at, p.created_at) AS started_at,
+	(SELECT MAX(r.server_time) FROM patrol_record r WHERE r.point_id = p.id) AS last_punch_at
+	FROM patrol_point p LEFT JOIN patrol_plan pl ON pl.point_id = p.id`
+
+func (r *Repository) ListPlans(ctx context.Context) ([]Plan, error) {
+	rows := make([]Plan, 0)
+	if err := r.db.WithContext(ctx).Raw(planSelect + " ORDER BY p.code ASC").Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	for index := range rows {
+		applyPlanStatus(&rows[index], now)
+	}
+	return rows, nil
+}
+
+func (r *Repository) PlanByPointID(ctx context.Context, pointID int64) (Plan, error) {
+	rows := make([]Plan, 0)
+	if err := r.db.WithContext(ctx).Raw(planSelect+" WHERE p.id = ?", pointID).Scan(&rows).Error; err != nil {
+		return Plan{}, err
+	}
+	if len(rows) == 0 {
+		return Plan{}, ErrNotFound
+	}
+	applyPlanStatus(&rows[0], time.Now())
+	return rows[0], nil
+}
+
+// UpsertPlan saves the reminder thresholds. Re-enabling a point restarts the
+// silence window so a disabled period never immediately raises an alert.
+func (r *Repository) UpsertPlan(ctx context.Context, pointID int64, in PlanUpdate, actor int64) (Plan, error) {
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var pointCount int64
+		if err := tx.Model(&Point{}).Where("id = ?", pointID).Count(&pointCount).Error; err != nil {
+			return err
+		}
+		if pointCount == 0 {
+			return ErrNotFound
+		}
+		now := time.Now()
+		var existing struct {
+			Required  bool
+			StartedAt time.Time
+		}
+		findErr := tx.Table("patrol_plan").Select("required, started_at").Where("point_id = ?", pointID).Take(&existing).Error
+		switch {
+		case errors.Is(findErr, gorm.ErrRecordNotFound):
+			if err := tx.Exec(`INSERT INTO patrol_plan
+				(point_id, required, yellow_minutes, red_minutes, started_at, updated_by, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				pointID, in.Required, in.YellowMinutes, in.RedMinutes, now, actor, now).Error; err != nil {
+				return err
+			}
+		case findErr != nil:
+			return findErr
+		default:
+			startedAt := existing.StartedAt
+			if in.Required && !existing.Required {
+				startedAt = now
+			}
+			if err := tx.Exec(`UPDATE patrol_plan
+				SET required = ?, yellow_minutes = ?, red_minutes = ?, started_at = ?, updated_by = ?, updated_at = ?
+				WHERE point_id = ?`,
+				in.Required, in.YellowMinutes, in.RedMinutes, startedAt, actor, now, pointID).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Plan{}, err
+	}
+	return r.PlanByPointID(ctx, pointID)
+}
+
+func applyPlanStatus(plan *Plan, now time.Time) {
+	baseline := plan.StartedAt
+	if plan.LastPunchAt != nil {
+		baseline = *plan.LastPunchAt
+	}
+	elapsed := int64(now.Sub(baseline).Minutes())
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	plan.ElapsedMinutes = elapsed
+	if !plan.PointEnabled || !plan.Required {
+		plan.Status = "off"
+		return
+	}
+	switch {
+	case elapsed >= int64(plan.RedMinutes):
+		plan.Status = "red"
+	case elapsed >= int64(plan.YellowMinutes):
+		plan.Status = "yellow"
+	default:
+		plan.Status = "normal"
+	}
+}
+
 // ReplaceTag binds a replacement physical tag to an existing point and keeps
 // the old UID in patrol_tag_change for audit.
 func (r *Repository) ReplaceTag(ctx context.Context, id int64, tagUID string, actor int64) (Point, error) {

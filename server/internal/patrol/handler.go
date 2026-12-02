@@ -36,6 +36,8 @@ func (h *Handler) Register(router gin.IRouter) {
 	group.PATCH("/points/:id/tag", h.replaceTag)
 	group.DELETE("/points/:id", h.deletePoint)
 	group.GET("/operators", h.operators)
+	group.GET("/plans", h.listPlans)
+	group.PATCH("/plans/:pointId", h.updatePlan)
 	group.GET("/records", h.listRecords)
 	group.POST("/records", h.punch)
 }
@@ -218,6 +220,49 @@ func (h *Handler) operators(c *gin.Context) {
 		return
 	}
 	platformhttp.OK(c, gin.H{"operators": operators})
+}
+
+func (h *Handler) listPlans(c *gin.Context) {
+	if _, ok := h.requireAdmin(c); !ok {
+		return
+	}
+	plans, err := h.repo.ListPlans(c.Request.Context())
+	if err != nil {
+		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "读取排班设置失败", nil)
+		return
+	}
+	platformhttp.OK(c, gin.H{"plans": plans})
+}
+
+func (h *Handler) updatePlan(c *gin.Context) {
+	principal, ok := h.requireAdmin(c)
+	if !ok {
+		return
+	}
+	pointID, err := parseID(c.Param("pointId"))
+	if err != nil {
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "巡更点编号无效", nil)
+		return
+	}
+	var in PlanUpdate
+	if err := c.ShouldBindJSON(&in); err != nil {
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "参数错误", nil)
+		return
+	}
+	if in.YellowMinutes <= 0 || in.RedMinutes <= 0 || in.RedMinutes <= in.YellowMinutes || in.RedMinutes > 100000 {
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "红色预警时间必须大于黄色预警时间", nil)
+		return
+	}
+	plan, err := h.repo.UpsertPlan(c.Request.Context(), pointID, in, principal.UserID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			platformhttp.WriteError(c, http.StatusNotFound, platformhttp.CodeNotFound, "巡更点不存在", nil)
+			return
+		}
+		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "保存排班设置失败", nil)
+		return
+	}
+	platformhttp.OK(c, gin.H{"plan": plan})
 }
 
 func (h *Handler) punch(c *gin.Context) {
