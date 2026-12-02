@@ -84,8 +84,8 @@ func TestPostgresGrainOutboundScaleHoldExclusivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if refreshed.FirstWeightMilliTonne != 10000 {
-		t.Fatalf("refresh must keep the locked weight, got %d", refreshed.FirstWeightMilliTonne)
+	if refreshed.FirstWeightMilliTonne != 99000 {
+		t.Fatalf("refresh must re-lock the latest weight, got %d", refreshed.FirstWeightMilliTonne)
 	}
 	if !refreshed.QR.ExpiresAt.Equal(weighing.QR.ExpiresAt) {
 		t.Fatalf("refresh must not extend the hold: %v != %v", refreshed.QR.ExpiresAt, weighing.QR.ExpiresAt)
@@ -98,7 +98,7 @@ func TestPostgresGrainOutboundScaleHoldExclusivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claim.FirstWeightMilliTonne != 10000 || claim.Status != "claimed" {
+	if claim.FirstWeightMilliTonne != 99000 || claim.Status != "claimed" {
 		t.Fatalf("claim = %+v", claim)
 	}
 	hold, err = repo.HoldStatus(ctx, "S1", "WB01", first.UserID)

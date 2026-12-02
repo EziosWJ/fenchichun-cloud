@@ -234,13 +234,12 @@ func (h *Handler) firstQR(c *gin.Context) {
 	if !ok {
 		return
 	}
-	refresh, err := h.qrPrecheck(c, account, "first")
-	if err != nil {
+	if err := h.qrPrecheck(c, account, "first"); err != nil {
 		writeWeighingError(c, err)
 		return
 	}
 	reading, _ := h.scale.Read(c.Request.Context(), account.ScaleCode, "first")
-	if !refresh && !reading.Available {
+	if !reading.Available {
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, reading.Message, nil)
 		return
 	}
@@ -257,13 +256,12 @@ func (h *Handler) secondQR(c *gin.Context) {
 	if !ok {
 		return
 	}
-	refresh, err := h.qrPrecheck(c, account, "second")
-	if err != nil {
+	if err := h.qrPrecheck(c, account, "second"); err != nil {
 		writeWeighingError(c, err)
 		return
 	}
 	reading, _ := h.scale.Read(c.Request.Context(), account.ScaleCode, "second")
-	if !refresh && !reading.Available {
+	if !reading.Available {
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, reading.Message, nil)
 		return
 	}
@@ -276,30 +274,31 @@ func (h *Handler) secondQR(c *gin.Context) {
 }
 
 // qrPrecheck keeps the user-facing error order clear: another account's hold is
-// reported as busy before the admission requirement, while refreshing an
-// existing own hold never asks for admission again.
-func (h *Handler) qrPrecheck(c *gin.Context, account Account, action string) (bool, error) {
+// reported as busy before the admission requirement. Refreshing an existing own
+// hold does not ask for admission again, but the fresh scale reading is still
+// required so the QR can re-lock the latest stable weight.
+func (h *Handler) qrPrecheck(c *gin.Context, account Account, action string) error {
 	hold, err := h.repo.HoldStatus(c.Request.Context(), account.SiteCode, account.ScaleCode, account.UserID)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if hold != nil {
 		if !hold.Mine {
-			return false, &ScaleBusyError{Remaining: time.Duration(hold.RemainingSeconds) * time.Second}
+			return &ScaleBusyError{Remaining: time.Duration(hold.RemainingSeconds) * time.Second}
 		}
 		if hold.Action != action {
-			return false, ErrActive
+			return ErrActive
 		}
-		return true, nil
+		return nil
 	}
 	admission, err := h.repo.Admission(c.Request.Context(), account)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if admission == nil || !admission.Admitted {
-		return false, ErrAdmission
+		return ErrAdmission
 	}
-	return false, nil
+	return nil
 }
 
 func (h *Handler) cancel(c *gin.Context) {
@@ -456,6 +455,8 @@ func writeWeighingError(c *gin.Context, err error) {
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrNoFirst.Error(), nil)
 	case errors.Is(err, ErrWeight):
 		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, ErrWeight.Error(), nil)
+	case errors.Is(err, ErrNoWeight):
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, ErrNoWeight.Error(), nil)
 	case errors.Is(err, ErrExpired):
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrExpired.Error(), nil)
 	case errors.Is(err, ErrTerminated):

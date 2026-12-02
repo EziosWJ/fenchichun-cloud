@@ -29,6 +29,7 @@ var (
 	ErrTerminated   = errors.New("首磅任务已终止，请重新首磅")
 	ErrLockedWeight = errors.New("厂端回传重量与手机锁定值不一致")
 	ErrAdmission    = errors.New("请先扫描称重二维码")
+	ErrNoWeight     = errors.New("地磅读数无效，请等待有效重量")
 )
 
 // ScaleBusyError carries the remaining hold time so the mobile and factory can
@@ -543,20 +544,30 @@ func (r *Repository) CreateFirstQR(ctx context.Context, account Account, weight 
 			if hold.Action != "first" {
 				return ErrActive
 			}
-			var status string
-			if err := tx.Table("grain_outbound_weighing").Select("status").
-				Where("id = ?", hold.WeighingID).Scan(&status).Error; err != nil {
+			var existing Weighing
+			if err := tx.Table("grain_outbound_weighing").Select("status, first_weight_milli_tonne").
+				Where("id = ?", hold.WeighingID).Take(&existing).Error; err != nil {
 				return err
 			}
-			if status != statusFirstQRReady {
+			if existing.Status != statusFirstQRReady {
 				return ErrConflict
+			}
+			if weight <= 0 {
+				return ErrNoWeight
 			}
 			weighingID, qrExpiresAt = hold.WeighingID, hold.ExpiresAt
 			if err := tx.Table("grain_outbound_weighing").Where("id = ?", weighingID).
 				Updates(map[string]any{
 					"plate": account.Plate, "party_code": account.PartyCode,
 					"site_code": account.SiteCode, "scale_code": account.ScaleCode,
+					"first_weight_milli_tonne": weight, "first_at": at,
 					"updated_at": at, "message": "",
+				}).Error; err != nil {
+				return err
+			}
+			if err := tx.Table("grain_outbound_scale_hold").Where("id = ?", hold.ID).
+				Updates(map[string]any{
+					"weight_milli_tonne": weight, "locked_at": at, "updated_at": at,
 				}).Error; err != nil {
 				return err
 			}
@@ -591,7 +602,7 @@ func (r *Repository) CreateFirstQR(ctx context.Context, account Account, weight 
 			}
 		}
 		if weight <= 0 {
-			return ErrWeight
+			return ErrNoWeight
 		}
 		if err := r.consumeAdmission(ctx, tx, account); err != nil {
 			return err
@@ -652,17 +663,29 @@ func (r *Repository) CreateSecondQR(ctx context.Context, account Account, weight
 			if hold.Action != "second" {
 				return ErrActive
 			}
-			var status string
-			if err := tx.Table("grain_outbound_weighing").Select("status").
-				Where("id = ?", hold.WeighingID).Scan(&status).Error; err != nil {
+			var existing Weighing
+			if err := tx.Table("grain_outbound_weighing").Select("status, first_weight_milli_tonne").
+				Where("id = ?", hold.WeighingID).Take(&existing).Error; err != nil {
 				return err
 			}
-			if status != statusSecondQRReady {
+			if existing.Status != statusSecondQRReady {
 				return ErrConflict
+			}
+			if weight <= existing.FirstWeightMilliTonne {
+				return ErrWeight
 			}
 			weighingID, qrExpiresAt = hold.WeighingID, hold.ExpiresAt
 			if err := tx.Table("grain_outbound_weighing").Where("id = ?", weighingID).
-				Updates(map[string]any{"updated_at": at, "message": ""}).Error; err != nil {
+				Updates(map[string]any{
+					"second_weight_milli_tonne": weight, "second_at": at,
+					"updated_at": at, "message": "",
+				}).Error; err != nil {
+				return err
+			}
+			if err := tx.Table("grain_outbound_scale_hold").Where("id = ?", hold.ID).
+				Updates(map[string]any{
+					"weight_milli_tonne": weight, "locked_at": at, "updated_at": at,
+				}).Error; err != nil {
 				return err
 			}
 			if err := r.supersedeHandoffs(ctx, tx, weighingID, "second", at); err != nil {

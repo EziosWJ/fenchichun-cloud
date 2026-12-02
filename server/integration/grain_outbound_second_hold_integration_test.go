@@ -89,15 +89,25 @@ func TestPostgresGrainOutboundSecondHoldKeepsFirstRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.Claim(ctx, third.QR.Value, "S1", "WB01"); err != nil {
+	refreshed, err := repo.CreateSecondQR(ctx, account, 31000, now.Add(3*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshed.SecondWeightMilliTonne != 31000 {
+		t.Fatalf("second refresh must re-lock the latest weight, got %d", refreshed.SecondWeightMilliTonne)
+	}
+	if !refreshed.QR.ExpiresAt.Equal(third.QR.ExpiresAt) {
+		t.Fatalf("second refresh must not extend the hold: %v != %v", refreshed.QR.ExpiresAt, third.QR.ExpiresAt)
+	}
+	if _, err := repo.Claim(ctx, refreshed.QR.Value, "S1", "WB01"); err != nil {
 		t.Fatal(err)
 	}
 	// The factory already holds the ticket locally but its result report was
 	// lost. Reconcile by weighing ID/action instead of terminating the task.
 	if err := repo.Result(ctx, grainoutbound.ResultRequest{
-		WeighingID: third.ID, SiteCode: "S1", ScaleCode: "WB01", Action: "second",
+		WeighingID: refreshed.ID, SiteCode: "S1", ScaleCode: "WB01", Action: "second",
 		Status: "completed", FactoryTaskNo: "TASK-2", FactoryTicketNo: "T2",
-		FirstWeightMilliTonne: 10000, SecondWeightMilliTonne: 30000,
+		FirstWeightMilliTonne: 10000, SecondWeightMilliTonne: 31000,
 	}); err != nil {
 		t.Fatal(err)
 	}
