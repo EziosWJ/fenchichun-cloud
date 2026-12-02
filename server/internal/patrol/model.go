@@ -95,8 +95,10 @@ type Plan struct {
 	Name           string     `json:"name"`
 	PointEnabled   bool       `json:"pointEnabled"`
 	Required       bool       `json:"required"`
-	YellowMinutes  int        `json:"yellowMinutes"`
-	RedMinutes     int        `json:"redMinutes"`
+	YellowHours    int        `json:"yellowHours"`
+	RedHours       int        `json:"redHours"`
+	YellowMinutes  int        `json:"-"`
+	RedMinutes     int        `json:"-"`
 	Status         string     `json:"status"`
 	ElapsedMinutes int64      `json:"elapsedMinutes"`
 	StartedAt      time.Time  `json:"startedAt"`
@@ -104,7 +106,7 @@ type Plan struct {
 }
 
 type PlanUpdate struct {
-	Required      bool `json:"required"`
-	YellowMinutes int  `json:"yellowMinutes"`
-	RedMinutes    int  `json:"redMinutes"`
+	Required    bool `json:"required"`
+	YellowHours int  `json:"yellowHours"`
+	RedHours    int  `json:"redHours"`
 }
