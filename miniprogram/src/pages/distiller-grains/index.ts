@@ -112,7 +112,8 @@ function dateOf(issuedAt: string) {
   return issuedAt.slice(0, 10)
 }
 
-function groupRecords(records: DistillerGrainsRecord[]): Group[] {
+function groupRecords(source: DistillerGrainsRecord[]): Group[] {
+  const records = [...source].sort((left, right) => new Date(right.issuedAt).getTime() - new Date(left.issuedAt).getTime())
   const map = new Map<string, DistillerGrainsRecord[]>()
   records.forEach((record) => {
     const key = dateOf(record.issuedAt)
@@ -136,15 +137,17 @@ function groupRecords(records: DistillerGrainsRecord[]): Group[] {
     }))
 }
 
-function dayRows(days: DistillerGrainsDay[]): Row[] {
-  return days.map(day => ({
-    key: day.date,
-    start: day.date,
-    end: day.date,
-    label: dayLabel(day.date),
-    meta: `${day.ticketCount} 车`,
-    weight: tonnesText(day.netMilliTonne),
-  }))
+function dayRows(source: DistillerGrainsDay[]): Row[] {
+  return [...source]
+    .sort((left, right) => right.date.localeCompare(left.date))
+    .map(day => ({
+      key: day.date,
+      start: day.date,
+      end: day.date,
+      label: dayLabel(day.date),
+      meta: `${day.ticketCount} 车`,
+      weight: tonnesText(day.netMilliTonne),
+    }))
 }
 
 function weekRows(days: DistillerGrainsDay[], from: string, to: string): Row[] {
@@ -178,7 +181,7 @@ function weekRows(days: DistillerGrainsDay[], from: string, to: string): Row[] {
     rows.set(key, row)
   })
   return [...rows.values()]
-    .sort((left, right) => left.start.localeCompare(right.start))
+    .sort((left, right) => right.start.localeCompare(left.start))
     .map(({ key, start, end, label, meta, weight }) => ({ key, start, end, label, meta, weight }))
 }
 
