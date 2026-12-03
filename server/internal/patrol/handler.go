@@ -385,16 +385,18 @@ func (h *Handler) requireAdmin(c *gin.Context) (auth.Principal, bool) {
 	if !ok {
 		return principal, false
 	}
-	allowed, err := h.repo.HasRole(c.Request.Context(), principal.UserID, adminRoleCode)
-	if err != nil {
-		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "校验权限失败", nil)
-		return principal, false
+	for _, role := range []string{adminRoleCode, patrolAdminRoleCode} {
+		allowed, err := h.repo.HasRole(c.Request.Context(), principal.UserID, role)
+		if err != nil {
+			platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "校验权限失败", nil)
+			return principal, false
+		}
+		if allowed {
+			return principal, true
+		}
 	}
-	if !allowed {
-		platformhttp.WriteError(c, http.StatusForbidden, platformhttp.CodeForbidden, "需要管理员权限", nil)
-		return principal, false
-	}
-	return principal, true
+	platformhttp.WriteError(c, http.StatusForbidden, platformhttp.CodeForbidden, "需要巡更管理员权限", nil)
+	return principal, false
 }
 
 func (h *Handler) requirePunch(c *gin.Context) (auth.Principal, bool) {
@@ -402,7 +404,7 @@ func (h *Handler) requirePunch(c *gin.Context) (auth.Principal, bool) {
 	if !ok {
 		return principal, false
 	}
-	for _, role := range []string{patrolRoleCode, adminRoleCode} {
+	for _, role := range []string{patrolRoleCode, patrolAdminRoleCode, adminRoleCode} {
 		allowed, err := h.repo.HasRole(c.Request.Context(), principal.UserID, role)
 		if err != nil {
 			platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "校验权限失败", nil)

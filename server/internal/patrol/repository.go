@@ -21,8 +21,9 @@ var (
 )
 
 const (
-	adminRoleCode  = "ADMIN"
-	patrolRoleCode = "PATROL"
+	adminRoleCode       = "ADMIN"
+	patrolAdminRoleCode = "PATROL_ADMIN"
+	patrolRoleCode      = "PATROL"
 )
 
 type Repository struct{ db *gorm.DB }
@@ -182,7 +183,7 @@ func (r *Repository) ListOperators(ctx context.Context) ([]Operator, error) {
 		Select("DISTINCT u.id, COALESCE(NULLIF(u.nickname, ''), u.username) AS name").
 		Joins("JOIN sys_user_role ur ON ur.user_id = u.id").
 		Joins("JOIN sys_role r ON r.id = ur.role_id").
-		Where("u.deleted = 0 AND u.status = 1 AND r.deleted = 0 AND r.role_code IN ?", []string{patrolRoleCode, adminRoleCode}).
+		Where("u.deleted = 0 AND u.status = 1 AND r.deleted = 0 AND r.role_code IN ?", []string{patrolRoleCode, patrolAdminRoleCode, adminRoleCode}).
 		Order("name ASC").Scan(&rows).Error
 	return rows, err
 }
