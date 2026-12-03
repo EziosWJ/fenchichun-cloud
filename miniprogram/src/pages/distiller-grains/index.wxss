@@ -51,51 +51,6 @@
   border-color: var(--fc-brand);
 }
 
-.date-mode-row {
-  display: flex;
-  gap: 16rpx;
-  align-items: center;
-  margin-bottom: 16rpx;
-}
-
-.date-mode-label {
-  flex: none;
-  font-size: 25rpx;
-  color: var(--fc-text-secondary);
-}
-
-.date-mode {
-  display: flex;
-  flex: 1;
-  gap: 4rpx;
-  padding: 4rpx;
-  background: var(--fc-control-track);
-  border-radius: 20rpx;
-}
-
-.date-mode__item {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  min-height: 64rpx;
-  font-size: 25rpx;
-  color: var(--fc-text-secondary);
-  border-radius: 16rpx;
-}
-
-.date-mode__item--active {
-  font-weight: 600;
-  color: #fff;
-  background: var(--fc-brand);
-}
-
-.date-mode-hint {
-  margin: -4rpx 8rpx 16rpx;
-  font-size: 23rpx;
-  color: var(--fc-text-secondary);
-}
-
 .filter-card {
   padding: 8rpx 28rpx;
   background: var(--fc-surface);

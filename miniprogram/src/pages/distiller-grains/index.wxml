@@ -16,15 +16,6 @@
     </view>
   </scroll-view>
 
-  <view class="date-mode-row">
-    <view class="date-mode-label">日期口径</view>
-    <view class="date-mode">
-      <view class="date-mode__item {{dateMode === 'actual' ? 'date-mode__item--active' : ''}}" data-mode="actual" bindtap="changeDateMode">实际日期</view>
-      <view class="date-mode__item {{dateMode === 'business' ? 'date-mode__item--active' : ''}}" data-mode="business" bindtap="changeDateMode">业务日期 03:00</view>
-    </view>
-  </view>
-  <view wx:if="{{dateMode === 'business'}}" class="date-mode-hint">凌晨 03:00 前的记录计入前一业务日</view>
-
   <view class="filter-card">
     <picker range="{{customerNames}}" value="{{customerIndex}}" bindchange="changeCustomer">
       <view class="filter-row">

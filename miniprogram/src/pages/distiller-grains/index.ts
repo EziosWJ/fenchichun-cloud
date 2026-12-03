@@ -63,17 +63,6 @@ function pad(value: number) {
   return String(value).padStart(2, '0')
 }
 
-function localDate(offsetDays = 0) {
-  const value = new Date()
-  value.setDate(value.getDate() + offsetDays)
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`
-}
-
-function firstOfMonth() {
-  const value = new Date()
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-01`
-}
-
 function addDays(date: string, days: number) {
   const [year, month, day] = date.split('-').map(Number)
   const value = new Date(Date.UTC(year, month - 1, day + days))
@@ -167,12 +156,11 @@ function summarizeBusinessRecords(records: DistillerGrainsRecord[], from: string
   }
 }
 
-function earliestSummary(data: DistillerGrainsStats, business: boolean) {
+function earliestSummary(data: DistillerGrainsStats) {
   const records = [...data.records].sort((left, right) => new Date(left.issuedAt).getTime() - new Date(right.issuedAt).getTime())
   if (records.length) {
     const record = records[0]
-    const date = business ? businessDateOf(record.issuedAt) : dateOf(record.issuedAt)
-    return `${shortDate(date)} ${timeOf(record.issuedAt)} · ${record.plate} · ${tonnesText(record.netMilliTonne)}吨`
+    return `${shortDate(dateOf(record.issuedAt))} ${timeOf(record.issuedAt)} · ${record.plate} · ${tonnesText(record.netMilliTonne)}吨`
   }
   const days = [...data.days].sort((left, right) => left.date.localeCompare(right.date))
   if (days.length) {
@@ -196,13 +184,16 @@ function groupRecords(source: DistillerGrainsRecord[], business = false): Group[
       date,
       label: dayLabel(date),
       total: tonnesText(list.reduce((sum, record) => sum + record.netMilliTonne, 0)),
-      records: list.map(record => ({
-        ticketNo: record.ticketNo,
-        time: timeOf(record.issuedAt),
-        plate: record.plate,
-        customer: record.partyName || '—',
-        weight: tonnesText(record.netMilliTonne),
-      })),
+      records: list.map((record) => {
+        const actualDate = dateOf(record.issuedAt)
+        return {
+          ticketNo: record.ticketNo,
+          time: actualDate === date ? timeOf(record.issuedAt) : `${shortDate(actualDate)} ${timeOf(record.issuedAt)}`,
+          plate: record.plate,
+          customer: record.partyName || '—',
+          weight: tonnesText(record.netMilliTonne),
+        }
+      }),
     }))
 }
 
@@ -270,13 +261,12 @@ Page({
     customerCode: '',
     customerName: '',
     showCustomer: true,
-    dateMode: 'actual' as 'actual' | 'business',
-    from: firstOfMonth(),
-    to: localDate(),
-    fromText: shortDate(firstOfMonth()),
-    toText: shortDate(localDate()),
+    from: `${businessToday().slice(0, 8)}01`,
+    to: businessToday(),
+    fromText: shortDate(`${businessToday().slice(0, 8)}01`),
+    toText: shortDate(businessToday()),
     summaryLabel: summaryLabels.today,
-    dateText: shortDate(localDate()),
+    dateText: shortDate(businessToday()),
     earliestText: '',
     totalText: '0.00',
     ticketCount: 0,
@@ -302,51 +292,40 @@ Page({
     }
     this.setData({ loading: true, error: '', roleName: '财务' })
     const mode = this.data.mode
-    const business = this.data.dateMode === 'business'
-    const businessRange = business ? businessRangeFor(mode, this.data.from, this.data.to) : null
+    const range = businessRangeFor(mode, this.data.from, this.data.to)
     const params: Record<string, unknown> = {
-      period: business || mode === 'detail' ? 'range' : mode,
+      period: 'range',
+      from: range.from,
+      // 业务日 B 覆盖实际时间 B 03:00 至 B+1 03:00，因此查询要多带下一天凌晨。
+      to: addDays(range.to, 1),
     }
     if (this.data.customerCode) {
       params.customerCode = this.data.customerCode
     }
-    if (business && businessRange) {
-      // 业务日 B 覆盖实际时间 B 03:00 至 B+1 03:00，因此查询要多带下一天凌晨。
-      params.from = businessRange.from
-      params.to = addDays(businessRange.to, 1)
-    }
-    else if (mode === 'detail') {
-      params.from = this.data.from
-      params.to = this.data.to
-    }
     applyAsync(
       distillerGrainsStats(params),
       (data) => {
-        if (!business || !businessRange) {
-          this.apply(data)
-          return
-        }
-        const summary = summarizeBusinessRecords(data.records, businessRange.from, businessRange.to)
+        const summary = summarizeBusinessRecords(data.records, range.from, range.to)
         this.apply(Object.assign({}, data, {
-          from: businessRange.from,
-          to: businessRange.to,
+          from: range.from,
+          to: range.to,
           days: summary.days,
           records: summary.records,
           ticketCount: summary.ticketCount,
           totalNetMilliTonne: summary.totalNetMilliTonne,
-        }), true)
+        }))
       },
       error => this.setData({ error: errorMessage(error), loading: false }),
     )
   },
-  apply(data: DistillerGrainsStats, business = false) {
+  apply(data: DistillerGrainsStats) {
     const customers = data.customers
     const selected = customers.findIndex(item => item.code === this.data.customerCode)
     const customerIndex = selected >= 0 ? selected + 1 : 0
     const selectedCustomer = customerIndex > 0 ? customers[customerIndex - 1] : undefined
     const mode = this.data.mode
     const unit = modeUnits[mode]
-    const groups = groupRecords(data.records, business)
+    const groups = groupRecords(data.records, true)
     this.setData({
       loading: false,
       error: '',
@@ -361,7 +340,7 @@ Page({
       isDetail: mode === 'detail',
       summaryLabel: summaryLabels[mode],
       dateText: mode === 'today' ? shortDate(data.from) : rangeText(data.from, data.to),
-      earliestText: earliestSummary(data, business),
+      earliestText: earliestSummary(data),
       totalText: tonnesText(data.totalNetMilliTonne),
       ticketCount: data.ticketCount,
       hasData: data.ticketCount > 0,
@@ -369,22 +348,6 @@ Page({
       rows: unit === 'week' ? dayRows(data.days) : unit === 'month' ? weekRows(data.days, data.from, data.to) : [],
       groups: unit === 'day' ? groups : [],
     })
-  },
-  changeDateMode(event: WechatMiniprogram.BaseEvent) {
-    const dateMode = event.currentTarget.dataset.mode === 'business' ? 'business' : 'actual'
-    if (dateMode === this.data.dateMode) {
-      return
-    }
-    const from = dateMode === 'actual' ? firstOfMonth() : `${businessToday().slice(0, 8)}01`
-    const to = dateMode === 'actual' ? localDate() : businessToday()
-    this.setData({
-      dateMode,
-      from,
-      to,
-      fromText: shortDate(from),
-      toText: shortDate(to),
-    })
-    this.load()
   },
   changeMode(event: WechatMiniprogram.BaseEvent) {
     const mode = event.currentTarget.dataset.mode as Mode
@@ -436,11 +399,10 @@ Page({
       modalCount: 0,
       modalGroups: [],
     })
-    const business = this.data.dateMode === 'business'
     const params: Record<string, unknown> = {
       period: 'range',
       from: start,
-      to: business ? addDays(end, 1) : end,
+      to: addDays(end, 1),
     }
     if (this.data.customerCode) {
       params.customerCode = this.data.customerCode
@@ -448,21 +410,12 @@ Page({
     applyAsync(
       distillerGrainsStats(params),
       (data) => {
-        if (business) {
-          const summary = summarizeBusinessRecords(data.records, start, end)
-          this.setData({
-            modalLoading: false,
-            modalGroups: groupRecords(summary.records, true),
-            modalTotal: tonnesText(summary.totalNetMilliTonne),
-            modalCount: summary.ticketCount,
-          })
-          return
-        }
+        const summary = summarizeBusinessRecords(data.records, start, end)
         this.setData({
           modalLoading: false,
-          modalGroups: groupRecords(data.records),
-          modalTotal: tonnesText(data.totalNetMilliTonne),
-          modalCount: data.ticketCount,
+          modalGroups: groupRecords(summary.records, true),
+          modalTotal: tonnesText(summary.totalNetMilliTonne),
+          modalCount: summary.ticketCount,
         })
       },
       error => this.setData({ modalLoading: false, modalError: errorMessage(error) }),
