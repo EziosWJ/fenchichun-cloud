@@ -57,6 +57,7 @@
       <view class="summary-date">{{dateText}}<text wx:if="{{customerName}}"> · {{customerName}}</text></view>
       <view class="summary-value">{{totalText}}<text class="summary-unit">吨</text></view>
       <view class="summary-meta">共 {{ticketCount}} 车</view>
+      <view wx:if="{{earliestText}}" class="summary-earliest">最早记录：{{earliestText}}</view>
     </view>
 
     <view wx:if="{{(unit === 'week' || unit === 'month') && hasData}}" class="hint">

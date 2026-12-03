@@ -167,6 +167,20 @@ function summarizeBusinessRecords(records: DistillerGrainsRecord[], from: string
   }
 }
 
+function earliestSummary(data: DistillerGrainsStats, business: boolean) {
+  const records = [...data.records].sort((left, right) => new Date(left.issuedAt).getTime() - new Date(right.issuedAt).getTime())
+  if (records.length) {
+    const record = records[0]
+    const date = business ? businessDateOf(record.issuedAt) : dateOf(record.issuedAt)
+    return `${shortDate(date)} ${timeOf(record.issuedAt)} · ${record.plate} · ${tonnesText(record.netMilliTonne)}吨`
+  }
+  const days = [...data.days].sort((left, right) => left.date.localeCompare(right.date))
+  if (days.length) {
+    return `${shortDate(days[0].date)} · ${tonnesText(days[0].netMilliTonne)}吨`
+  }
+  return ''
+}
+
 function groupRecords(source: DistillerGrainsRecord[], business = false): Group[] {
   const records = [...source].sort((left, right) => new Date(left.issuedAt).getTime() - new Date(right.issuedAt).getTime())
   const map = new Map<string, DistillerGrainsRecord[]>()
@@ -263,6 +277,7 @@ Page({
     toText: shortDate(localDate()),
     summaryLabel: summaryLabels.today,
     dateText: shortDate(localDate()),
+    earliestText: '',
     totalText: '0.00',
     ticketCount: 0,
     hasData: false,
@@ -346,6 +361,7 @@ Page({
       isDetail: mode === 'detail',
       summaryLabel: summaryLabels[mode],
       dateText: mode === 'today' ? shortDate(data.from) : rangeText(data.from, data.to),
+      earliestText: earliestSummary(data, business),
       totalText: tonnesText(data.totalNetMilliTonne),
       ticketCount: data.ticketCount,
       hasData: data.ticketCount > 0,
