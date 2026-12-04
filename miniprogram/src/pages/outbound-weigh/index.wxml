@@ -207,8 +207,8 @@
               <t-icon name="check-circle-filled" size="44rpx" color="#27865b" aria-hidden="true" />
               <text class="pending-title">首磅已确认</text>
             </view>
-            <view class="action-hint">已扫码 · 请装货后回磅，上方显示当前地磅读数。</view>
-            <button class="primary-btn {{busy ? 'primary-btn--disabled' : ''}}" bindtap="doSecond">回磅</button>
+            <view class="action-hint">称重二维码已扫描 · 请装货后回磅，上方显示当前地磅读数。</view>
+            <button class="primary-btn {{busy ? 'primary-btn--disabled' : ''}}" bindtap="doSecond">生成回磅二维码</button>
           </view>
 
           <view wx:elif="{{current && (current.status === 'first_qr_ready' || current.status === 'second_qr_ready')}}" class="action-card">
@@ -219,9 +219,9 @@
           <view wx:else class="action-card idle-card">
             <view class="idle-copy">
               <text class="idle-title">开始首磅</text>
-              <text class="idle-desc">已扫码 · 空车停稳后生成首磅二维码</text>
+              <text class="idle-desc">称重二维码已扫描 · 空车停稳后生成首磅二维码</text>
             </view>
-            <button class="primary-btn idle-btn {{busy ? 'primary-btn--disabled' : ''}}" bindtap="doFirst">首磅</button>
+            <button class="primary-btn idle-btn {{busy ? 'primary-btn--disabled' : ''}}" bindtap="doFirst">生成首磅二维码</button>
           </view>
         </block>
       </block>
