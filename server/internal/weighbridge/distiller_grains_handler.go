@@ -54,12 +54,12 @@ func distillerGrainsQuery(c *gin.Context) (DistillerGrainsQuery, error) {
 
 // distillerGrainsStats godoc
 // @Summary 酒糟出库统计
-// @Description 按客户筛选酒糟出厂净重，支持本日、本周、本月与任意时间段。
+// @Description 按客户筛选酒糟出厂净重，支持本日、昨日、本周、上周、本月、上月与任意业务日期段；业务日期以每天 03:00 为界。
 // @Tags 酒糟统计
 // @Security BearerAuth
 // @Param period query string true "today/yesterday/week/last-week/month/last-month/range"
-// @Param from query string false "开始日期，period=range 时必填"
-// @Param to query string false "结束日期，period=range 时必填"
+// @Param from query string false "业务开始日期，period=range 时必填"
+// @Param to query string false "业务结束日期，period=range 时必填"
 // @Param customerCode query string false "客户编码"
 // @Success 200 {object} ApiEnvelope
 // @Router /api/v1/distiller-grains/stats [get]
@@ -100,7 +100,7 @@ func (h *Handler) distillerGrainsExport(c *gin.Context) {
 	for _, record := range value.Records {
 		issuedAt := record.IssuedAt.In(statementZone)
 		rows = append(rows, []string{
-			issuedAt.Format("2006-01-02"),
+			DistillerGrainsBusinessDate(record.IssuedAt).Format("2006-01-02"),
 			issuedAt.Format("15:04"),
 			record.Plate,
 			record.PartyName,

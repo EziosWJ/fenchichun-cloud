@@ -62,6 +62,23 @@ describe('酒糟统计', () => {
     expect(api.distillerGrainsStats).toHaveBeenCalledWith(expect.objectContaining({ period: 'range', from: '2026-11-24', to: '2026-11-24' }));
   });
 
+  it('凌晨 03:00 前的记录归入前一业务日并展示实际日期', async () => {
+    api.distillerGrainsStats.mockResolvedValue({
+      ...today,
+      totalNetMilliTonne: 98400,
+      ticketCount: 4,
+      days: [{ date: '2026-11-24', ticketCount: 4, netMilliTonne: 98400 }],
+      records: [
+        ...today.records,
+        { ticketNo: 'T4', issuedAt: '2026-11-25T02:10:00+08:00', plate: '晋A00001', partyCode: 'C-P-0031', partyName: '张帅', netMilliTonne: 25000 },
+      ],
+    });
+    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/today' });
+    expect(await screen.findByText('98.40')).toBeInTheDocument();
+    expect(screen.getByText('晋A00001')).toBeInTheDocument();
+    expect(screen.getByText('11月25日 02:10')).toBeInTheDocument();
+  });
+
   it('导出当前筛选为 Excel 可打开的表格', async () => {
     const user = userEvent.setup();
     renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/today' });

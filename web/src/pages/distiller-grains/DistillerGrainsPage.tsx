@@ -77,6 +77,20 @@ const emptyTitles: Record<Mode, string> = {
   detail: '这段时间没有酒糟出厂',
 };
 const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+const businessCutoverHours = 3;
+
+// 业务日期以凌晨 03:00 为界：00:00-02:59 仍属于前一天。
+function businessDateOf(value: string | Dayjs) {
+  return dayjs(value).subtract(businessCutoverHours, 'hour').format('YYYY-MM-DD');
+}
+
+function businessToday() {
+  return businessDateOf(dayjs());
+}
+
+function businessMonthStart() {
+  return `${businessToday().slice(0, 8)}01`;
+}
 
 function modeFromPath(pathname: string): Mode {
   return modeOrder.find((mode) => pathname.startsWith(modePaths[mode])) ?? 'today';
@@ -111,7 +125,7 @@ function periodText(mode: Mode, from: string, to: string) {
 function groupRecords(records: DistillerGrainsRecord[]): RecordGroup[] {
   const map = new Map<string, DistillerGrainsRecord[]>();
   records.forEach((record) => {
-    const key = dayjs(record.issuedAt).format('YYYY-MM-DD');
+    const key = businessDateOf(record.issuedAt);
     const list = map.get(key);
     if (list) list.push(record);
     else map.set(key, [record]);
@@ -151,12 +165,19 @@ function buildWeekRows(days: DistillerGrainsDay[], from: string, to: string): We
   return [...rows.values()].sort((left, right) => left.start.localeCompare(right.start));
 }
 
+function recordTimeText(record: DistillerGrainsRecord) {
+  const actualDate = dayjs(record.issuedAt).format('YYYY-MM-DD');
+  const time = dayjs(record.issuedAt).format('HH:mm');
+  // 凌晨 03:00 前的记录归属前一天，仍显示实际日期避免误解。
+  return actualDate === businessDateOf(record.issuedAt) ? time : `${shortDate(actualDate)} ${time}`;
+}
+
 function RecordRows({ records, showCustomer }: { records: DistillerGrainsRecord[]; showCustomer: boolean }) {
   return (
     <>
       {records.map((record) => (
         <div key={record.ticketNo} className={`${styles.recordRow} ${showCustomer ? '' : styles.recordRowNoCustomer}`}>
-          <span className={styles.recordTime}>{dayjs(record.issuedAt).format('HH:mm')}</span>
+          <span className={styles.recordTime}>{recordTimeText(record)}</span>
           <span className={styles.recordPlate}>{record.plate}</span>
           {showCustomer && <span className={styles.recordCustomer}>{record.partyName || '—'}</span>}
           <span className={styles.recordWeight}>
@@ -201,7 +222,7 @@ export default function DistillerGrainsPage() {
   const mode = modeFromPath(pathname);
   const unit = modeUnits[mode];
   const [customer, setCustomer] = useState('');
-  const [range, setRange] = useState<[Dayjs, Dayjs]>(() => [dayjs().startOf('month'), dayjs()]);
+  const [range, setRange] = useState<[Dayjs, Dayjs]>(() => [dayjs(businessMonthStart()), dayjs(businessToday())]);
   const [detail, setDetail] = useState<DetailRange | null>(null);
   const [exporting, setExporting] = useState(false);
 

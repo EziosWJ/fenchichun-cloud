@@ -18,8 +18,9 @@ func (r *Repository) DistillerGrainsStats(ctx context.Context, q DistillerGrains
 		Records:   []DistillerGrainsRecord{},
 		Customers: []DistillerGrainsCustomer{},
 	}
-	filter := distillerGrainsFilter + ` AND t.issued_date BETWEEN ? AND ?`
-	args := []any{result.From, result.To}
+	filter := distillerGrainsFilter + ` AND t.issued_at >= ? AND t.issued_at < ?`
+	start, end := DistillerGrainsWindow(q.From, q.To)
+	args := []any{start, end}
 	if q.CustomerCode != "" {
 		filter += ` AND t.party_code = ?`
 		args = append(args, q.CustomerCode)
@@ -29,11 +30,11 @@ func (r *Repository) DistillerGrainsStats(ctx context.Context, q DistillerGrains
 		TicketCount   int64
 		NetMilliTonne int64
 	}
-	dayQuery := `SELECT t.issued_date AS date,
+	dayQuery := `SELECT (t.issued_at AT TIME ZONE 'Asia/Shanghai' - interval '3 hours')::date AS date,
 			COUNT(*) AS ticket_count,
 			COALESCE(SUM(t.final_net_milli_tonne), 0) AS net_milli_tonne
 		FROM wb_cloud_ticket t WHERE ` + filter + `
-		GROUP BY t.issued_date ORDER BY t.issued_date`
+		GROUP BY 1 ORDER BY 1`
 	if err := r.db.WithContext(ctx).Raw(dayQuery, args...).Scan(&days).Error; err != nil {
 		return result, err
 	}

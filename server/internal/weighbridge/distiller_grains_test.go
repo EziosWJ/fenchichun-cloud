@@ -50,3 +50,53 @@ func TestDistillerGrainsWeekStartsOnMonday(t *testing.T) {
 		t.Fatalf("sunday week end = %s", got)
 	}
 }
+
+func TestDistillerGrainsBusinessDateCutover(t *testing.T) {
+	before := time.Date(2026, 11, 24, 2, 59, 59, 0, statementZone)
+	if got := DistillerGrainsBusinessDate(before).Format("2006-01-02"); got != "2026-11-23" {
+		t.Fatalf("02:59:59 business date = %s", got)
+	}
+	atBoundary := time.Date(2026, 11, 24, 3, 0, 0, 0, statementZone)
+	if got := DistillerGrainsBusinessDate(atBoundary).Format("2006-01-02"); got != "2026-11-24" {
+		t.Fatalf("03:00 business date = %s", got)
+	}
+}
+
+func TestDistillerGrainsRangeUsesBusinessDate(t *testing.T) {
+	early := time.Date(2026, 11, 24, 1, 30, 0, 0, statementZone) // still business day 11-23
+	for _, tc := range []struct {
+		period string
+		from   string
+		to     string
+	}{
+		{"today", "2026-11-23", "2026-11-23"},
+		{"yesterday", "2026-11-22", "2026-11-22"},
+		{"week", "2026-11-23", "2026-11-23"},
+		{"last-week", "2026-11-16", "2026-11-22"},
+		{"month", "2026-11-01", "2026-11-23"},
+		{"last-month", "2026-10-01", "2026-10-31"},
+	} {
+		from, to, ok := DistillerGrainsRange(early, tc.period)
+		if !ok {
+			t.Fatalf("%s: range rejected", tc.period)
+		}
+		if got := from.Format("2006-01-02"); got != tc.from {
+			t.Fatalf("%s: from = %s", tc.period, got)
+		}
+		if got := to.Format("2006-01-02"); got != tc.to {
+			t.Fatalf("%s: to = %s", tc.period, got)
+		}
+	}
+}
+
+func TestDistillerGrainsWindowCoversCutover(t *testing.T) {
+	from := time.Date(2026, 11, 23, 0, 0, 0, 0, statementZone)
+	to := time.Date(2026, 11, 24, 0, 0, 0, 0, statementZone)
+	start, end := DistillerGrainsWindow(from, to)
+	if got := start.Format("2006-01-02 15:04:05"); got != "2026-11-23 03:00:00" {
+		t.Fatalf("window start = %s", got)
+	}
+	if got := end.Format("2006-01-02 15:04:05"); got != "2026-11-25 03:00:00" {
+		t.Fatalf("window end = %s", got)
+	}
+}

@@ -5,10 +5,12 @@ import "time"
 const (
 	distillerGrainsMaterialCode = "C-M-0006"
 	distillerGrainsMaxRangeDays = 366
+	distillerGrainsCutover      = 3 * time.Hour
 )
 
 // DistillerGrainsQuery is the read-only filter for the dedicated distiller
-// grains (酒糟) outbound report. From and To are inclusive local dates.
+// grains (酒糟) outbound report. From and To are inclusive business dates:
+// business day B runs from 03:00 on B to 03:00 on B+1.
 type DistillerGrainsQuery struct {
 	From           time.Time
 	To             time.Time
@@ -46,12 +48,28 @@ type DistillerGrainsStats struct {
 	Customers          []DistillerGrainsCustomer `json:"customers"`
 }
 
-// DistillerGrainsRange returns the inclusive local-date window for today,
-// this week and this month. Weeks start on Monday and every window ends on
-// the current day.
+// DistillerGrainsBusinessDate returns the business date of t. Business days
+// start at 03:00 local time, so 00:00-02:59 belongs to the previous date.
+func DistillerGrainsBusinessDate(t time.Time) time.Time {
+	local := t.In(statementZone).Add(-distillerGrainsCutover)
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, statementZone)
+}
+
+// DistillerGrainsWindow converts an inclusive business-date window into the
+// actual [start, end) timestamps it covers.
+func DistillerGrainsWindow(from, to time.Time) (time.Time, time.Time) {
+	start := time.Date(from.Year(), from.Month(), from.Day(), 3, 0, 0, 0, statementZone)
+	next := to.AddDate(0, 0, 1)
+	end := time.Date(next.Year(), next.Month(), next.Day(), 3, 0, 0, 0, statementZone)
+	return start, end
+}
+
+// DistillerGrainsRange returns the inclusive business-date window for today,
+// yesterday, this week, last week, this month and last month. Weeks start on
+// Monday; "today" is the business date, so before 03:00 it is yesterday's
+// date and every window ends on the current business day.
 func DistillerGrainsRange(now time.Time, period string) (time.Time, time.Time, bool) {
-	local := now.In(statementZone)
-	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, statementZone)
+	today := DistillerGrainsBusinessDate(now)
 	switch period {
 	case "today":
 		return today, today, true
