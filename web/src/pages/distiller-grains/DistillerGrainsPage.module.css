@@ -182,7 +182,7 @@
 
 .recordRow {
   display: grid;
-  grid-template-columns: 78px minmax(120px, 1.1fr) minmax(140px, 1.4fr) auto;
+  grid-template-columns: 150px minmax(120px, 1.2fr) minmax(80px, 0.8fr) 170px minmax(16px, 0.4fr);
   align-items: center;
   gap: 16px;
   padding: 16px 26px;
@@ -191,10 +191,11 @@
 }
 
 .recordRowNoCustomer {
-  grid-template-columns: 78px minmax(120px, 1.2fr) auto;
+  grid-template-columns: 150px minmax(120px, 1fr) 170px minmax(16px, 0.4fr);
 }
 
 .recordTime {
+  white-space: nowrap;
   color: var(--ant-color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -211,7 +212,7 @@
 }
 
 .recordWeight {
-  min-width: 140px;
+  min-width: 0;
   text-align: right;
   font-size: 23px;
   font-weight: 700;
@@ -289,7 +290,15 @@
 
   .recordRow,
   .recordRowNoCustomer {
-    grid-template-columns: 64px minmax(96px, 1fr) auto;
+    grid-template-columns: 120px minmax(70px, 1fr) auto;
+  }
+
+  .recordTime {
+    font-size: 15px;
+  }
+
+  .recordWeight {
+    font-size: 20px;
   }
 
   .dayRow {
