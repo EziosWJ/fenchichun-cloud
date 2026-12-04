@@ -36,10 +36,10 @@
     "tabIndent": "insertSpaces",
     "tabSize": 2
   },
-  "libVersion": "3.13.2",
+  "libVersion": "3.17.6",
   "packOptions": {
     "ignore": [],
     "include": []
   },
-  "appid": "wx3fb7a0287d4cd3e2"
+  "appid": "wxff6d9878d2064983"
 }
