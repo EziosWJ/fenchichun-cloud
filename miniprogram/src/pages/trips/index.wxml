@@ -1,37 +1,135 @@
-<view class="screen ledger-screen">
+<view class="ledger-page" style="height: {{windowHeight > 0 ? windowHeight + 'px' : '100vh'}}">
   <block wx:if="{{role === 'finance'}}">
-    <empty-state text="财务账号请从工作台进入酒糟统计" />
+    <view class="ledger-role-state">
+      <text class="ledger-role-state__title">财务账号</text>
+      <text class="ledger-role-state__hint">请从工作台进入酒糟统计</text>
+    </view>
   </block>
   <block wx:elif="{{role === 'outbound'}}">
-    <empty-state text="出库账号请从工作台进入酒糟过磅" />
+    <view class="ledger-role-state">
+      <text class="ledger-role-state__title">酒糟出库账号</text>
+      <text class="ledger-role-state__hint">请从工作台进入酒糟过磅</text>
+    </view>
   </block>
   <block wx:else>
-  <view class="ledger-sticky">
-    <view class="search-field">
-      <t-icon class="search-field__icon" name="search" size="32rpx" color="#777674" />
-      <input
-        class="search-input"
-        value="{{query}}"
-        placeholder="搜索车牌 / 供应商 / 出门证号"
-        placeholder-class="field-placeholder"
-        bindinput="search"
-        confirm-type="search"
-      />
-      <view wx:if="{{query}}" class="search-field__clear" bindtap="clearSearch" aria-role="button" aria-label="清除搜索">×</view>
+    <view class="ledger-header {{scrolled ? 'ledger-header--scrolled' : ''}}">
+      <view class="ledger-search">
+        <image class="ledger-search__icon" src="/assets/ledger/search.png" mode="aspectFit" aria-hidden="true" />
+        <input
+          class="ledger-search__input"
+          value="{{query}}"
+          placeholder="搜索车牌 / 供应商 / 出门证号"
+          placeholder-class="ledger-placeholder"
+          bindinput="onSearchInput"
+          bindconfirm="onSearchConfirm"
+          confirm-type="search"
+        />
+        <view
+          wx:if="{{query}}"
+          class="ledger-search__clear"
+          catchtap="clearSearch"
+          aria-role="button"
+          aria-label="清空搜索"
+        >
+          <text class="ledger-search__clear-text" aria-hidden="true">×</text>
+        </view>
+      </view>
+
+      <view class="ledger-ranges">
+        <view class="ledger-range {{range === 'all' ? 'ledger-range--active' : ''}}" data-range="all" bindtap="setRange" aria-role="button" aria-label="筛选全部时间">全部</view>
+        <view class="ledger-range {{range === 'today' ? 'ledger-range--active' : ''}}" data-range="today" bindtap="setRange" aria-role="button" aria-label="筛选今天">今天</view>
+        <view class="ledger-range {{range === '3d' ? 'ledger-range--active' : ''}}" data-range="3d" bindtap="setRange" aria-role="button" aria-label="筛选近三天">近3天</view>
+        <view class="ledger-range {{range === '7d' ? 'ledger-range--active' : ''}}" data-range="7d" bindtap="setRange" aria-role="button" aria-label="筛选近七天">近7天</view>
+        <view class="ledger-range {{range === '30d' ? 'ledger-range--active' : ''}}" data-range="30d" bindtap="setRange" aria-role="button" aria-label="筛选近三十天">近30天</view>
+      </view>
     </view>
 
-    <scroll-view class="range-row" scroll-x enable-flex show-scrollbar="{{false}}">
-      <view class="range-chip {{range === 'all' ? 'active' : ''}}" data-range="all" bindtap="setRange" aria-role="button">全部</view>
-      <view class="range-chip {{range === 'today' ? 'active' : ''}}" data-range="today" bindtap="setRange" aria-role="button">今天</view>
-      <view class="range-chip {{range === '3d' ? 'active' : ''}}" data-range="3d" bindtap="setRange" aria-role="button">近3天</view>
-      <view class="range-chip {{range === '7d' ? 'active' : ''}}" data-range="7d" bindtap="setRange" aria-role="button">近7天</view>
-      <view class="range-chip {{range === '30d' ? 'active' : ''}}" data-range="30d" bindtap="setRange" aria-role="button">近30天</view>
-    </scroll-view>
-  </view>
+    <scroll-view
+      class="ledger-scroll"
+      scroll-y
+      enable-back-to-top
+      lower-threshold="150"
+      show-scrollbar="{{false}}"
+      bindscroll="onListScroll"
+      bindscrolltolower="loadMore"
+    >
+      <view class="ledger-content">
+        <view wx:if="{{loading}}" class="ledger-state" aria-role="status">
+          <view class="ledger-spinner" aria-hidden="true"></view>
+          <text class="ledger-state__text">正在加载...</text>
+        </view>
 
-  <loading-state wx:if="{{loading}}" text="正在加载流转单" />
-  <error-state wx:elif="{{error}}" text="{{error}}" bind:retry="load" />
-  <empty-state wx:elif="{{!trips.length}}" text="{{query ? '没有匹配的流转单' : '暂无流转单'}}" />
-  <trip-list wx:else trips="{{trips}}" kind="{{role}}" mode="ledger" />
+        <view wx:elif="{{error}}" class="ledger-state ledger-state--error" bindtap="retryInitial" aria-role="button" aria-label="加载失败，点击重试">
+          <text class="ledger-state__title">加载失败，点击重试</text>
+        </view>
+
+        <view wx:elif="{{!trips.length}}" class="ledger-state">
+          <text class="ledger-state__title">{{query ? '没有匹配的台账' : '暂无台账记录'}}</text>
+          <text class="ledger-state__hint">{{query ? '换个车牌、供应商或出门证号试试' : '车辆登记后会显示在这里'}}</text>
+        </view>
+
+        <block wx:else>
+          <view class="ledger-list" aria-role="list">
+            <view
+              wx:for="{{trips}}"
+              wx:key="serverId"
+              class="ledger-card"
+              data-id="{{item.serverId}}"
+              bindtap="openTrip"
+              hover-class="ledger-card--hover"
+              hover-stay-time="80"
+              aria-role="button"
+              aria-label="{{item.plate}}，{{item.supplier || '供应商待核实'}}，{{item.material}}，{{item.statusLabel}}，{{item.createdAt}}"
+            >
+              <view class="ledger-card__top">
+                <view class="ledger-plate">{{item.plate}}</view>
+                <view class="ledger-status ledger-status--{{item.statusTone}}">
+                  <image wx:if="{{item.statusIcon}}" class="ledger-status__icon" src="/assets/ledger/{{item.statusIcon}}.png" mode="aspectFit" aria-hidden="true" />
+                  <text>{{item.statusLabel}}</text>
+                </view>
+              </view>
+
+              <view class="ledger-info-row">
+                <image class="ledger-info-icon" src="/assets/ledger/company.png" mode="aspectFit" aria-hidden="true" />
+                <text class="ledger-supplier__name">{{item.supplier || '供应商待核实'}}</text>
+              </view>
+
+              <view class="ledger-info-row">
+                <image class="ledger-info-icon ledger-info-icon--grain" src="/assets/ledger/grain.png" mode="aspectFit" aria-hidden="true" />
+                <text class="ledger-material__name">{{item.material}}</text>
+              </view>
+
+              <view class="ledger-card__foot">
+                <image class="ledger-time-icon" src="/assets/ledger/clock.png" mode="aspectFit" aria-hidden="true" />
+                <text class="ledger-time">{{item.createdAt}}</text>
+                <image class="ledger-chevron" src="/assets/ledger/chevron.png" mode="aspectFit" aria-hidden="true" />
+              </view>
+            </view>
+          </view>
+
+          <view class="ledger-footer">
+            <view wx:if="{{loadingMore}}" class="ledger-footer__loading" aria-role="status">
+              <view class="ledger-spinner ledger-spinner--small" aria-hidden="true"></view>
+              <text>正在加载更多数据...</text>
+            </view>
+            <view
+              wx:elif="{{moreError}}"
+              class="ledger-footer__error"
+              bindtap="retryMore"
+              aria-role="button"
+              aria-label="加载更多失败，点击重试"
+            >
+              <text>加载失败，点击重试</text>
+            </view>
+            <view wx:elif="{{hasMore}}" class="ledger-footer__hint">继续上拉加载</view>
+            <view wx:else class="ledger-footer__end">
+              <view class="ledger-footer__line" aria-hidden="true"></view>
+              <text>没有更多数据</text>
+              <view class="ledger-footer__line" aria-hidden="true"></view>
+            </view>
+          </view>
+        </block>
+      </view>
+    </scroll-view>
   </block>
 </view>

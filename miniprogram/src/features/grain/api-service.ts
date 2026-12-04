@@ -144,6 +144,24 @@ interface ServerDetail {
 interface ServerPage {
   records: ServerTrip[]
   total: number
+  page?: number
+  pageSize?: number
+}
+
+export interface TripPageResult {
+  trips: Trip[]
+  total: number
+  page: number
+  pageSize: number
+  hasMore: boolean
+}
+
+export interface TripPageQuery {
+  page: number
+  pageSize: number
+  keyword?: string
+  dateFrom?: string
+  dateTo?: string
 }
 
 function readAuth(): AuthState | null {
@@ -417,6 +435,31 @@ export const grainService = {
       data: { page: 1, pageSize: 100 },
     })
     return page.records.map(record => adaptTrip(record))
+  },
+  async listTripsPage(query: TripPageQuery): Promise<TripPageResult> {
+    if (!readAuth()) {
+      finish('请先登录')
+    }
+    const page = await request<ServerPage>({
+      path: '/grain-intake/trips',
+      data: {
+        page: query.page,
+        pageSize: query.pageSize,
+        ...(query.keyword ? { keyword: query.keyword } : {}),
+        ...(query.dateFrom ? { dateFrom: query.dateFrom } : {}),
+        ...(query.dateTo ? { dateTo: query.dateTo } : {}),
+      },
+    })
+    const trips = page.records.map(record => adaptTrip(record))
+    const total = page.total || 0
+    const loaded = (query.page - 1) * query.pageSize + trips.length
+    return {
+      trips,
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+      hasMore: trips.length === query.pageSize && loaded < total,
+    }
   },
   async getTrip(id: string) {
     if (!readAuth()) {

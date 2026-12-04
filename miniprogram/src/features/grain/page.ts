@@ -40,12 +40,41 @@ const listActionLabels: Record<string, string> = {
 
 const accentActions = new Set(['issue', 'visual'])
 
+export type CardStatusTone = 'danger' | 'warning' | 'success' | 'neutral'
+export type CardStatusIcon = 'flask' | 'truck' | 'check' | ''
+
+function cardStatusTone(trip: Trip): CardStatusTone {
+  if (trip.stage === 'exited') {
+    return 'success'
+  }
+  if (trip.stage === 'pending_inspection' || trip.stage === 'blocked') {
+    return 'danger'
+  }
+  return 'warning'
+}
+
+function cardStatusIcon(tone: CardStatusTone): CardStatusIcon {
+  if (tone === 'danger') {
+    return 'flask'
+  }
+  if (tone === 'success') {
+    return 'check'
+  }
+  if (tone === 'warning') {
+    return 'truck'
+  }
+  return ''
+}
+
 export function cards(trips: Trip[]) {
   return trips.map((trip) => {
     const status = tripStatus(trip)
+    const statusTone = cardStatusTone(trip)
     return {
       ...trip,
       statusLabel: status.label,
+      statusTone,
+      statusIcon: cardStatusIcon(statusTone),
       next: status.next,
       waiting: status.waiting,
       action: status.action,
