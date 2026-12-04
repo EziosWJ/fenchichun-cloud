@@ -252,8 +252,8 @@
   width: 220rpx;
   font-size: 26rpx;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
   color: var(--fc-text-secondary);
+  white-space: nowrap;
 }
 
 .record-plate {
