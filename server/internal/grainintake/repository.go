@@ -92,7 +92,7 @@ func (r *Repository) Trips(ctx context.Context, actor int64, q Query) (TripPage,
 		}
 		if q.Keyword != "" {
 			term := "%" + q.Keyword + "%"
-			query = query.Where("t.number LIKE ? OR t.plate LIKE ? OR t.party_name LIKE ?", term, term, term)
+			query = query.Where("t.number LIKE ? OR t.plate LIKE ? OR t.party_name LIKE ? OR p.number LIKE ?", term, term, term, term)
 		}
 		if err := query.Count(&result.Total).Error; err != nil {
 			return err
