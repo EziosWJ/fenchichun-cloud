@@ -162,7 +162,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
   {
     id: 'material-stats-other',
     domain: 'business',
-    title: '其他物料统计',
+    title: '其他物料',
     subtitle: '木片、酒曲、酒糟以外的物料综合统计',
     iconName: 'Wheat',
     status: 'ready',
