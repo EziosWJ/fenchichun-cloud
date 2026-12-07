@@ -1,5 +1,5 @@
 export type DistillerGrainsMode = 'today' | 'week' | 'month' | 'detail';
-export type DistillerGrainsUnit = 'day' | 'week' | 'month';
+export type DistillerDateMode = 'business' | 'calendar';
 
 export interface DistillerGrainsDay {
   date: string;
@@ -36,15 +36,6 @@ export interface DistillerGrainsQuery {
   from?: string;
   to?: string;
   customerCode?: string;
-}
-
-export interface DistillerGrainsSummaryRow {
-  key: string;
-  start: string;
-  end: string;
-  label: string;
-  meta: string;
-  weight: string;
 }
 
 export interface DistillerGrainsDisplayRecord {

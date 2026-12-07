@@ -1,10 +1,8 @@
 import type {
-  DistillerGrainsDay,
+  DistillerDateMode,
   DistillerGrainsDayGroup,
   DistillerGrainsMode,
   DistillerGrainsRecord,
-  DistillerGrainsSummaryRow,
-  DistillerGrainsUnit,
 } from './types';
 
 export const DISTILLER_MODES: { value: DistillerGrainsMode; label: string }[] = [
@@ -13,13 +11,6 @@ export const DISTILLER_MODES: { value: DistillerGrainsMode; label: string }[] = 
   { value: 'month', label: '本月' },
   { value: 'detail', label: '详细' },
 ];
-
-export const MODE_UNITS: Record<DistillerGrainsMode, DistillerGrainsUnit> = {
-  today: 'day',
-  week: 'week',
-  month: 'month',
-  detail: 'day',
-};
 
 export const SUMMARY_LABELS: Record<DistillerGrainsMode, string> = {
   today: '本日出库合计',
@@ -37,19 +28,21 @@ export const EMPTY_TEXTS: Record<DistillerGrainsMode, string> = {
 
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
+const BUSINESS_CUTOVER_HOURS = 3;
+
 function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-export function localDate(offsetDays = 0): string {
-  const value = new Date();
-  value.setDate(value.getDate() + offsetDays);
-  return `${value.getFullYear()}-${pad2(value.getMonth() + 1)}-${pad2(value.getDate())}`;
+/** 业务日期按北京时间（UTC+8）计算，凌晨 03:00 之前的时刻属于前一天。 */
+export function businessToday(now: Date = new Date()): string {
+  const shifted = new Date(now.getTime() + (8 - BUSINESS_CUTOVER_HOURS) * 60 * 60 * 1000);
+  return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
 }
 
-export function firstOfMonth(): string {
-  const value = new Date();
-  return `${value.getFullYear()}-${pad2(value.getMonth() + 1)}-01`;
+/** 业务日期下的本月第一天。 */
+export function businessMonthStart(now: Date = new Date()): string {
+  return `${businessToday(now).slice(0, 8)}01`;
 }
 
 export function addDays(date: string, days: number): string {
@@ -61,6 +54,13 @@ export function addDays(date: string, days: number): string {
 export function weekdayOf(date: string): number {
   const [year = 1970, month = 1, day = 1] = date.split('-').map(Number);
   return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
+
+/** 业务日期所在周的周一（周一为一周开始）。 */
+export function mondayOf(date: string): string {
+  const weekday = weekdayOf(date);
+  const mondayIndex = weekday === 0 ? 7 : weekday;
+  return addDays(date, 1 - mondayIndex);
 }
 
 export function shortDate(date: string): string {
@@ -82,84 +82,54 @@ export function formatDistillerTonnes(milliTonne: number): string {
   return `${integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${decimal}`;
 }
 
-export function groupRecords(records: DistillerGrainsRecord[]): DistillerGrainsDayGroup[] {
+function timestampParts(issuedAt: string): { date: string; clock: string } {
+  const [date = issuedAt.slice(0, 10), rest = issuedAt.slice(11)] = issuedAt.split('T');
+  return { date, clock: rest.slice(0, 5) };
+}
+
+/** issuedAt 的自然日期（后端以 +08:00 序列化，直接取字符串避免受设备时区影响）。 */
+export function calendarDateOf(issuedAt: string): string {
+  return timestampParts(issuedAt).date;
+}
+
+/** 业务日期：自然日期凌晨 03:00 之前归前一个业务日。 */
+export function businessDateOf(issuedAt: string): string {
+  const { date, clock } = timestampParts(issuedAt);
+  const hour = Number(clock.slice(0, 2));
+  return hour < BUSINESS_CUTOVER_HOURS ? addDays(date, -1) : date;
+}
+
+export function groupRecords(
+  records: DistillerGrainsRecord[],
+  dateMode: DistillerDateMode = 'business',
+): DistillerGrainsDayGroup[] {
+  const sorted = [...records].sort((left, right) => left.issuedAt.localeCompare(right.issuedAt));
   const map = new Map<string, DistillerGrainsRecord[]>();
-  for (const record of records) {
-    const key = record.issuedAt.slice(0, 10);
+  for (const record of sorted) {
+    const key = dateMode === 'business' ? businessDateOf(record.issuedAt) : calendarDateOf(record.issuedAt);
     const list = map.get(key) ?? [];
     list.push(record);
     map.set(key, list);
   }
   return [...map.entries()]
-    .sort(([left], [right]) => (left < right ? 1 : -1))
+    .sort(([left], [right]) => left.localeCompare(right))
     .map(([date, list]) => ({
       date,
       label: dayLabel(date),
       total: formatDistillerTonnes(
         list.reduce((sum, record) => sum + record.netMilliTonne, 0),
       ),
-      records: list.map((record) => ({
-        ticketNo: record.ticketNo,
-        time: record.issuedAt.slice(11, 16),
-        plate: record.plate,
-        customer: record.partyName || '—',
-        weight: formatDistillerTonnes(record.netMilliTonne),
-      })),
-    }));
-}
-
-export function buildDayRows(days: DistillerGrainsDay[]): DistillerGrainsSummaryRow[] {
-  return days.map((day) => ({
-    key: day.date,
-    start: day.date,
-    end: day.date,
-    label: dayLabel(day.date),
-    meta: `${day.ticketCount} 车`,
-    weight: formatDistillerTonnes(day.netMilliTonne),
-  }));
-}
-
-export function buildWeekRows(
-  days: DistillerGrainsDay[],
-  from: string,
-  to: string,
-): DistillerGrainsSummaryRow[] {
-  const rows = new Map<
-    string,
-    DistillerGrainsSummaryRow & { ticketCount: number; netMilliTonne: number }
-  >();
-  for (const day of days) {
-    const weekday = weekdayOf(day.date);
-    const mondayIndex = weekday === 0 ? 7 : weekday;
-    let start = addDays(day.date, 1 - mondayIndex);
-    let end = addDays(start, 6);
-    if (start < from) start = from;
-    if (end > to) end = to;
-    const key = start;
-    const existing = rows.get(key) ?? {
-      key,
-      start,
-      end,
-      label: rangeText(start, end),
-      meta: '',
-      weight: '0.00',
-      ticketCount: 0,
-      netMilliTonne: 0,
-    };
-    existing.ticketCount += day.ticketCount;
-    existing.netMilliTonne += day.netMilliTonne;
-    existing.meta = `${existing.ticketCount} 车`;
-    existing.weight = formatDistillerTonnes(existing.netMilliTonne);
-    rows.set(key, existing);
-  }
-  return [...rows.values()]
-    .sort((left, right) => left.start.localeCompare(right.start))
-    .map(({ key, start, end, label, meta, weight }) => ({
-      key,
-      start,
-      end,
-      label,
-      meta,
-      weight,
+      records: list.map((record) => {
+        const actualDate = calendarDateOf(record.issuedAt);
+        const clock = timestampParts(record.issuedAt).clock;
+        return {
+          ticketNo: record.ticketNo,
+          // 业务日期跨自然日时保留实际日期，避免凌晨记录只剩时间。
+          time: actualDate === date ? clock : `${shortDate(actualDate)} ${clock}`,
+          plate: record.plate,
+          customer: record.partyName || '—',
+          weight: formatDistillerTonnes(record.netMilliTonne),
+        };
+      }),
     }));
 }

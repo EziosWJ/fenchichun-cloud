@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Calendar, Check, ChevronDown, ChevronRight } from 'lucide-react-native';
+import { Calendar, CalendarClock, CalendarDays, Check, ChevronDown } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
-import { Button, cn, Separator, Text } from '@/components/ui';
+import { cn, Separator, Text } from '@/components/ui';
 import {
   BottomSheetModal,
   DatePickerModal,
@@ -19,21 +19,19 @@ import {
 } from '@/components/feedback';
 import { fetchDistillerGrainsStats } from '@/features/distiller-grains/api';
 import type {
-  DistillerGrainsDayGroup,
+  DistillerDateMode,
   DistillerGrainsMode,
   DistillerGrainsQuery,
   DistillerGrainsStats,
 } from '@/features/distiller-grains/types';
 import {
-  buildDayRows,
-  buildWeekRows,
+  businessMonthStart,
+  businessToday,
   DISTILLER_MODES,
   EMPTY_TEXTS,
-  firstOfMonth,
   formatDistillerTonnes,
   groupRecords,
-  localDate,
-  MODE_UNITS,
+  mondayOf,
   rangeText,
   shortDate,
   SUMMARY_LABELS,
@@ -47,9 +45,10 @@ export default function DistillerGrainsScreen() {
   const { isOffline } = useNetworkStatus();
 
   const [mode, setMode] = useState<DistillerGrainsMode>('today');
+  const [dateMode, setDateMode] = useState<DistillerDateMode>('business');
   const [customerCode, setCustomerCode] = useState('');
-  const [from, setFrom] = useState(() => firstOfMonth());
-  const [to, setTo] = useState(() => localDate());
+  const [from, setFrom] = useState(() => businessMonthStart());
+  const [to, setTo] = useState(() => businessToday());
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -59,69 +58,38 @@ export default function DistillerGrainsScreen() {
   const [customerSheetOpen, setCustomerSheetOpen] = useState(false);
   const [datePickerTarget, setDatePickerTarget] = useState<'from' | 'to' | null>(null);
 
-  const [detailOpen, setDetailOpen] = useState(false);
-  const [detailTitle, setDetailTitle] = useState('');
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState('');
-  const [detailTotal, setDetailTotal] = useState('0.00');
-  const [detailCount, setDetailCount] = useState(0);
-  const [detailGroups, setDetailGroups] = useState<DistillerGrainsDayGroup[]>([]);
-
   const requestIdRef = useRef(0);
-  const detailRequestIdRef = useRef(0);
 
-  const loadStats = useCallback(
-    async (isRefresh = false) => {
-      const reqId = ++requestIdRef.current;
-      if (isRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
-      setError('');
-
-      const query: DistillerGrainsQuery = {
-        period: mode === 'detail' ? 'range' : mode,
-      };
-      if (customerCode) {
-        query.customerCode = customerCode;
-      }
-      if (mode === 'detail') {
-        query.from = from;
-        query.to = to;
-      }
-
-      try {
-        const data = await fetchDistillerGrainsStats(query);
-        if (reqId !== requestIdRef.current) return;
-        setStats(data);
-      } catch (err) {
-        if (reqId !== requestIdRef.current) return;
-        setError(normalizeApiError(err).message);
-      } finally {
-        if (reqId === requestIdRef.current) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
-    },
-    [mode, customerCode, from, to],
-  );
-
-  useEffect(() => {
-    const reqId = ++requestIdRef.current;
+  const buildQuery = useCallback((): DistillerGrainsQuery => {
+    const today = businessToday();
+    const range =
+      mode === 'today'
+        ? { from: today, to: today }
+        : mode === 'week'
+          ? { from: mondayOf(today), to: today }
+          : mode === 'month'
+            ? { from: `${today.slice(0, 8)}01`, to: today }
+            : { from, to };
     const query: DistillerGrainsQuery = {
-      period: mode === 'detail' ? 'range' : mode,
+      period: 'range',
+      from: range.from,
+      to: range.to,
     };
     if (customerCode) {
       query.customerCode = customerCode;
     }
-    if (mode === 'detail') {
-      query.from = from;
-      query.to = to;
-    }
+    return query;
+  }, [mode, customerCode, from, to]);
 
-    fetchDistillerGrainsStats(query)
+  const beginLoad = useCallback(() => {
+    setLoading(true);
+    setError('');
+    setStats(null);
+  }, []);
+
+  useEffect(() => {
+    const reqId = ++requestIdRef.current;
+    fetchDistillerGrainsStats(buildQuery())
       .then((data) => {
         if (reqId !== requestIdRef.current) return;
         setStats(data);
@@ -137,7 +105,45 @@ export default function DistillerGrainsScreen() {
           setRefreshing(false);
         }
       });
-  }, [mode, customerCode, from, to]);
+  }, [buildQuery]);
+
+  const handleRefresh = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
+    setRefreshing(true);
+    setError('');
+    try {
+      const data = await fetchDistillerGrainsStats(buildQuery());
+      if (reqId !== requestIdRef.current) return;
+      setStats(data);
+    } catch (err) {
+      if (reqId !== requestIdRef.current) return;
+      setError(normalizeApiError(err).message);
+    } finally {
+      if (reqId === requestIdRef.current) {
+        setRefreshing(false);
+        setLoading(false);
+      }
+    }
+  }, [buildQuery]);
+
+  const handleModeChange = useCallback(
+    (next: DistillerGrainsMode) => {
+      if (next === mode) return;
+      beginLoad();
+      setMode(next);
+    },
+    [mode, beginLoad],
+  );
+
+  const handleCustomerChange = useCallback(
+    (code: string) => {
+      setCustomerSheetOpen(false);
+      if (code === customerCode) return;
+      beginLoad();
+      setCustomerCode(code);
+    },
+    [customerCode, beginLoad],
+  );
 
   const customers = useMemo(() => stats?.customers ?? [], [stats]);
   const selectedCustomer = useMemo(
@@ -145,61 +151,23 @@ export default function DistillerGrainsScreen() {
     [customers, customerCode],
   );
   const showCustomer = !selectedCustomer;
-  const unit = MODE_UNITS[mode];
 
   const dateText = useMemo(() => {
     if (!stats) return '';
     return mode === 'today' ? shortDate(stats.from) : rangeText(stats.from, stats.to);
   }, [stats, mode]);
 
-  const rows = useMemo(() => {
-    if (!stats) return [];
-    if (unit === 'week') return buildDayRows(stats.days);
-    if (unit === 'month') return buildWeekRows(stats.days, stats.from, stats.to);
-    return [];
-  }, [stats, unit]);
-
   const groups = useMemo(() => {
-    if (!stats || unit !== 'day') return [];
-    return groupRecords(stats.records);
-  }, [stats, unit]);
+    if (!stats) return [];
+    return groupRecords(stats.records, dateMode);
+  }, [stats, dateMode]);
 
-  const openDrilldown = useCallback(
-    async (start: string, end: string, label: string) => {
-      if (!start) return;
-      const reqId = ++detailRequestIdRef.current;
-      setDetailOpen(true);
-      setDetailTitle(`${label}出库明细`);
-      setDetailLoading(true);
-      setDetailError('');
-      setDetailTotal('0.00');
-      setDetailCount(0);
-      setDetailGroups([]);
-
-      try {
-        const data = await fetchDistillerGrainsStats({
-          period: 'range',
-          from: start,
-          to: end,
-          ...(customerCode ? { customerCode } : {}),
-        });
-        if (reqId !== detailRequestIdRef.current) return;
-        setDetailTotal(formatDistillerTonnes(data.totalNetMilliTonne));
-        setDetailCount(data.ticketCount);
-        setDetailGroups(groupRecords(data.records));
-      } catch (err) {
-        if (reqId !== detailRequestIdRef.current) return;
-        setDetailError(normalizeApiError(err).message);
-      } finally {
-        if (reqId === detailRequestIdRef.current) {
-          setDetailLoading(false);
-        }
-      }
-    },
-    [customerCode],
-  );
+  const toggleDateMode = useCallback(() => {
+    setDateMode((prev) => (prev === 'business' ? 'calendar' : 'business'));
+  }, []);
 
   const handleSelectDate = (selected: string) => {
+    beginLoad();
     if (datePickerTarget === 'from') {
       setFrom(selected);
       if (selected > to) {
@@ -217,7 +185,7 @@ export default function DistillerGrainsScreen() {
     <ScreenScaffold
       scroll
       refreshing={refreshing}
-      onRefresh={() => void loadStats(true)}
+      onRefresh={() => void handleRefresh()}
       banner={isOffline ? <OfflineBanner /> : null}
     >
       <PageHeader
@@ -233,7 +201,7 @@ export default function DistillerGrainsScreen() {
           return (
             <Pressable
               key={item.value}
-              onPress={() => setMode(item.value)}
+              onPress={() => handleModeChange(item.value)}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               className={cn(
@@ -319,7 +287,7 @@ export default function DistillerGrainsScreen() {
       {loading && !stats ? (
         <LoadingState message="正在加载酒糟出库统计..." />
       ) : error && !stats ? (
-        <ErrorState message={error} onRetry={() => void loadStats(false)} />
+        <ErrorState message={error} onRetry={() => void handleRefresh()} />
       ) : stats ? (
         <>
           {/* 汇总卡片 */}
@@ -351,59 +319,40 @@ export default function DistillerGrainsScreen() {
               title={EMPTY_TEXTS[mode]}
               description="可切换其他时段或调整客户筛选条件。"
             />
-          ) : unit === 'week' || unit === 'month' ? (
-            <View>
-              <SectionHeader
-                title={unit === 'week' ? '每日汇总' : '每周汇总'}
-                description={unit === 'week' ? '点击某一天查看每车明细' : '点击某一周查看每车明细'}
-              />
-              <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-                {rows.map((row, index) => (
-                  <React.Fragment key={row.key}>
-                    {index > 0 ? <Separator /> : null}
-                    <Pressable
-                      onPress={() => void openDrilldown(row.start, row.end, row.label)}
-                      accessibilityRole="button"
-                      className="min-h-[60px] flex-row items-center justify-between gap-3 px-4 py-3 active:bg-surface-secondary"
-                    >
-                      <View className="flex-1">
-                        <Text variant="body-strong">{row.label}</Text>
-                        <Text variant="caption" tone="secondary" tabular className="mt-0.5">
-                          {row.meta}
-                        </Text>
-                      </View>
-                      <View className="flex-row items-center gap-2">
-                        <View className="flex-row items-baseline gap-1">
-                          <Text variant="title-sm" tabular className="font-semibold">
-                            {row.weight}
-                          </Text>
-                          <Text variant="caption" tone="secondary">
-                            吨
-                          </Text>
-                        </View>
-                        <ChevronRight size={16} color={colors.foregroundTertiary} />
-                      </View>
-                    </Pressable>
-                  </React.Fragment>
-                ))}
-              </View>
-            </View>
           ) : (
             <View>
-              <SectionHeader title="出库明细" />
+              <SectionHeader
+                title="出库明细"
+                action={
+                  <Pressable
+                    onPress={toggleDateMode}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      dateMode === 'business'
+                        ? '当前按业务日期显示，点击切换为自然日期'
+                        : '当前按自然日期显示，点击切换为业务日期'
+                    }
+                    className="h-11 w-11 items-center justify-center rounded-full border border-border bg-surface active:bg-surface-secondary"
+                  >
+                    {dateMode === 'business' ? (
+                      <CalendarClock size={20} color={colors.foregroundSecondary} />
+                    ) : (
+                      <CalendarDays size={20} color={colors.foregroundSecondary} />
+                    )}
+                  </Pressable>
+                }
+              />
               <View className="gap-4">
                 {groups.map((group) => (
                   <View key={group.date}>
-                    {mode === 'detail' ? (
-                      <View className="mb-2 flex-row items-center justify-between px-1">
-                        <Text variant="caption" tone="secondary" className="font-medium">
-                          {group.label}
-                        </Text>
-                        <Text variant="caption" tone="secondary" tabular>
-                          {group.total} 吨
-                        </Text>
-                      </View>
-                    ) : null}
+                    <View className="mb-2 flex-row items-center justify-between px-1">
+                      <Text variant="caption" tone="secondary" className="font-medium">
+                        {group.label}
+                      </Text>
+                      <Text variant="caption" tone="secondary" tabular>
+                        {group.total} 吨
+                      </Text>
+                    </View>
                     <View className="overflow-hidden rounded-2xl border border-border bg-surface">
                       {group.records.map((record, index) => (
                         <React.Fragment key={record.ticketNo}>
@@ -457,10 +406,7 @@ export default function DistillerGrainsScreen() {
       >
         <View className="overflow-hidden rounded-2xl border border-border bg-surface">
           <Pressable
-            onPress={() => {
-              setCustomerCode('');
-              setCustomerSheetOpen(false);
-            }}
+            onPress={() => handleCustomerChange('')}
             accessibilityRole="button"
             className="min-h-[48px] flex-row items-center justify-between px-4 py-3 active:bg-surface-secondary"
           >
@@ -475,10 +421,7 @@ export default function DistillerGrainsScreen() {
               <React.Fragment key={item.code}>
                 <Separator />
                 <Pressable
-                  onPress={() => {
-                    setCustomerCode(item.code);
-                    setCustomerSheetOpen(false);
-                  }}
+                  onPress={() => handleCustomerChange(item.code)}
                   accessibilityRole="button"
                   className="min-h-[48px] flex-row items-center justify-between px-4 py-3 active:bg-surface-secondary"
                 >
@@ -504,93 +447,6 @@ export default function DistillerGrainsScreen() {
         onSelect={handleSelectDate}
         onClose={() => setDatePickerTarget(null)}
       />
-
-      {/* 下钻明细抽屉 */}
-      <BottomSheetModal
-        visible={detailOpen}
-        title={detailTitle || '出库明细'}
-        subtitle={selectedCustomer ? selectedCustomer.name : undefined}
-        onClose={() => setDetailOpen(false)}
-        footer={
-          <Button
-            label="关闭"
-            variant="secondary"
-            onPress={() => setDetailOpen(false)}
-          />
-        }
-      >
-        {detailLoading ? (
-          <LoadingState message="正在加载出库明细..." />
-        ) : detailError ? (
-          <ErrorState message={detailError} />
-        ) : (
-          <View className="gap-4">
-            <View className="flex-row items-baseline justify-between rounded-xl border border-border bg-surface px-4 py-3">
-              <View className="flex-row items-baseline gap-1">
-                <Text variant="title" tabular className="font-bold text-brand-text">
-                  {detailTotal}
-                </Text>
-                <Text variant="caption" tone="secondary">
-                  吨
-                </Text>
-              </View>
-              <Text variant="body-sm" tone="secondary" tabular>
-                共 {detailCount} 车
-              </Text>
-            </View>
-
-            {detailGroups.map((group) => (
-              <View key={group.date}>
-                <View className="mb-2 flex-row items-center justify-between px-1">
-                  <Text variant="caption" tone="secondary" className="font-medium">
-                    {group.label}
-                  </Text>
-                  <Text variant="caption" tone="secondary" tabular>
-                    {group.total} 吨
-                  </Text>
-                </View>
-                <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-                  {group.records.map((record, index) => (
-                    <React.Fragment key={record.ticketNo}>
-                      {index > 0 ? <Separator /> : null}
-                      <View className="flex-row items-center justify-between gap-3 px-4 py-3">
-                        <View className="flex-1">
-                          <View className="flex-row items-center gap-2.5">
-                            <Text variant="caption" tone="secondary" tabular>
-                              {record.time}
-                            </Text>
-                            <Text variant="body-strong" tabular>
-                              {record.plate}
-                            </Text>
-                          </View>
-                          {showCustomer ? (
-                            <Text
-                              variant="caption"
-                              tone="secondary"
-                              className="mt-0.5"
-                              numberOfLines={1}
-                            >
-                              {record.customer}
-                            </Text>
-                          ) : null}
-                        </View>
-                        <View className="flex-row items-baseline gap-1">
-                          <Text variant="body-strong" tabular>
-                            {record.weight}
-                          </Text>
-                          <Text variant="caption" tone="secondary">
-                            吨
-                          </Text>
-                        </View>
-                      </View>
-                    </React.Fragment>
-                  ))}
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
-      </BottomSheetModal>
     </ScreenScaffold>
   );
 }
