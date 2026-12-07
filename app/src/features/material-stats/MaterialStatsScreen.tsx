@@ -101,8 +101,10 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
       from: range.from,
       // 旧后端按自然日窗口取数，多取一天后再按业务日过滤，保证 03:00 边界一致。
       to: addDays(range.to, 1),
-      direction: config.direction,
     };
+    if (config.direction) {
+      query.direction = config.direction;
+    }
     if (config.materialCodes?.length) {
       query.materialCodes = config.materialCodes.join(',');
     }
@@ -193,10 +195,11 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
     return mode === 'today' ? shortDate(stats.from) : rangeText(stats.from, stats.to);
   }, [stats, mode]);
 
-  const summaryLabel = useMemo(
-    () => (mode === 'detail' ? '所选时段合计' : `${MODE_LABELS[mode]}${config.summaryPrefix}合计`),
-    [mode, config.summaryPrefix],
-  );
+  const summaryLabel = useMemo(() => {
+    if (mode === 'detail') return '所选时段合计';
+    const suffix = config.summaryPrefix ? `${config.summaryPrefix}合计` : '合计';
+    return `${MODE_LABELS[mode]}${suffix}`;
+  }, [mode, config.summaryPrefix]);
 
   const emptyTitle = useMemo(
     () => `${EMPTY_PREFIXES[mode]}还没有${config.emptySubject}${config.emptyAction}`,

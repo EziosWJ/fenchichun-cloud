@@ -45,7 +45,8 @@ export interface MaterialStatsQuery {
 export interface MaterialStatsConfig {
   title: string;
   subtitle: string;
-  direction: MaterialDirection;
+  /** 省略表示不限制方向（入库 + 出库）。 */
+  direction?: MaterialDirection;
   materialCodes?: string[];
   excludeMaterialCodes?: string[];
   /** 供收方筛选行的标签：客户 / 供货商 */
