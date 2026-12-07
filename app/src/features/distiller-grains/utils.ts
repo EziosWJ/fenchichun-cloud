@@ -99,6 +99,28 @@ export function businessDateOf(issuedAt: string): string {
   return hour < BUSINESS_CUTOVER_HOURS ? addDays(date, -1) : date;
 }
 
+/** 按业务日期区间过滤记录；兼容仍按自然日窗口查询的旧后端。 */
+export function filterRecordsByBusinessRange(
+  records: DistillerGrainsRecord[],
+  from: string,
+  to: string,
+): DistillerGrainsRecord[] {
+  return records.filter((record) => {
+    const date = businessDateOf(record.issuedAt);
+    return date >= from && date <= to;
+  });
+}
+
+export function summarizeRecords(records: DistillerGrainsRecord[]): {
+  ticketCount: number;
+  totalNetMilliTonne: number;
+} {
+  return {
+    ticketCount: records.length,
+    totalNetMilliTonne: records.reduce((sum, record) => sum + record.netMilliTonne, 0),
+  };
+}
+
 export function groupRecords(
   records: DistillerGrainsRecord[],
   dateMode: DistillerDateMode = 'business',

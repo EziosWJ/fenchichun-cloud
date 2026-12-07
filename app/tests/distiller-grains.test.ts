@@ -3,10 +3,12 @@ import {
   businessDateOf,
   businessToday,
   calendarDateOf,
+  filterRecordsByBusinessRange,
   formatDistillerTonnes,
   groupRecords,
   mondayOf,
   rangeText,
+  summarizeRecords,
 } from '@/features/distiller-grains/utils';
 
 describe('features/distiller-grains/utils', () => {
@@ -91,5 +93,49 @@ describe('features/distiller-grains/utils', () => {
     expect(groups.length).toBe(1);
     expect(groups[0]?.date).toBe('2026-12-07');
     expect(groups[0]?.records.map((record) => record.time)).toEqual(['02:30', '09:10']);
+  });
+
+  it('filters records outside the requested business range and recomputes the summary', () => {
+    const records = [
+      {
+        ticketNo: 'T1',
+        issuedAt: '2026-12-07T02:15:00+08:00',
+        plate: '晋J·00001',
+        partyCode: 'C1',
+        partyName: '',
+        netMilliTonne: 9800,
+      },
+      {
+        ticketNo: 'T2',
+        issuedAt: '2026-12-07T08:15:00+08:00',
+        plate: '晋J·00002',
+        partyCode: 'C1',
+        partyName: '',
+        netMilliTonne: 15200,
+      },
+      {
+        ticketNo: 'T3',
+        issuedAt: '2026-12-07T09:05:00+08:00',
+        plate: '晋J·00003',
+        partyCode: 'C1',
+        partyName: '',
+        netMilliTonne: 18750,
+      },
+      {
+        ticketNo: 'T4',
+        issuedAt: '2026-12-06T02:40:00+08:00',
+        plate: '晋J·00004',
+        partyCode: 'C1',
+        partyName: '',
+        netMilliTonne: 12650,
+      },
+    ];
+
+    const today = filterRecordsByBusinessRange(records, '2026-12-07', '2026-12-07');
+    expect(today.map((record) => record.ticketNo)).toEqual(['T2', 'T3']);
+    expect(summarizeRecords(today)).toEqual({ ticketCount: 2, totalNetMilliTonne: 33950 });
+
+    const twoDays = filterRecordsByBusinessRange(records, '2026-12-06', '2026-12-07');
+    expect(twoDays.map((record) => record.ticketNo)).toEqual(['T1', 'T2', 'T3']);
   });
 });

@@ -25,19 +25,41 @@ import type {
   DistillerGrainsStats,
 } from '@/features/distiller-grains/types';
 import {
+  addDays,
   businessMonthStart,
   businessToday,
   DISTILLER_MODES,
   EMPTY_TEXTS,
+  filterRecordsByBusinessRange,
   formatDistillerTonnes,
   groupRecords,
   mondayOf,
   rangeText,
   shortDate,
+  summarizeRecords,
   SUMMARY_LABELS,
 } from '@/features/distiller-grains/utils';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { normalizeApiError } from '@/services/api';
+
+interface BusinessRange {
+  from: string;
+  to: string;
+}
+
+/** 统一按业务日区间过滤并重算汇总，兼容旧后端按自然日窗口返回的多余记录。 */
+function applyBusinessRange(data: DistillerGrainsStats, range: BusinessRange): DistillerGrainsStats {
+  const records = filterRecordsByBusinessRange(data.records, range.from, range.to);
+  const summary = summarizeRecords(records);
+  return {
+    ...data,
+    from: range.from,
+    to: range.to,
+    records,
+    ticketCount: summary.ticketCount,
+    totalNetMilliTonne: summary.totalNetMilliTonne,
+  };
+}
 
 export default function DistillerGrainsScreen() {
   const router = useRouter();
@@ -60,26 +82,30 @@ export default function DistillerGrainsScreen() {
 
   const requestIdRef = useRef(0);
 
-  const buildQuery = useCallback((): DistillerGrainsQuery => {
+  const resolveRange = useCallback((): BusinessRange => {
     const today = businessToday();
-    const range =
-      mode === 'today'
-        ? { from: today, to: today }
-        : mode === 'week'
-          ? { from: mondayOf(today), to: today }
-          : mode === 'month'
-            ? { from: `${today.slice(0, 8)}01`, to: today }
-            : { from, to };
+    return mode === 'today'
+      ? { from: today, to: today }
+      : mode === 'week'
+        ? { from: mondayOf(today), to: today }
+        : mode === 'month'
+          ? { from: `${today.slice(0, 8)}01`, to: today }
+          : { from, to };
+  }, [mode, from, to]);
+
+  const buildQuery = useCallback((): DistillerGrainsQuery => {
+    const range = resolveRange();
     const query: DistillerGrainsQuery = {
       period: 'range',
       from: range.from,
-      to: range.to,
+      // 旧后端按自然日窗口取数，多取一天后再按业务日过滤，保证 03:00 边界一致。
+      to: addDays(range.to, 1),
     };
     if (customerCode) {
       query.customerCode = customerCode;
     }
     return query;
-  }, [mode, customerCode, from, to]);
+  }, [resolveRange, customerCode]);
 
   const beginLoad = useCallback(() => {
     setLoading(true);
@@ -89,10 +115,11 @@ export default function DistillerGrainsScreen() {
 
   useEffect(() => {
     const reqId = ++requestIdRef.current;
+    const range = resolveRange();
     fetchDistillerGrainsStats(buildQuery())
       .then((data) => {
         if (reqId !== requestIdRef.current) return;
-        setStats(data);
+        setStats(applyBusinessRange(data, range));
         setError('');
       })
       .catch((err) => {
@@ -105,16 +132,17 @@ export default function DistillerGrainsScreen() {
           setRefreshing(false);
         }
       });
-  }, [buildQuery]);
+  }, [buildQuery, resolveRange]);
 
   const handleRefresh = useCallback(async () => {
     const reqId = ++requestIdRef.current;
+    const range = resolveRange();
     setRefreshing(true);
     setError('');
     try {
       const data = await fetchDistillerGrainsStats(buildQuery());
       if (reqId !== requestIdRef.current) return;
-      setStats(data);
+      setStats(applyBusinessRange(data, range));
     } catch (err) {
       if (reqId !== requestIdRef.current) return;
       setError(normalizeApiError(err).message);
@@ -124,7 +152,7 @@ export default function DistillerGrainsScreen() {
         setLoading(false);
       }
     }
-  }, [buildQuery]);
+  }, [buildQuery, resolveRange]);
 
   const handleModeChange = useCallback(
     (next: DistillerGrainsMode) => {
