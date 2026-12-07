@@ -1,0 +1,204 @@
+import {
+  AxiosHeaders,
+  create as createAxios,
+  type AxiosRequestConfig,
+  type AxiosResponse,
+} from 'axios';
+import { buildApiPrefixUrl, env } from '@/config/env';
+import { logger } from '@/services/logger';
+import { ApiError, classifyApiCode, normalizeApiError } from './errors';
+import type { ApiEnvelope, ApiErrorBody, BackendPage, PaginatedResult } from './types';
+
+export interface AuthTokenSnapshot {
+  tokenName: string;
+  tokenValue: string;
+  sessionVersion: number;
+}
+
+export interface ApiRequestConfig extends AxiosRequestConfig {
+  /**
+   * 关键写操作幂等键：
+   * - 传 `true` 时由客户端自动生成 UUID v4 并写入 `Idempotency-Key`
+   * - 传字符串时直接复用该键（适用于弱网重试或离线队列补发）
+   */
+  idempotencyKey?: string | true;
+}
+
+type TokenProvider = () => AuthTokenSnapshot | null;
+type UnauthorizedHandler = (requestSessionVersion: number) => void;
+
+let tokenProvider: TokenProvider | null = null;
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+let handlingUnauthorized = false;
+let currentBaseUrl = env.defaultApiBaseUrl;
+
+export const apiClient = createAxios({
+  baseURL: buildApiPrefixUrl(currentBaseUrl),
+  timeout: 10_000,
+  headers: { Accept: 'application/json' },
+});
+
+export function setApiBaseUrl(baseUrl: string): void {
+  currentBaseUrl = baseUrl;
+  apiClient.defaults.baseURL = buildApiPrefixUrl(baseUrl);
+}
+
+export function getApiBaseUrl(): string {
+  return currentBaseUrl;
+}
+
+export function setAuthTokenProvider(provider: TokenProvider | null): void {
+  tokenProvider = provider;
+}
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  unauthorizedHandler = handler;
+}
+
+function generateRequestId(): string {
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `fcc-${Date.now().toString(36)}-${rand}`;
+}
+
+export function generateIdempotencyKey(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const rand = Math.floor(Math.random() * 16);
+    const val = char === 'x' ? rand : (rand & 0x3) | 0x8;
+    return val.toString(16);
+  });
+}
+
+function notifyUnauthorized(requestSessionVersion: number): void {
+  if (handlingUnauthorized) return;
+  handlingUnauthorized = true;
+  try {
+    unauthorizedHandler?.(requestSessionVersion);
+  } finally {
+    handlingUnauthorized = false;
+  }
+}
+
+/** 后端 Go API 成功业务码为 200；兼容 HTTP 200 + 业务码失败。 */
+function unwrap<T>(response: AxiosResponse<ApiEnvelope<T>>, requestId: string): T {
+  const body = response.data;
+  if (!body || typeof body !== 'object' || typeof body.code !== 'number') {
+    return body as unknown as T;
+  }
+  if (body.code !== 200) {
+    const kind = classifyApiCode(body.code, response.status);
+    const errorBody = body as unknown as ApiErrorBody;
+    throw new ApiError(kind, body.message || '请求失败', {
+      status: response.status,
+      code: body.code,
+      data: body.data,
+      details: errorBody.details,
+      requestId,
+      response,
+    });
+  }
+  return body.data;
+}
+
+export async function request<T>(config: ApiRequestConfig): Promise<T> {
+  const { idempotencyKey, ...axiosConfig } = config;
+  const requestId = generateRequestId();
+  const snapshot = tokenProvider?.() ?? null;
+  const headers = AxiosHeaders.from(
+    axiosConfig.headers as AxiosHeaders | Record<string, string> | undefined,
+  );
+  headers.set('X-Request-ID', requestId);
+
+  if (idempotencyKey === true) {
+    headers.set('Idempotency-Key', generateIdempotencyKey());
+  } else if (typeof idempotencyKey === 'string' && idempotencyKey.trim()) {
+    headers.set('Idempotency-Key', idempotencyKey.trim());
+  }
+
+  if (snapshot?.tokenValue) {
+    const headerName = snapshot.tokenName || 'Authorization';
+    const value = /^Bearer\s/i.test(snapshot.tokenValue)
+      ? snapshot.tokenValue
+      : `Bearer ${snapshot.tokenValue}`;
+    headers.set(headerName, value);
+  }
+
+  try {
+    const response = await apiClient.request<ApiEnvelope<T>>({
+      ...axiosConfig,
+      headers,
+    });
+    return unwrap(response, requestId);
+  } catch (error) {
+    const normalized = normalizeApiError(error, requestId);
+    logger.warn('api.client', `${axiosConfig.method ?? 'GET'} ${axiosConfig.url ?? ''} failed`, {
+      requestId,
+      errorCode: normalized.code ?? normalized.status,
+      context: { kind: normalized.kind, message: normalized.message },
+    });
+    if (normalized.kind === 'unauthorized' && snapshot) {
+      notifyUnauthorized(snapshot.sessionVersion);
+    }
+    throw normalized;
+  }
+}
+
+export function toPaginated<T>(page: BackendPage<T>): PaginatedResult<T> {
+  return {
+    items: Array.isArray(page.records) ? page.records : [],
+    total: page.total ?? 0,
+    page: page.page ?? 1,
+    pageSize: page.pageSize ?? 10,
+  };
+}
+
+export async function get<T>(
+  url: string,
+  params?: Record<string, unknown>,
+  config?: ApiRequestConfig,
+): Promise<T> {
+  return request<T>({ ...config, url, method: 'GET', params });
+}
+
+export async function getPage<T>(
+  url: string,
+  params?: Record<string, unknown>,
+  config?: ApiRequestConfig,
+): Promise<PaginatedResult<T>> {
+  const page = await request<BackendPage<T>>({ ...config, url, method: 'GET', params });
+  return toPaginated(page);
+}
+
+export async function post<T>(
+  url: string,
+  body?: unknown,
+  config?: ApiRequestConfig,
+): Promise<T> {
+  return request<T>({ ...config, url, method: 'POST', data: body });
+}
+
+export async function put<T>(
+  url: string,
+  body?: unknown,
+  config?: ApiRequestConfig,
+): Promise<T> {
+  return request<T>({ ...config, url, method: 'PUT', data: body });
+}
+
+export async function patch<T>(
+  url: string,
+  body?: unknown,
+  config?: ApiRequestConfig,
+): Promise<T> {
+  return request<T>({ ...config, url, method: 'PATCH', data: body });
+}
+
+export async function del<T>(
+  url: string,
+  body?: unknown,
+  config?: ApiRequestConfig,
+): Promise<T> {
+  return request<T>({ ...config, url, method: 'DELETE', data: body });
+}

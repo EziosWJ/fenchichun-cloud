@@ -1,0 +1,155 @@
+/*
+ * 汾池春移动端 Design Tokens（NativeWind v4 + RN Reusables）
+ * 说明：
+ * 1. 本文件定义 Fluent 风格语义变量，并为 React Native Reusables (shadcn/ui) 提供只读别名。
+ * 2. 业务代码仅允许消费语义 Token（如 bg-surface / text-foreground-secondary / bg-danger-subtle）。
+ * 3. 与 src/design-system/tokens/colors.ts 保持 100% 同步。
+ */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* 基础表面、文字与边框 (Light：暖灰底 + 沉稳商务深蓝) */
+    --background: 246 245 242;          /* #F6F5F2 */
+    --surface: 255 255 255;             /* #FFFFFF */
+    --surface-secondary: 239 236 230;   /* #EFECE6 */
+    --surface-elevated: 255 255 255;    /* #FFFFFF */
+
+    --foreground: 23 32 46;             /* #17202E */
+    --foreground-secondary: 82 92 107;  /* #525C6B */
+    --foreground-tertiary: 122 130 143; /* #7A828F */
+
+    --border: 229 226 220;              /* #E5E2DC */
+    --border-strong: 184 180 172;       /* #B8B4AC */
+
+    /* 品牌色（深蓝商务基线） */
+    --brand: 27 73 101;                 /* #1B4965 */
+    --brand-pressed: 20 56 78;          /* #14384E */
+    --brand-subtle: 232 240 245;        /* #E8F0F5 */
+    --brand-foreground: 255 255 255;    /* #FFFFFF */
+    --brand-text: 27 73 101;            /* #1B4965 */
+
+    /* 状态语义配对 (Light) */
+    --success: 16 124 16;               /* #107C10 */
+    --success-subtle: 241 250 241;      /* #F1FAF1 */
+    --success-foreground: 14 112 14;    /* #0E700E */
+    --success-border: 159 216 159;      /* #9FD89F */
+
+    --warning: 188 75 9;                /* #BC4B09 */
+    --warning-subtle: 255 249 245;      /* #FFF9F5 */
+    --warning-foreground: 138 55 7;     /* #8A3707 */
+    --warning-border: 253 207 180;      /* #FDCFB4 */
+
+    --danger: 197 15 31;                /* #C50F1F */
+    --danger-pressed: 164 13 26;        /* #A40D1A */
+    --danger-subtle: 253 243 244;       /* #FDF3F4 */
+    --danger-foreground: 177 14 28;     /* #B10E1C */
+    --danger-border: 238 172 178;       /* #EEACB2 */
+
+    --info: 27 73 101;                  /* #1B4965 */
+    --info-subtle: 232 240 245;         /* #E8F0F5 */
+    --info-foreground: 20 56 78;        /* #14384E */
+    --info-border: 179 205 222;         /* #B3CDDE */
+
+    --offline: 97 97 97;                /* #616161 */
+    --offline-subtle: 240 240 240;      /* #F0F0F0 */
+    --offline-foreground: 66 66 66;     /* #424242 */
+    --offline-border: 209 209 209;      /* #D1D1D1 */
+
+    --disabled: 239 236 230;            /* #EFECE6 */
+    --disabled-foreground: 156 154 148; /* #9C9A94 */
+    --disabled-border: 229 226 220;     /* #E5E2DC */
+
+    /* React Native Reusables (shadcn/ui) 只读别名桥接 —— 业务代码勿直接消费 */
+    --primary: var(--brand);
+    --primary-foreground: var(--brand-foreground);
+    --secondary: var(--surface-secondary);
+    --secondary-foreground: var(--foreground);
+    --muted: var(--surface-secondary);
+    --muted-foreground: var(--foreground-secondary);
+    --accent: var(--brand-subtle);
+    --accent-foreground: var(--brand);
+    --destructive: var(--danger);
+    --destructive-foreground: 255 255 255;
+    --card: var(--surface);
+    --card-foreground: var(--foreground);
+    --popover: var(--surface-elevated);
+    --popover-foreground: var(--foreground);
+    --input: var(--border-strong);
+    --ring: var(--brand);
+  }
+
+  .dark:root {
+    /* 基础表面、文字与边框 (Dark：深暖炭灰 + 沉稳深蓝) */
+    --background: 20 20 19;             /* #141413 */
+    --surface: 30 30 28;                /* #1E1E1C */
+    --surface-secondary: 42 41 38;      /* #2A2926 */
+    --surface-elevated: 51 50 46;       /* #33322E */
+
+    --foreground: 245 245 245;          /* #F5F5F5 */
+    --foreground-secondary: 204 204 204;/* #CCCCCC */
+    --foreground-tertiary: 163 163 163; /* #A3A3A3 */
+
+    --border: 59 58 54;                 /* #3B3A36 */
+    --border-strong: 102 100 94;        /* #66645E */
+
+    /* 品牌色 (Dark) —— 实心填充用沉稳深蓝配白字，暗底文字/图标用亮蓝 brand-text */
+    --brand: 30 86 120;                 /* #1E5678 */
+    --brand-pressed: 23 68 96;          /* #174460 */
+    --brand-subtle: 24 42 56;           /* #182A38 */
+    --brand-foreground: 255 255 255;    /* #FFFFFF */
+    --brand-text: 108 180 228;          /* #6CB4E4 */
+
+    /* 状态语义配对 (Dark) */
+    --success: 84 176 84;               /* #54B054 */
+    --success-subtle: 19 46 21;         /* #132E15 */
+    --success-foreground: 159 216 159;  /* #9FD89F */
+    --success-border: 46 107 46;        /* #2E6B2E */
+
+    --warning: 247 159 95;              /* #F79F5F */
+    --warning-subtle: 59 31 12;         /* #3B1F0C */
+    --warning-foreground: 253 207 180;  /* #FDCFB4 */
+    --warning-border: 138 55 7;         /* #8A3707 */
+
+    --danger: 197 15 31;                /* #C50F1F */
+    --danger-pressed: 164 13 26;        /* #A40D1A */
+    --danger-subtle: 59 16 20;          /* #3B1014 */
+    --danger-foreground: 248 113 113;   /* #F87171 */
+    --danger-border: 185 28 28;         /* #B91C1C */
+
+    --info: 108 180 228;                /* #6CB4E4 */
+    --info-subtle: 24 42 56;            /* #182A38 */
+    --info-foreground: 184 218 242;     /* #B8DAF2 */
+    --info-border: 35 84 115;           /* #235473 */
+
+    --offline: 173 173 173;             /* #ADADAD */
+    --offline-subtle: 46 46 46;         /* #2E2E2E */
+    --offline-foreground: 214 214 214;  /* #D6D6D6 */
+    --offline-border: 82 82 82;         /* #525252 */
+
+    --disabled: 42 41 38;               /* #2A2926 */
+    --disabled-foreground: 118 116 110; /* #76746E */
+    --disabled-border: 59 58 54;        /* #3B3A36 */
+
+    /* React Native Reusables (shadcn/ui) 只读别名桥接 */
+    --primary: var(--brand);
+    --primary-foreground: var(--brand-foreground);
+    --secondary: var(--surface-secondary);
+    --secondary-foreground: var(--foreground);
+    --muted: var(--surface-secondary);
+    --muted-foreground: var(--foreground-secondary);
+    --accent: var(--brand-subtle);
+    --accent-foreground: var(--brand-text);
+    --destructive: var(--danger);
+    --destructive-foreground: 255 255 255;
+    --card: var(--surface);
+    --card-foreground: var(--foreground);
+    --popover: var(--surface-elevated);
+    --popover-foreground: var(--foreground);
+    --input: var(--border-strong);
+    --ring: var(--brand-text);
+  }
+}

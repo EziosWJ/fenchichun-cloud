@@ -279,3 +279,39 @@ tasks:
     dir: miniprogram
     cmds:
       - npm run accept
+
+  app:install:
+    desc: 移动 APP install
+    dir: app
+    cmds:
+      - npm ci
+
+  app:dev:
+    desc: 启动移动 APP 开发服务器（Expo Dev Client）
+    dir: app
+    cmds:
+      - npm run dev
+
+  app:lint:
+    desc: 移动 APP lint
+    dir: app
+    cmds:
+      - npm run lint
+
+  app:typecheck:
+    desc: 移动 APP typecheck
+    dir: app
+    cmds:
+      - npm run typecheck
+
+  app:test:
+    desc: 移动 APP test
+    dir: app
+    cmds:
+      - npm test
+
+  app:check:
+    desc: 移动 APP check（lint + typecheck + test）
+    dir: app
+    cmds:
+      - npm run check

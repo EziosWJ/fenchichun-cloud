@@ -16,7 +16,8 @@
 ```
 ├── web/   # 前端管理后台（React + Ant Design SPA）
 ├── server/   # 后端 REST API（Go）
-├── miniprogram/   # 原粮入厂微信小程序
+├── miniprogram/   # 微信小程序（酒糟出库过磅等）
+├── app/   # 移动客户端 APP（Expo + React Native + TypeScript，财务/业务/现场统一工作台）
 ├── docs/
 │   ├── adr/       # 架构决策记录
 │   └── agents/    # Agent skills 仓库级配置
