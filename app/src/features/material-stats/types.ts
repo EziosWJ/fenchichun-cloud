@@ -1,0 +1,74 @@
+export type MaterialStatsMode = 'today' | 'week' | 'month' | 'detail';
+export type MaterialDateMode = 'business' | 'calendar';
+export type MaterialDirection = 'inbound' | 'outbound';
+
+export interface MaterialStatsDay {
+  date: string;
+  ticketCount: number;
+  netMilliTonne: number;
+}
+
+export interface MaterialStatsRecord {
+  ticketNo: string;
+  issuedAt: string;
+  plate: string;
+  partyCode: string;
+  partyName: string;
+  netMilliTonne: number;
+}
+
+export interface MaterialStatsParty {
+  code: string;
+  name: string;
+}
+
+export interface MaterialStatsData {
+  from: string;
+  to: string;
+  totalNetMilliTonne: number;
+  ticketCount: number;
+  days: MaterialStatsDay[];
+  records: MaterialStatsRecord[];
+  parties: MaterialStatsParty[];
+}
+
+export interface MaterialStatsQuery {
+  period: 'today' | 'yesterday' | 'week' | 'last-week' | 'month' | 'last-month' | 'range';
+  from?: string;
+  to?: string;
+  partyCode?: string;
+  direction?: MaterialDirection;
+  materialCodes?: string;
+  excludeMaterialCodes?: string;
+}
+
+export interface MaterialStatsConfig {
+  title: string;
+  subtitle: string;
+  direction: MaterialDirection;
+  materialCodes?: string[];
+  excludeMaterialCodes?: string[];
+  /** 供收方筛选行的标签：客户 / 供货商 */
+  partyLabel: string;
+  /** 汇总标题中的动作：出库 / 入库 / 收粮 */
+  summaryPrefix: string;
+  /** 空态文案主体，如 酒糟 / 木片 / 收粮 / 酒曲 */
+  emptySubject: string;
+  /** 空态文案动作，如 出厂 / 入库 / 记录 */
+  emptyAction: string;
+}
+
+export interface MaterialStatsDisplayRecord {
+  ticketNo: string;
+  time: string;
+  plate: string;
+  customer: string;
+  weight: string;
+}
+
+export interface MaterialStatsDayGroup {
+  date: string;
+  label: string;
+  total: string;
+  records: MaterialStatsDisplayRecord[];
+}

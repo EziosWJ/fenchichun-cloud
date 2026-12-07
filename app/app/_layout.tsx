@@ -62,6 +62,9 @@ function RootNavigator() {
           <Stack.Screen name="weighbridge/records" />
           <Stack.Screen name="finance/expense-form" />
           <Stack.Screen name="finance/distiller-grains" />
+          <Stack.Screen name="business/wood-chips" />
+          <Stack.Screen name="business/grain-intake-stats" />
+          <Stack.Screen name="business/koji-stats" />
           <Stack.Screen name="grain-intake/flow" />
           <Stack.Screen name="grain-intake/exit-check" />
           <Stack.Screen name="outbound-weigh" />

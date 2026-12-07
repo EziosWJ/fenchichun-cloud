@@ -3,12 +3,15 @@ import {
   BarChart3,
   Building2,
   ClipboardCheck,
+  FlaskConical,
+  Layers,
   QrCode,
   ReceiptText,
   Scale,
   ShieldCheck,
   Truck,
   Wallet,
+  Wheat,
 } from 'lucide-react-native';
 import type { AppModuleDefinition } from '@/features/workspace/modules';
 
@@ -22,6 +25,9 @@ const ICON_MAP = {
   QrCode,
   Scale,
   Building2,
+  Layers,
+  Wheat,
+  FlaskConical,
 } as const;
 
 export function ModuleIcon({

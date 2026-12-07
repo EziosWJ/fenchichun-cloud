@@ -20,7 +20,10 @@ export interface AppModuleDefinition {
     | 'ClipboardCheck'
     | 'QrCode'
     | 'Scale'
-    | 'Building2';
+    | 'Building2'
+    | 'Layers'
+    | 'Wheat'
+    | 'FlaskConical';
   status: ModuleAvailability;
   route?: Href;
   featuredOnWorkspace?: boolean;
@@ -144,6 +147,39 @@ export const APP_MODULES: AppModuleDefinition[] = [
     status: 'ready',
     route: '/weighbridge/records' as Href,
     featuredOnWorkspace: true,
+  },
+  {
+    id: 'material-stats-wood-chips',
+    domain: 'business',
+    title: '木片入库',
+    subtitle: '燃料木片入库量与明细',
+    iconName: 'Layers',
+    status: 'ready',
+    route: '/business/wood-chips' as Href,
+    featuredOnWorkspace: true,
+    requiredRoles: ['FINANCE', 'STORE', 'ADMIN'],
+  },
+  {
+    id: 'material-stats-grain-intake',
+    domain: 'business',
+    title: '收粮情况',
+    subtitle: '原粮及辅料入库综合统计',
+    iconName: 'Wheat',
+    status: 'ready',
+    route: '/business/grain-intake-stats' as Href,
+    featuredOnWorkspace: true,
+    requiredRoles: ['FINANCE', 'STORE', 'ADMIN'],
+  },
+  {
+    id: 'material-stats-koji',
+    domain: 'business',
+    title: '酒曲情况',
+    subtitle: '酒曲入库量与明细',
+    iconName: 'FlaskConical',
+    status: 'ready',
+    route: '/business/koji-stats' as Href,
+    featuredOnWorkspace: true,
+    requiredRoles: ['FINANCE', 'STORE', 'ADMIN'],
   },
   {
     id: 'counterparty-directory',

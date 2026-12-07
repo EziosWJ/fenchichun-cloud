@@ -135,3 +135,8 @@ func (s *Service) DecideTemporaryParty(ctx context.Context, id int64, in Tempora
 func (s *Service) DistillerGrainsStats(ctx context.Context, q DistillerGrainsQuery) (DistillerGrainsStats, error) {
 	return s.store.DistillerGrainsStats(ctx, q)
 }
+
+// MaterialStats serves the generic material statistics pages (木片/收粮/酒曲).
+func (s *Service) MaterialStats(ctx context.Context, q MaterialStatsQuery) (MaterialStats, error) {
+	return s.store.MaterialStats(ctx, q)
+}

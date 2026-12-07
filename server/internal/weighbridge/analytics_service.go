@@ -28,6 +28,7 @@ type AnalyticsStore interface {
 	AnalyticsByproductTrend(context.Context, AnalyticsQuery) ([]analyticsByproductTrendRow, error)
 
 	DistillerGrainsStats(context.Context, DistillerGrainsQuery) (DistillerGrainsStats, error)
+	MaterialStats(context.Context, MaterialStatsQuery) (MaterialStats, error)
 
 	AnalyticsPartyTotals(context.Context, AnalyticsQuery) (analyticsPartyTotalsRow, error)
 	AnalyticsPartyRows(context.Context, AnalyticsQuery) ([]analyticsPartyRow, int64, error)

@@ -4,18 +4,18 @@ import {
   businessToday,
   calendarDateOf,
   filterRecordsByBusinessRange,
-  formatDistillerTonnes,
+  formatMaterialTonnes,
   groupRecords,
   mondayOf,
   rangeText,
   summarizeRecords,
-} from '@/features/distiller-grains/utils';
+} from '@/features/material-stats/utils';
 
-describe('features/distiller-grains/utils', () => {
+describe('features/material-stats/utils', () => {
   it('formats milli-tonnes to two decimals with thousands separator', () => {
-    expect(formatDistillerTonnes(0)).toBe('0.00');
-    expect(formatDistillerTonnes(15325)).toBe('15.33');
-    expect(formatDistillerTonnes(1234560)).toBe('1,234.56');
+    expect(formatMaterialTonnes(0)).toBe('0.00');
+    expect(formatMaterialTonnes(15325)).toBe('15.33');
+    expect(formatMaterialTonnes(1234560)).toBe('1,234.56');
   });
 
   it('formats single-day and multi-day range labels', () => {

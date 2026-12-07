@@ -69,6 +69,7 @@ func RegisterManagementRoutes(authenticated gin.IRouter, handler *Handler) {
 	authenticated.GET("/weighbridge/statements/parties/detail/export", handler.statementDetailExport)
 	RegisterAnalyticsRoutes(authenticated, handler)
 	RegisterDistillerGrainsRoutes(authenticated, handler)
+	RegisterMaterialStatsRoutes(authenticated, handler)
 	master := authenticated.Group("/weighbridge/master")
 	master.GET("/categories", handler.categories)
 	master.POST("/categories", handler.saveCategory)
