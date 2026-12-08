@@ -18,6 +18,11 @@
     --surface-secondary: 239 236 230;   /* #EFECE6 */
     --surface-elevated: 255 255 255;    /* #FFFFFF */
 
+    /* 纸质单据预览：固定白纸黑字，不随深色主题反转 */
+    --paper: 255 255 255;               /* #FFFFFF */
+    --paper-foreground: 17 17 17;       /* #111111 */
+    --paper-border: 17 17 17;           /* #111111 */
+
     --foreground: 23 32 46;             /* #17202E */
     --foreground-secondary: 82 92 107;  /* #525C6B */
     --foreground-tertiary: 122 130 143; /* #7A828F */

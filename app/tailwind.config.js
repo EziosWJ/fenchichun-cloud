@@ -17,6 +17,11 @@ module.exports = {
           secondary: 'rgb(var(--surface-secondary) / <alpha-value>)',
           elevated: 'rgb(var(--surface-elevated) / <alpha-value>)',
         },
+        paper: {
+          DEFAULT: 'rgb(var(--paper) / <alpha-value>)',
+          foreground: 'rgb(var(--paper-foreground) / <alpha-value>)',
+          border: 'rgb(var(--paper-border) / <alpha-value>)',
+        },
         foreground: {
           DEFAULT: 'rgb(var(--foreground) / <alpha-value>)',
           secondary: 'rgb(var(--foreground-secondary) / <alpha-value>)',

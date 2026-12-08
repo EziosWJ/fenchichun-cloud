@@ -26,6 +26,9 @@
 | `surface` | `bg-surface` | 默认内容表面 |
 | `surface-secondary` | `bg-surface-secondary` | 次级分组/输入底色 |
 | `surface-elevated` | `bg-surface-elevated` | 弹窗、Sheet、菜单等浮层表面 |
+| `paper` | `bg-paper` | 纸质单据、打印预览的固定白纸表面（Light/Dark 均不反转） |
+| `paper-foreground` | `text-paper-foreground` | 纸质单据上的固定深色文字 |
+| `paper-border` | `border-paper-border` | 纸质单据表格与签字栏边框 |
 | `foreground` | `text-foreground` | 主要文字 |
 | `foreground-secondary` | `text-foreground-secondary` | 次要文字 |
 | `foreground-tertiary` | `text-foreground-tertiary` | 辅助文字、占位符 |

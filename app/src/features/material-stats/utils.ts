@@ -155,6 +155,7 @@ export function groupRecords(
         const clock = timestampParts(record.issuedAt).clock;
         return {
           ticketNo: record.ticketNo,
+          siteCode: record.siteCode,
           // 业务日期跨自然日时保留实际日期，避免凌晨记录只剩时间。
           time: actualDate === date ? clock : `${shortDate(actualDate)} ${clock}`,
           plate: record.plate,

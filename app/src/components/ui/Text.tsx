@@ -27,6 +27,7 @@ const textVariants = cva('', {
       info: 'text-info-foreground',
       offline: 'text-offline-foreground',
       disabled: 'text-disabled-foreground',
+      paper: 'text-paper-foreground',
     },
   },
   defaultVariants: {

@@ -23,10 +23,12 @@ import {
   MaterialStatsClassicGroups,
   MaterialStatsDayCards,
 } from '@/features/material-stats/MaterialStatsCards';
+import { TicketPreviewModal } from '@/features/material-stats/TicketPreviewModal';
 import type {
   MaterialDateMode,
   MaterialStatsConfig,
   MaterialStatsData,
+  MaterialStatsDisplayRecord,
   MaterialStatsMode,
   MaterialStatsQuery,
 } from '@/features/material-stats/types';
@@ -86,6 +88,7 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
 
   const [partySheetOpen, setPartySheetOpen] = useState(false);
   const [datePickerTarget, setDatePickerTarget] = useState<'from' | 'to' | null>(null);
+  const [previewTicket, setPreviewTicket] = useState<MaterialStatsDisplayRecord | null>(null);
 
   const requestIdRef = useRef(0);
 
@@ -419,6 +422,7 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
                   groups={groups}
                   showParty={showParty}
                   showMaterial={showRecordMaterial}
+                  onOpenTicket={config.ticketPreview ? setPreviewTicket : undefined}
                 />
               ) : (
                 <MaterialStatsClassicGroups groups={groups} showParty={showParty} />
@@ -476,6 +480,14 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
         value={datePickerTarget === 'from' ? from : to}
         onSelect={handleSelectDate}
         onClose={() => setDatePickerTarget(null)}
+      />
+
+      {/* 过磅单预览 */}
+      <TicketPreviewModal
+        visible={Boolean(previewTicket)}
+        siteCode={previewTicket?.siteCode ?? ''}
+        ticketNo={previewTicket?.ticketNo ?? ''}
+        onClose={() => setPreviewTicket(null)}
       />
     </ScreenScaffold>
   );

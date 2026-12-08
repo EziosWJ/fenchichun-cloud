@@ -10,6 +10,7 @@ export interface MaterialStatsDay {
 
 export interface MaterialStatsRecord {
   ticketNo: string;
+  siteCode?: string;
   issuedAt: string;
   plate: string;
   materialCode?: string;
@@ -51,6 +52,8 @@ export interface MaterialStatsConfig {
   title: string;
   /** 页面版式；默认 classic，cards 用于逐页升级。 */
   variant?: MaterialStatsVariant;
+  /** 是否允许从明细行查看厂端过磅单预览。 */
+  ticketPreview?: boolean;
   /** 省略表示不限制方向（入库 + 出库）。 */
   direction?: MaterialDirection;
   materialCodes?: string[];
@@ -67,6 +70,7 @@ export interface MaterialStatsConfig {
 
 export interface MaterialStatsDisplayRecord {
   ticketNo: string;
+  siteCode?: string;
   time: string;
   plate: string;
   materialName?: string;
@@ -80,4 +84,19 @@ export interface MaterialStatsDayGroup {
   label: string;
   total: string;
   records: MaterialStatsDisplayRecord[];
+}
+
+export interface TicketPrintField {
+  label: string;
+  value: string;
+}
+
+export interface TicketPrintSheet {
+  template: string;
+  widthMm: number;
+  heightMm: number;
+  layers: number;
+  title: string;
+  marks: string[];
+  rows: TicketPrintField[][];
 }

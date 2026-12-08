@@ -11,6 +11,9 @@ export interface ThemeColors {
   surface: string;
   surfaceSecondary: string;
   surfaceElevated: string;
+  paper: string;
+  paperForeground: string;
+  paperBorder: string;
   foreground: string;
   foregroundSecondary: string;
   foregroundTertiary: string;
@@ -52,6 +55,9 @@ export const LIGHT_COLORS: ThemeColors = {
   surface: '#FFFFFF',
   surfaceSecondary: '#EFECE6',
   surfaceElevated: '#FFFFFF',
+  paper: '#FFFFFF',
+  paperForeground: '#111111',
+  paperBorder: '#111111',
   foreground: '#17202E',
   foregroundSecondary: '#525C6B',
   foregroundTertiary: '#7A828F',
@@ -93,6 +99,9 @@ export const DARK_COLORS: ThemeColors = {
   surface: '#1E1E1C',
   surfaceSecondary: '#2A2926',
   surfaceElevated: '#33322E',
+  paper: '#FFFFFF',
+  paperForeground: '#111111',
+  paperBorder: '#111111',
   foreground: '#F5F5F5',
   foregroundSecondary: '#CCCCCC',
   foregroundTertiary: '#A3A3A3',
