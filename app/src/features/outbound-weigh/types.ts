@@ -1,4 +1,4 @@
-export type OutboundTab = 'weigh' | 'history';
+export type OutboundTab = 'weigh' | 'history' | 'profile';
 export type HistoryType = 'all' | 'first' | 'second';
 export type HistoryRange = 'today' | '7d' | '30d' | '3m' | 'custom';
 

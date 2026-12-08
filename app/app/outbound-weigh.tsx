@@ -13,16 +13,17 @@ import {
   CheckCircle2,
   Clock,
   History,
-  LogOut,
   Printer,
   QrCode,
   Scale,
   Truck,
   User,
+  UserRound,
 } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
-import { Button, cn, Separator, Text } from '@/components/ui';
+import { Button, Separator, Text } from '@/components/ui';
 import { PageHeader, ScreenScaffold, StatusBadge } from '@/components/shared';
+import { OutboundTabBar, type OutboundTabItem } from '@/components/navigation';
 import {
   ConfirmDialog,
   ErrorState,
@@ -41,6 +42,7 @@ import {
 } from '@/features/outbound-weigh/api';
 import { HistoryTab } from '@/features/outbound-weigh/HistoryTab';
 import { PrintDialog } from '@/features/outbound-weigh/PrintDialog';
+import { ProfileTab } from '@/features/outbound-weigh/ProfileTab';
 import { QrCodeBox } from '@/features/outbound-weigh/QrCodeBox';
 import type {
   OutboundAdmission,
@@ -78,9 +80,18 @@ export default function OutboundWeighScreen() {
   const insets = useSafeAreaInsets();
   const { isOffline } = useNetworkStatus();
   const user = useAuthStore((state) => state.user);
-  const signOut = useAuthStore((state) => state.signOut);
 
   const isDriverOnly = useMemo(() => isOutboundOnlyUser(user), [user]);
+  const outboundTabs = useMemo<OutboundTabItem<OutboundTab>[]>(() => {
+    const items: OutboundTabItem<OutboundTab>[] = [
+      { key: 'weigh', label: '过磅', icon: Scale },
+      { key: 'history', label: '历史记录', icon: History },
+    ];
+    if (isDriverOnly) {
+      items.push({ key: 'profile', label: '我的', icon: UserRound });
+    }
+    return items;
+  }, [isDriverOnly]);
 
   const [tab, setTab] = useState<OutboundTab>('weigh');
   const [isFocused, setIsFocused] = useState(true);
@@ -122,7 +133,7 @@ export default function OutboundWeighScreen() {
 
   // 二次确认弹窗
   const [confirmKind, setConfirmKind] = useState<
-    null | 'first' | 'second' | 'cancelHold' | 'logout'
+    null | 'first' | 'second' | 'cancelHold'
   >(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
 
@@ -661,9 +672,6 @@ export default function OutboundWeighScreen() {
         setNoticeBanner('已释放称重台，请重新扫描称重二维码');
         void refreshCurrent();
         void refreshWeight();
-      } else if (confirmKind === 'logout') {
-        clearQRRefreshWait();
-        await signOut();
       }
       setConfirmKind(null);
     } catch (err) {
@@ -732,10 +740,10 @@ export default function OutboundWeighScreen() {
       };
     }
     return {
-      title: '退出登录',
-      description: '确定退出当前账号？',
-      confirmLabel: '退出登录',
-      destructive: true,
+      title: '',
+      description: '',
+      confirmLabel: '确定',
+      destructive: false,
     };
   }, [confirmKind, weightText, current?.firstWeightMilliTonne, reading?.weightMilliTonne]);
 
@@ -746,81 +754,27 @@ export default function OutboundWeighScreen() {
     return { label: readingHint, tone: 'danger' as const };
   }, [readingState, readingHint]);
 
+  const hasPendingQr = Boolean(qr && !qrExpired);
+  const hasActiveWeighing = Boolean(current && !TERMINAL_STATUSES.has(current.status));
+
   return (
     <ScreenScaffold
       banner={isOffline ? <OfflineBanner /> : null}
       contentClassName="pb-0"
       footer={
-        <View
-          style={{ paddingBottom: Math.max(insets.bottom - 12, 0) }}
-          className="flex-row items-center gap-2"
-        >
-          <Pressable
-            onPress={() => setTab('weigh')}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === 'weigh' }}
-            className={cn(
-              'min-h-[44px] flex-1 flex-row items-center justify-center gap-1.5 rounded-xl px-3',
-              tab === 'weigh' ? 'bg-brand-subtle' : 'active:bg-surface-secondary',
-            )}
-          >
-            <Scale
-              size={18}
-              color={tab === 'weigh' ? colors.brandText : colors.foregroundSecondary}
-            />
-            <Text
-              variant="body-sm"
-              tone={tab === 'weigh' ? 'brand' : 'secondary'}
-              className={cn(tab === 'weigh' && 'font-semibold')}
-            >
-              过磅
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setTab('history')}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === 'history' }}
-            className={cn(
-              'min-h-[44px] flex-1 flex-row items-center justify-center gap-1.5 rounded-xl px-3',
-              tab === 'history' ? 'bg-brand-subtle' : 'active:bg-surface-secondary',
-            )}
-          >
-            <History
-              size={18}
-              color={tab === 'history' ? colors.brandText : colors.foregroundSecondary}
-            />
-            <Text
-              variant="body-sm"
-              tone={tab === 'history' ? 'brand' : 'secondary'}
-              className={cn(tab === 'history' && 'font-semibold')}
-            >
-              历史记录
-            </Text>
-          </Pressable>
-
-          {isDriverOnly ? (
-            <Pressable
-              onPress={() => setConfirmKind('logout')}
-              accessibilityRole="button"
-              accessibilityLabel="退出登录"
-              className="min-h-[44px] flex-row items-center justify-center gap-1.5 rounded-xl px-3 active:bg-surface-secondary"
-            >
-              <LogOut size={17} color={colors.dangerForeground} />
-              <Text variant="body-sm" tone="danger">
-                退出
-              </Text>
-            </Pressable>
-          ) : null}
+        <View style={{ paddingBottom: Math.max(insets.bottom - 12, 0) }}>
+          <OutboundTabBar items={outboundTabs} activeKey={tab} onChange={setTab} />
         </View>
       }
     >
       <PageHeader
-        title={tab === 'history' ? '过磅历史' : '酒糟过磅'}
+        title={tab === 'history' ? '过磅历史' : tab === 'profile' ? '我的' : '酒糟过磅'}
         subtitle={
-          profile
-            ? `${profile.siteName || profile.siteCode}${profile.scaleCode ? ` · ${profile.scaleCode}` : ''}`
-            : '自助扫码过磅与打单'
+          tab === 'profile'
+            ? '账号与运行信息'
+            : profile
+              ? `${profile.siteName || profile.siteCode}${profile.scaleCode ? ` · ${profile.scaleCode}` : ''}`
+              : '自助扫码过磅与打单'
         }
         onBack={!isDriverOnly ? () => router.back() : undefined}
       />
@@ -830,6 +784,12 @@ export default function OutboundWeighScreen() {
           onOpenPrint={(weighingId) =>
             setPrintDialog({ visible: true, weighingId, context: 'history' })
           }
+        />
+      ) : tab === 'profile' && isDriverOnly ? (
+        <ProfileTab
+          profile={profile}
+          hasActiveWeighing={hasActiveWeighing}
+          hasPendingQr={hasPendingQr}
         />
       ) : loading ? (
         <LoadingState message="正在加载出库信息..." />
