@@ -6,6 +6,7 @@ import {
   filterRecordsByBusinessRange,
   formatMaterialTonnes,
   groupRecords,
+  inclusiveDays,
   mondayOf,
   rangeText,
   summarizeRecords,
@@ -39,6 +40,12 @@ describe('features/material-stats/utils', () => {
   it('finds the Monday of a business week', () => {
     expect(mondayOf('2026-12-07')).toBe('2026-12-07');
     expect(mondayOf('2026-12-06')).toBe('2026-11-30');
+  });
+
+  it('counts inclusive business days for daily averages', () => {
+    expect(inclusiveDays('2026-12-08', '2026-12-08')).toBe(1);
+    expect(inclusiveDays('2026-12-07', '2026-12-08')).toBe(2);
+    expect(inclusiveDays('2026-12-01', '2026-12-08')).toBe(8);
   });
 
   it('groups by business date ascending and keeps the real date on cross-day records', () => {

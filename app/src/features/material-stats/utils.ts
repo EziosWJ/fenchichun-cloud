@@ -76,6 +76,15 @@ export function rangeText(from: string, to: string): string {
   return from === to ? shortDate(from) : `${shortDate(from)}—${shortDate(to)}`;
 }
 
+/** 业务日期区间包含的天数，用于汇总区的日均指标。 */
+export function inclusiveDays(from: string, to: string): number {
+  const [fromYear = 1970, fromMonth = 1, fromDay = 1] = from.split('-').map(Number);
+  const [toYear = 1970, toMonth = 1, toDay = 1] = to.split('-').map(Number);
+  const start = Date.UTC(fromYear, fromMonth - 1, fromDay);
+  const end = Date.UTC(toYear, toMonth - 1, toDay);
+  return Math.max(1, Math.round((end - start) / 86_400_000) + 1);
+}
+
 export function formatMaterialTonnes(milliTonne: number): string {
   const text = (Math.round(milliTonne / 10) / 100).toFixed(2);
   const [integer = '0', decimal = '00'] = text.split('.');
@@ -149,6 +158,8 @@ export function groupRecords(
           // 业务日期跨自然日时保留实际日期，避免凌晨记录只剩时间。
           time: actualDate === date ? clock : `${shortDate(actualDate)} ${clock}`,
           plate: record.plate,
+          materialName: record.materialName,
+          direction: record.direction,
           customer: record.partyName || '—',
           weight: formatMaterialTonnes(record.netMilliTonne),
         };

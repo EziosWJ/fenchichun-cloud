@@ -18,6 +18,11 @@ import {
   OfflineBanner,
 } from '@/components/feedback';
 import { fetchMaterialStats } from '@/features/material-stats/api';
+import {
+  MaterialStatsCardSummary,
+  MaterialStatsClassicGroups,
+  MaterialStatsDayCards,
+} from '@/features/material-stats/MaterialStatsCards';
 import type {
   MaterialDateMode,
   MaterialStatsConfig,
@@ -33,6 +38,7 @@ import {
   filterRecordsByBusinessRange,
   formatMaterialTonnes,
   groupRecords,
+  inclusiveDays,
   MATERIAL_MODES,
   MODE_LABELS,
   mondayOf,
@@ -211,6 +217,13 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
     return groupRecords(stats.records, dateMode);
   }, [stats, dateMode]);
 
+  const isCards = config.variant === 'cards';
+  const showRecordMaterial = !config.materialCodes || config.materialCodes.length !== 1;
+  const rangeDays = useMemo(
+    () => (stats ? inclusiveDays(stats.from, stats.to) : 1),
+    [stats],
+  );
+
   const toggleDateMode = useCallback(() => {
     setDateMode((prev) => (prev === 'business' ? 'calendar' : 'business'));
   }, []);
@@ -336,28 +349,40 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
       ) : stats ? (
         <>
           {/* 汇总卡片 */}
-          <View className="mb-5 rounded-2xl border border-border bg-surface p-5">
-            <View className="flex-row items-center justify-between gap-2">
-              <Text variant="body-sm" tone="secondary">
-                {summaryLabel}
-              </Text>
-              <Text variant="caption" tone="secondary" numberOfLines={1}>
-                {dateText}
-                {selectedParty ? ` · ${selectedParty.name}` : ''}
+          {isCards ? (
+            <MaterialStatsCardSummary
+              summaryLabel={summaryLabel}
+              dateText={dateText}
+              partyName={selectedParty?.name}
+              totalNetMilliTonne={stats.totalNetMilliTonne}
+              ticketCount={stats.ticketCount}
+              days={rangeDays}
+              records={stats.records}
+            />
+          ) : (
+            <View className="mb-5 rounded-2xl border border-border bg-surface p-5">
+              <View className="flex-row items-center justify-between gap-2">
+                <Text variant="body-sm" tone="secondary">
+                  {summaryLabel}
+                </Text>
+                <Text variant="caption" tone="secondary" numberOfLines={1}>
+                  {dateText}
+                  {selectedParty ? ` · ${selectedParty.name}` : ''}
+                </Text>
+              </View>
+              <View className="mt-3 flex-row items-baseline gap-1.5">
+                <Text variant="display" tabular className="font-bold text-brand-text">
+                  {formatMaterialTonnes(stats.totalNetMilliTonne)}
+                </Text>
+                <Text variant="body" tone="secondary">
+                  吨
+                </Text>
+              </View>
+              <Text variant="caption" tone="secondary" tabular className="mt-1">
+                共 {stats.ticketCount} 车
               </Text>
             </View>
-            <View className="mt-3 flex-row items-baseline gap-1.5">
-              <Text variant="display" tabular className="font-bold text-brand-text">
-                {formatMaterialTonnes(stats.totalNetMilliTonne)}
-              </Text>
-              <Text variant="body" tone="secondary">
-                吨
-              </Text>
-            </View>
-            <Text variant="caption" tone="secondary" tabular className="mt-1">
-              共 {stats.ticketCount} 车
-            </Text>
-          </View>
+          )}
 
           {stats.ticketCount === 0 ? (
             <EmptyState
@@ -366,78 +391,38 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
             />
           ) : (
             <View>
-              <SectionHeader
-                title="单据明细"
-                action={
-                  <Pressable
-                    onPress={toggleDateMode}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      dateMode === 'business'
-                        ? '当前按业务日期显示，点击切换为自然日期'
-                        : '当前按自然日期显示，点击切换为业务日期'
-                    }
-                    className="h-11 w-11 items-center justify-center rounded-full border border-border bg-surface active:bg-surface-secondary"
-                  >
-                    {dateMode === 'business' ? (
-                      <CalendarClock size={20} color={colors.foregroundSecondary} />
-                    ) : (
-                      <CalendarDays size={20} color={colors.foregroundSecondary} />
-                    )}
-                  </Pressable>
-                }
-              />
-              <View className="gap-4">
-                {groups.map((group) => (
-                  <View key={group.date}>
-                    <View className="mb-2 flex-row items-center justify-between px-1">
-                      <Text variant="caption" tone="secondary" className="font-medium">
-                        {group.label}
-                      </Text>
-                      <Text variant="caption" tone="secondary" tabular>
-                        {group.total} 吨
-                      </Text>
-                    </View>
-                    <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-                      {group.records.map((record, index) => (
-                        <React.Fragment key={record.ticketNo}>
-                          {index > 0 ? <Separator /> : null}
-                          <View className="flex-row items-center justify-between gap-3 px-4 py-3">
-                            <View className="flex-1">
-                              <View className="flex-row items-center gap-2.5">
-                                <Text variant="caption" tone="secondary" tabular>
-                                  {record.time}
-                                </Text>
-                                <Text variant="body-strong" tabular>
-                                  {record.plate}
-                                </Text>
-                              </View>
-                              {showParty ? (
-                                <Text
-                                  variant="caption"
-                                  tone="secondary"
-                                  className="mt-0.5"
-                                  numberOfLines={1}
-                                >
-                                  {record.customer}
-                                </Text>
-                              ) : null}
-                            </View>
-                            <View className="flex-row items-baseline gap-1">
-                              <Text variant="body-strong" tabular>
-                                {record.weight}
-                              </Text>
-                              <Text variant="caption" tone="secondary">
-                                吨
-                              </Text>
-                            </View>
-                          </View>
-                        </React.Fragment>
-                      ))}
-                    </View>
-                  </View>
-                ))}
-              </View>
+              {isCards ? null : (
+                <SectionHeader
+                  title="单据明细"
+                  action={
+                    <Pressable
+                      onPress={toggleDateMode}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        dateMode === 'business'
+                          ? '当前按业务日期显示，点击切换为自然日期'
+                          : '当前按自然日期显示，点击切换为业务日期'
+                      }
+                      className="h-11 w-11 items-center justify-center rounded-full border border-border bg-surface active:bg-surface-secondary"
+                    >
+                      {dateMode === 'business' ? (
+                        <CalendarClock size={20} color={colors.foregroundSecondary} />
+                      ) : (
+                        <CalendarDays size={20} color={colors.foregroundSecondary} />
+                      )}
+                    </Pressable>
+                  }
+                />
+              )}
+              {isCards ? (
+                <MaterialStatsDayCards
+                  groups={groups}
+                  showParty={showParty}
+                  showMaterial={showRecordMaterial}
+                />
+              ) : (
+                <MaterialStatsClassicGroups groups={groups} showParty={showParty} />
+              )}
             </View>
           )}
         </>

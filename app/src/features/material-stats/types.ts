@@ -12,6 +12,9 @@ export interface MaterialStatsRecord {
   ticketNo: string;
   issuedAt: string;
   plate: string;
+  materialCode?: string;
+  materialName?: string;
+  direction?: MaterialDirection;
   partyCode: string;
   partyName: string;
   netMilliTonne: number;
@@ -42,8 +45,12 @@ export interface MaterialStatsQuery {
   excludeMaterialCodes?: string;
 }
 
+export type MaterialStatsVariant = 'classic' | 'cards';
+
 export interface MaterialStatsConfig {
   title: string;
+  /** 页面版式；默认 classic，cards 用于逐页升级。 */
+  variant?: MaterialStatsVariant;
   /** 省略表示不限制方向（入库 + 出库）。 */
   direction?: MaterialDirection;
   materialCodes?: string[];
@@ -62,6 +69,8 @@ export interface MaterialStatsDisplayRecord {
   ticketNo: string;
   time: string;
   plate: string;
+  materialName?: string;
+  direction?: MaterialDirection;
   customer: string;
   weight: string;
 }
