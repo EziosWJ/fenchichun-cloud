@@ -44,7 +44,6 @@ export interface MaterialStatsQuery {
 
 export interface MaterialStatsConfig {
   title: string;
-  subtitle: string;
   /** 省略表示不限制方向（入库 + 出库）。 */
   direction?: MaterialDirection;
   materialCodes?: string[];

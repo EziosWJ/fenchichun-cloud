@@ -20,10 +20,16 @@ export function PageHeader({
   className,
 }: PageHeaderProps) {
   const colors = useThemeColors();
+  const alignWithBack = Boolean(onBack) && !subtitle;
 
   return (
     <View className={cn('mb-4 flex-row items-start justify-between gap-3', className)}>
-      <View className="flex-1 flex-row items-start gap-2.5">
+      <View
+        className={cn(
+          'flex-1 flex-row gap-2.5',
+          alignWithBack ? 'items-center' : 'items-start',
+        )}
+      >
         {onBack ? (
           <Pressable
             onPress={onBack}
@@ -35,7 +41,7 @@ export function PageHeader({
             <ArrowLeft size={20} color={colors.foreground} />
           </Pressable>
         ) : null}
-        <View className="flex-1">
+        <View className={cn('flex-1', alignWithBack && 'min-h-[44px] justify-center')}>
           <Text variant="title" className="font-semibold">
             {title}
           </Text>

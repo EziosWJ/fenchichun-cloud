@@ -405,11 +405,7 @@ export default function WeighbridgeRecordsScreen() {
       }}
       banner={isOffline ? <OfflineBanner /> : null}
     >
-      <PageHeader
-        title="过磅单查询"
-        subtitle="支持按时段、厂区、物料、往来主体与方向精准检索"
-        onBack={() => router.back()}
-      />
+      <PageHeader title="过磅单查询" onBack={() => router.back()} />
 
       {/* 时段切换 */}
       <View className="mb-3 flex-row rounded-xl border border-border bg-surface p-1">

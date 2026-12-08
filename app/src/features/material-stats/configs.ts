@@ -3,7 +3,6 @@ import type { MaterialStatsConfig } from './types';
 /** 物料编码来自 wb_cloud_material 主数据。 */
 export const DISTILLER_GRAINS_CONFIG: MaterialStatsConfig = {
   title: '酒糟统计',
-  subtitle: '财务专用 · 出库量与明细',
   direction: 'outbound',
   materialCodes: ['C-M-0006'],
   partyLabel: '客户',
@@ -14,7 +13,6 @@ export const DISTILLER_GRAINS_CONFIG: MaterialStatsConfig = {
 
 export const WOOD_CHIPS_CONFIG: MaterialStatsConfig = {
   title: '木片入库',
-  subtitle: '燃料木片入库量与明细',
   direction: 'inbound',
   materialCodes: ['C-M-0008'],
   partyLabel: '供货商',
@@ -26,7 +24,6 @@ export const WOOD_CHIPS_CONFIG: MaterialStatsConfig = {
 /** 收粮：不限方向，排除木片、酒曲、酒糟后的其他物料综合统计。 */
 export const OTHER_MATERIALS_CONFIG: MaterialStatsConfig = {
   title: '其他物料',
-  subtitle: '木片、酒曲、酒糟以外的物料综合统计',
   excludeMaterialCodes: ['C-M-0002', 'C-M-0006', 'C-M-0008'],
   partyLabel: '供收方',
   summaryPrefix: '',
@@ -36,7 +33,6 @@ export const OTHER_MATERIALS_CONFIG: MaterialStatsConfig = {
 
 export const KOJI_CONFIG: MaterialStatsConfig = {
   title: '酒曲情况',
-  subtitle: '酒曲出入库量与明细',
   materialCodes: ['C-M-0002'],
   partyLabel: '供收方',
   summaryPrefix: '',

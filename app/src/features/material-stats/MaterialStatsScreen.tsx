@@ -237,11 +237,7 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
       onRefresh={() => void handleRefresh()}
       banner={isOffline ? <OfflineBanner /> : null}
     >
-      <PageHeader
-        title={config.title}
-        subtitle={config.subtitle}
-        onBack={() => router.back()}
-      />
+      <PageHeader title={config.title} onBack={() => router.back()} />
 
       {/* 时段切换 */}
       <View className="mb-4 flex-row rounded-xl border border-border bg-surface p-1">
