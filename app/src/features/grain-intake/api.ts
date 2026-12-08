@@ -77,7 +77,7 @@ export function saveGrainTrip(
 }
 
 export function fetchGranaries(): Promise<GranaryOption[]> {
-  return get<GranaryOption[]>('/grain-intake/granaries', { enabled: true });
+  return get<GranaryOption[]>('/granaries', { enabled: true });
 }
 
 export function fetchTicketCandidates(tripId: number): Promise<TicketCandidate[]> {

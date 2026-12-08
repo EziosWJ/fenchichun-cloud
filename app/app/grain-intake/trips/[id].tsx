@@ -601,6 +601,21 @@ export default function GrainTripDetailScreen() {
         <View className="gap-3 pb-4">
           {granariesQuery.isLoading ? (
             <LoadingState message="加载仓库列表中..." />
+          ) : granariesQuery.isError ? (
+            <ErrorState
+              title="仓库列表加载失败"
+              message={
+                granariesQuery.error instanceof Error
+                  ? granariesQuery.error.message
+                  : '请检查网络后重试'
+              }
+              onRetry={() => void granariesQuery.refetch()}
+            />
+          ) : (granariesQuery.data ?? []).length === 0 ? (
+            <EmptyState
+              title="暂无可用粮仓"
+              description="请联系管理员在仓库维护中新增或启用粮仓。"
+            />
           ) : (
             <View className="overflow-hidden rounded-xl border border-border bg-surface">
               {(granariesQuery.data ?? []).map((g, idx) => {
