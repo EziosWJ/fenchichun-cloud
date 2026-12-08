@@ -172,7 +172,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按客户筛选酒糟出厂净重，支持本日、本周、本月与任意时间段。",
+                "description": "按客户筛选酒糟出厂净重，支持本日、昨日、本周、上周、本月、上月与任意业务日期段；业务日期以每天 03:00 为界。",
                 "tags": [
                     "酒糟统计"
                 ],
@@ -187,13 +187,13 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "开始日期，period=range 时必填",
+                        "description": "业务开始日期，period=range 时必填",
                         "name": "from",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "结束日期，period=range 时必填",
+                        "description": "业务结束日期，period=range 时必填",
                         "name": "to",
                         "in": "query"
                     },
@@ -797,11 +797,11 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "record-visual要求流转单菜单权限；select-inspection要求化验菜单权限；approve-permit、confirm-exit要求出门证菜单权限；其他动作要求流转单菜单权限。拒收凭生效化验或目测记录出厂，无需正常出门证。",
+                "description": "支持 record-visual、link-inspection、unlink-inspection、confirm-unloading、revoke-unloading、link-ticket、unlink-ticket、confirm-ticket、issue-permit、approve-permit、revoke-permit、cancel、confirm-exit。",
                 "tags": [
                     "原粮流转"
                 ],
-                "summary": "关联化验、指定生效、确认卸粮、关联磅单及出门放行",
+                "summary": "关联化验、目测、卸粮、磅单、出门证及出厂等流转单业务动作",
                 "parameters": [
                     {
                         "type": "integer",
@@ -814,11 +814,16 @@ const docTemplate = `{
                         "enum": [
                             "record-visual",
                             "link-inspection",
-                            "select-inspection",
+                            "unlink-inspection",
                             "confirm-unloading",
+                            "revoke-unloading",
                             "link-ticket",
+                            "unlink-ticket",
+                            "confirm-ticket",
                             "issue-permit",
                             "approve-permit",
+                            "revoke-permit",
+                            "cancel",
                             "confirm-exit"
                         ],
                         "type": "string",
@@ -958,6 +963,30 @@ const docTemplate = `{
                         "description": "流转单ID",
                         "name": "tripId",
                         "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "仅查询未绑定流转单的已确认化验单",
+                        "name": "unlinked",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "厂区编码",
+                        "name": "siteCode",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "车牌号",
+                        "name": "plate",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "物料编码",
+                        "name": "materialCode",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -975,11 +1004,11 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "必须关联流转单；一张流转单只能录入一次；结果只有接收/拒收；拒收必须填写原因。",
+                "description": "支持传入 tripId 关联流转单，或不传 tripId 独立录入；供应商选填；拒收必须填写原因。",
                 "tags": [
                     "化验室"
                 ],
-                "summary": "为流转单录入化验结果（提交即生效）",
+                "summary": "录入化验结果（提交即生效，支持独立录入或关联流转单）",
                 "parameters": [
                     {
                         "description": "流转单ID、三项检测值与结论",
@@ -1038,7 +1067,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "仅允许在过磅单生成前作废；保留原始检测值、原因和人员时间，并让流转单回到待化验。",
+                "description": "出厂前且无有效出门证时允许作废；保留原始检测值、原因和人员时间，并解除流转单关联。",
                 "tags": [
                     "化验室"
                 ],
@@ -1066,6 +1095,73 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/laboratory.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/material-stats": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "按方向、物料或排除物料统计业务日净重，支持本日、昨日、本周、上周、本月、上月与任意业务日期段；业务日期以每天 03:00 为界。",
+                "tags": [
+                    "酒糟统计"
+                ],
+                "summary": "通用物料统计",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "today/yesterday/week/last-week/month/last-month/range",
+                        "name": "period",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "业务开始日期，period=range 时必填",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "业务结束日期，period=range 时必填",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "inbound/outbound",
+                        "name": "direction",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "物料编码，逗号分隔",
+                        "name": "materialCodes",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "排除的物料编码，逗号分隔",
+                        "name": "excludeMaterialCodes",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "供收方编码",
+                        "name": "partyCode",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/weighbridge.ApiEnvelope"
                         }
                     }
                 }
@@ -1195,6 +1291,34 @@ const docTemplate = `{
                         "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/monitoring.OverviewEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/patrol/sites": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "返回启用中的厂区，供巡更点配置选择归属厂区。",
+                "tags": [
+                    "巡更"
+                ],
+                "summary": "巡更厂区列表",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/patrol.Site"
+                                }
+                            }
                         }
                     }
                 }
@@ -6617,6 +6741,44 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/api/v1/weighbridge/tickets/{siteCode}/{ticketNo}/print-sheet": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "按厂端最终单据的六行版式返回标题、标记与字段，供移动端只读预览。",
+                "tags": [
+                    "云端过磅单"
+                ],
+                "summary": "获取云端正本过磅单打印结构",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "出单厂区编码",
+                        "name": "siteCode",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "过磅单号",
+                        "name": "ticketNo",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/weighbridge.ApiEnvelope"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -7039,6 +7201,9 @@ const docTemplate = `{
                 "leader": {
                     "type": "string"
                 },
+                "leaderUserId": {
+                    "type": "integer"
+                },
                 "parentId": {
                     "type": "integer"
                 },
@@ -7192,6 +7357,9 @@ const docTemplate = `{
         "grainintake.Command": {
             "type": "object",
             "properties": {
+                "autoApprove": {
+                    "type": "boolean"
+                },
                 "basis": {
                     "type": "string"
                 },
@@ -7212,6 +7380,9 @@ const docTemplate = `{
                 },
                 "reason": {
                     "type": "string"
+                },
+                "syncFromTicket": {
+                    "type": "boolean"
                 },
                 "ticketNo": {
                     "type": "string"
@@ -7314,6 +7485,9 @@ const docTemplate = `{
                 "driverPhone": {
                     "type": "string"
                 },
+                "inspectionId": {
+                    "type": "integer"
+                },
                 "materialCode": {
                     "type": "string"
                 },
@@ -7361,6 +7535,15 @@ const docTemplate = `{
                 },
                 "plate": {
                     "type": "string"
+                },
+                "revokeReason": {
+                    "type": "string"
+                },
+                "revokedAt": {
+                    "type": "string"
+                },
+                "revokedBy": {
+                    "type": "integer"
                 },
                 "siteCode": {
                     "type": "string"
@@ -7433,6 +7616,9 @@ const docTemplate = `{
                 },
                 "driverPhone": {
                     "type": "string"
+                },
+                "inspectionId": {
+                    "type": "integer"
                 },
                 "materialCode": {
                     "type": "string"
@@ -7567,6 +7753,15 @@ const docTemplate = `{
         "grainintake.Trip": {
             "type": "object",
             "properties": {
+                "cancelReason": {
+                    "type": "string"
+                },
+                "cancelledAt": {
+                    "type": "string"
+                },
+                "cancelledBy": {
+                    "type": "integer"
+                },
                 "clientRequestId": {
                     "type": "string"
                 },
@@ -7619,6 +7814,9 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "inspectionMethod": {
+                    "type": "string"
+                },
+                "mainStage": {
                     "type": "string"
                 },
                 "materialCode": {
@@ -7684,6 +7882,12 @@ const docTemplate = `{
                 },
                 "visualReason": {
                     "type": "string"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -8681,6 +8885,17 @@ const docTemplate = `{
                     "items": {
                         "type": "integer"
                     }
+                }
+            }
+        },
+        "patrol.Site": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
                 }
             }
         },

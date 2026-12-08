@@ -11,11 +11,11 @@ import (
 // ever shipped the filtered materials.
 func (r *Repository) MaterialStats(ctx context.Context, q MaterialStatsQuery) (MaterialStats, error) {
 	result := MaterialStats{
-		From:      q.From.Format("2006-01-02"),
-		To:        q.To.Format("2006-01-02"),
-		Days:      []DistillerGrainsDay{},
-		Records:   []DistillerGrainsRecord{},
-		Parties:   []MaterialStatsParty{},
+		From:    q.From.Format("2006-01-02"),
+		To:      q.To.Format("2006-01-02"),
+		Days:    []DistillerGrainsDay{},
+		Records: []DistillerGrainsRecord{},
+		Parties: []MaterialStatsParty{},
 	}
 
 	baseFilters := []string{"t.status = 'valid'"}
@@ -70,6 +70,7 @@ func (r *Repository) MaterialStats(ctx context.Context, q MaterialStatsQuery) (M
 	if q.IncludeRecords {
 		var records []struct {
 			TicketNo      string
+			SiteCode      string
 			IssuedAt      time.Time
 			Plate         string
 			MaterialCode  string
@@ -80,6 +81,7 @@ func (r *Repository) MaterialStats(ctx context.Context, q MaterialStatsQuery) (M
 			NetMilliTonne int64
 		}
 		recordQuery := `SELECT t.ticket_no,
+				t.issued_site_code AS site_code,
 				t.issued_at,
 				t.plate,
 				t.material_code,
@@ -96,6 +98,7 @@ func (r *Repository) MaterialStats(ctx context.Context, q MaterialStatsQuery) (M
 		for _, record := range records {
 			result.Records = append(result.Records, DistillerGrainsRecord{
 				TicketNo:      record.TicketNo,
+				SiteCode:      record.SiteCode,
 				IssuedAt:      record.IssuedAt,
 				Plate:         record.Plate,
 				MaterialCode:  record.MaterialCode,

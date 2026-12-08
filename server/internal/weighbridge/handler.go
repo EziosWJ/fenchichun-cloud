@@ -62,6 +62,7 @@ func RegisterManagementRoutes(authenticated gin.IRouter, handler *Handler) {
 	authenticated.GET("/weighbridge/tasks", handler.taskPage)
 	authenticated.GET("/weighbridge/task-sync-status", handler.taskStatus)
 	authenticated.GET("/weighbridge/tickets", handler.ticketPage)
+	authenticated.GET("/weighbridge/tickets/:siteCode/:ticketNo/print-sheet", handler.ticketPrintSheet)
 	authenticated.GET("/weighbridge/ticket-totals", handler.ticketTotals)
 	authenticated.GET("/weighbridge/statements/parties", handler.statementParties)
 	authenticated.GET("/weighbridge/statements/parties/detail", handler.statementDetail)

@@ -19,6 +19,7 @@ type Store interface {
 	SaveMaterial(context.Context, string, MaterialInput, audit.Event) (Material, error)
 	SaveParty(context.Context, string, PartyInput, audit.Event) (Party, error)
 	TicketPage(context.Context, TicketQuery) (TicketPage, error)
+	TicketByNo(context.Context, string, string) (TicketResult, error)
 	TicketTotals(context.Context, TicketQuery) ([]DirectionTotal, error)
 	StatementParties(context.Context, StatementQuery) (StatementPartyPage, error)
 	StatementPartiesAll(context.Context, StatementQuery) ([]StatementParty, StatementPageSummary, error)
@@ -40,6 +41,9 @@ type Store interface {
 
 func (s *Service) TicketPage(ctx context.Context, q TicketQuery) (TicketPage, error) {
 	return s.store.TicketPage(ctx, q)
+}
+func (s *Service) TicketByNo(ctx context.Context, siteCode, ticketNo string) (TicketResult, error) {
+	return s.store.TicketByNo(ctx, siteCode, ticketNo)
 }
 func (s *Service) TicketTotals(ctx context.Context, q TicketQuery) ([]DirectionTotal, error) {
 	return s.store.TicketTotals(ctx, q)

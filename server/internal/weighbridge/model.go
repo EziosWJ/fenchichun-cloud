@@ -7,9 +7,10 @@ import (
 )
 
 var (
-	ErrInvalid      = errors.New("参数错误")
-	ErrUnauthorized = errors.New("厂端身份无效")
-	ErrConflict     = errors.New("变化冲突或前序变化尚未完成")
+	ErrInvalid        = errors.New("参数错误")
+	ErrUnauthorized   = errors.New("厂端身份无效")
+	ErrConflict       = errors.New("变化冲突或前序变化尚未完成")
+	ErrTicketNotFound = errors.New("过磅单不存在")
 )
 
 // NetAdjustmentItem is one signed deduction or uplift inside a version 5

@@ -209,6 +209,34 @@ func (h *Handler) ticketPage(c *gin.Context) {
 	managementResult(c, page, err)
 }
 
+// ticketPrintSheet godoc
+// @Summary 获取云端正本过磅单打印结构
+// @Description 按厂端最终单据的六行版式返回标题、标记与字段，供移动端只读预览。
+// @Tags 云端过磅单
+// @Security BearerAuth
+// @Param siteCode path string true "出单厂区编码"
+// @Param ticketNo path string true "过磅单号"
+// @Success 200 {object} ApiEnvelope
+// @Router /api/v1/weighbridge/tickets/{siteCode}/{ticketNo}/print-sheet [get]
+func (h *Handler) ticketPrintSheet(c *gin.Context) {
+	siteCode := strings.TrimSpace(c.Param("siteCode"))
+	ticketNo := strings.TrimSpace(c.Param("ticketNo"))
+	if siteCode == "" || ticketNo == "" {
+		managementResult(c, nil, ErrInvalid)
+		return
+	}
+	result, err := h.service.TicketByNo(c.Request.Context(), siteCode, ticketNo)
+	if errors.Is(err, ErrTicketNotFound) {
+		platformhttp.WriteError(c, http.StatusNotFound, platformhttp.CodeNotFound, err.Error(), nil)
+		return
+	}
+	if err != nil {
+		managementResult(c, nil, err)
+		return
+	}
+	platformhttp.OK(c, BuildTicketPrintSheet(result))
+}
+
 // ticketTotals godoc
 // @Summary 统计各厂有效过磅单
 // @Tags 云端过磅单

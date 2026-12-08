@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -112,6 +113,13 @@ func applyTicketFilter(tx *gorm.DB, q TicketQuery) *gorm.DB {
 	}
 	return tx
 }
+
+const ticketRowSelect = `t.issued_site_code AS site_code, t.status, t.snapshot, t.void_reason, t.voided_by, t.voided_at,
+	t.ticket_no, t.plate, t.direction, t.material_code, t.material_name, t.material_spec,
+	t.party_code, t.party_name, t.issued_at,
+	t.final_gross_milli_tonne, t.final_tare_milli_tonne, t.final_net_milli_tonne, t.net_adjustment_milli_tonne,
+	t.first_confirmed_at, t.second_confirmed_at, t.driver, t.driver_phone, t.issuer_name`
+
 func (r *Repository) TicketPage(ctx context.Context, q TicketQuery) (TicketPage, error) {
 	if (q.EntryType != "" && q.EntryType != "manual_supplement" && q.EntryType != "mobile_direct" && q.EntryType != "mobile_scan") || q.Page < 1 || q.PageSize < 1 || q.PageSize > 100 || (q.Direction != "" && q.Direction != "inbound" && q.Direction != "outbound") || (q.Status != "" && q.Status != "valid" && q.Status != "void") {
 		return TicketPage{}, ErrInvalid
@@ -127,11 +135,7 @@ func (r *Repository) TicketPage(ctx context.Context, q TicketQuery) (TicketPage,
 		if err := base.Count(&page.Total).Error; err != nil {
 			return err
 		}
-		return base.Select(`t.issued_site_code AS site_code, t.status, t.snapshot, t.void_reason, t.voided_by, t.voided_at,
-			t.ticket_no, t.plate, t.direction, t.material_code, t.material_name, t.material_spec,
-			t.party_code, t.party_name, t.issued_at,
-			t.final_gross_milli_tonne, t.final_tare_milli_tonne, t.final_net_milli_tonne, t.net_adjustment_milli_tonne,
-			t.first_confirmed_at, t.second_confirmed_at, t.driver, t.driver_phone, t.issuer_name`).
+		return base.Select(ticketRowSelect).
 			Order("t.issued_at DESC, t.id DESC").Limit(q.PageSize).Offset((q.Page - 1) * q.PageSize).Scan(&rows).Error
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
@@ -148,6 +152,35 @@ func (r *Repository) TicketPage(ctx context.Context, q TicketQuery) (TicketPage,
 		page.Records = append(page.Records, TicketResult{SiteCode: row.SiteCode, Status: row.Status, Ticket: t, VoidReason: row.VoidReason, VoidedBy: row.VoidedBy, VoidedAt: row.VoidedAt})
 	}
 	return page, nil
+}
+
+func (r *Repository) TicketByNo(ctx context.Context, siteCode, ticketNo string) (TicketResult, error) {
+	var row ticketRow
+	err := r.db.WithContext(ctx).Table("wb_cloud_ticket t").
+		Select(ticketRowSelect).
+		Where("t.issued_site_code = ? AND t.ticket_no = ?", siteCode, ticketNo).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return TicketResult{}, ErrTicketNotFound
+	}
+	if err != nil {
+		return TicketResult{}, err
+	}
+	var snapshot TicketSnapshot
+	if strings.TrimSpace(row.Snapshot) != "" {
+		if err := json.Unmarshal([]byte(row.Snapshot), &snapshot); err != nil {
+			return TicketResult{}, err
+		}
+	}
+	fillTicketSnapshotFallback(&snapshot, row)
+	return TicketResult{
+		SiteCode:   row.SiteCode,
+		Status:     row.Status,
+		Ticket:     snapshot,
+		VoidReason: row.VoidReason,
+		VoidedBy:   row.VoidedBy,
+		VoidedAt:   row.VoidedAt,
+	}, nil
 }
 
 func formatMilliTonneStr(v int64) string {

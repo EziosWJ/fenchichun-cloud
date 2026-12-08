@@ -26,6 +26,7 @@ type DistillerGrainsDay struct {
 
 type DistillerGrainsRecord struct {
 	TicketNo      string    `json:"ticketNo"`
+	SiteCode      string    `json:"siteCode,omitempty"`
 	IssuedAt      time.Time `json:"issuedAt"`
 	Plate         string    `json:"plate"`
 	MaterialCode  string    `json:"materialCode,omitempty"`
