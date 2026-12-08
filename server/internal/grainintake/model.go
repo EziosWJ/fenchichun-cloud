@@ -38,6 +38,7 @@ type Input struct {
 	ContractNo      string `json:"contractNo"`
 	Remark          string `json:"remark"`
 	ClientRequestID string `json:"clientRequestId"`
+	InspectionID    *int64 `json:"inspectionId,omitempty"`
 }
 
 func (in *Input) normalize() {
@@ -93,7 +94,12 @@ type Trip struct {
 	ExitedBy              *int64     `json:"exitedBy"`
 	ExitBasis             string     `json:"exitBasis"`
 	ExitInspectionID      *int64     `json:"exitInspectionId"`
+	CancelledAt           *time.Time `json:"cancelledAt"`
+	CancelledBy           *int64     `json:"cancelledBy"`
+	CancelReason          string     `json:"cancelReason"`
 	Stage                 string     `json:"stage" gorm:"->"`
+	MainStage             string     `json:"mainStage" gorm:"->"`
+	Warnings              []string   `json:"warnings" gorm:"-"`
 	EffectiveConclusion   string     `json:"effectiveConclusion" gorm:"->"`
 	InspectionID          *int64     `json:"inspectionId" gorm:"->"`
 	InspectionConclusion  string     `json:"inspectionConclusion" gorm:"->"`
@@ -113,6 +119,9 @@ type Permit struct {
 	CreatedAt    time.Time  `json:"createdAt"`
 	ApprovedBy   *int64     `json:"approvedBy"`
 	ApprovedAt   *time.Time `json:"approvedAt"`
+	RevokedBy    *int64     `json:"revokedBy"`
+	RevokedAt    *time.Time `json:"revokedAt"`
+	RevokeReason string     `json:"revokeReason"`
 	TripNumber   string     `json:"tripNumber" gorm:"->"`
 	Plate        string     `json:"plate" gorm:"->"`
 	SiteCode     string     `json:"siteCode" gorm:"->"`
@@ -164,6 +173,8 @@ type TicketCandidate struct {
 	IssuedAt           time.Time `json:"issuedAt"`
 	Linkable           bool      `json:"linkable"`
 	Reason             string    `json:"reason"`
+	Differences        []string  `json:"differences"`
+	TimeWarning        string    `json:"timeWarning"`
 }
 
 type Query struct {
@@ -203,4 +214,6 @@ type Command struct {
 	TicketNo          string `json:"ticketNo"`
 	Basis             string `json:"basis"`
 	PermitID          int64  `json:"permitId"`
+	SyncFromTicket    bool   `json:"syncFromTicket"`
+	AutoApprove       *bool  `json:"autoApprove,omitempty"`
 }

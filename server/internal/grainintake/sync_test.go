@@ -21,8 +21,13 @@ func TestSyncTripBlockers(t *testing.T) {
 	}
 	missing := row
 	missing.EffectiveInspectionID = nil
-	if blockers := syncTripBlockers(missing, SyncTrip{}); len(blockers) != 1 {
-		t.Fatalf("missing inspection blocker: %+v", blockers)
+	if blockers := syncTripBlockers(missing, SyncTrip{}); len(blockers) != 0 {
+		t.Fatalf("missing inspection should not block sync linking: %+v", blockers)
+	}
+	cancelled := row
+	cancelled.CancelledAt = ptrTime(time.Now())
+	if blockers := syncTripBlockers(cancelled, trip); len(blockers) != 1 {
+		t.Fatalf("cancelled blocker: %+v", blockers)
 	}
 	rejected := trip
 	rejected.Inspection = &SyncInspection{ID: 9, Status: "confirmed", Conclusion: "reject"}

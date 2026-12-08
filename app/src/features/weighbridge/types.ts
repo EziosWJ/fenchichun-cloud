@@ -80,6 +80,7 @@ export interface WeighbridgeMaterial {
   code: string;
   name: string;
   spec?: string;
+  inspectionMethod?: 'lab' | 'visual' | string;
   enabled: boolean;
 }
 
@@ -87,6 +88,7 @@ export interface WeighbridgeParty {
   code: string;
   name: string;
   shortName?: string;
+  isSupplier?: boolean;
   enabled: boolean;
 }
 

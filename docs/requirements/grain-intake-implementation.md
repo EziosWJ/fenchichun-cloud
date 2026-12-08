@@ -1,6 +1,9 @@
 # 原粮入厂：当前管理端实现
 
-适用于当前云端管理端。原粮一期目标见 [业务规格](grain-intake-spec.md)，现场操作前置条件和放行验收见 [状态流转](grain-intake-state-machine.md)，字段与接口以当前 Handler 和生成的 Swagger 为准。
+> [!NOTE]
+> 最新重构后的解耦规则、主状态与可逆命令见 [原粮入库与流转单解耦规格](grain-intake-decoupling-spec.md)。移动端已统一由 `app/` 承载，`miniprogram/` 已放弃归档。
+
+适用于当前云端管理端与移动 APP。原粮一期目标见 [业务规格](grain-intake-spec.md)，现场操作前置条件和放行验收见 [状态流转](grain-intake-state-machine.md)，字段与接口以当前 Handler 和生成的 Swagger 为准。
 
 ## 1. 使用方式
 

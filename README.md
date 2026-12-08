@@ -1,13 +1,13 @@
 # 汾池春酒厂综合管理大平台
 
-汾池春酒厂综合管理大平台采用 React 管理后台和 Go REST API，基于 [base-project-golang 的 template/sidebar 脚手架](https://github.com/EziosWJ/base-project-golang/tree/template/sidebar)建设。过磅业务及厂云同步是平台的一部分；未来计划覆盖生产、库存、销售订单、经销商和财务，具体业务按需求逐步确认。原粮入厂小程序面向库管和门卫岗位。
+汾池春酒厂综合管理大平台采用 React 管理后台和 Go REST API，基于 [base-project-golang 的 template/sidebar 脚手架](https://github.com/EziosWJ/base-project-golang/tree/template/sidebar)建设。过磅业务及厂云同步是平台的一部分；未来计划覆盖生产、库存、销售订单、经销商和财务，具体业务按需求逐步确认。现场移动作业（原粮入厂、酒糟过磅、巡检等）统一使用移动 APP（`app/`），原微信小程序（`miniprogram/`）已放弃归档。
 
 ## 当前基线
 
-- **已提交的云端能力**包括总部资料、过磅单查询与对账、v2/v3 兼容接收、v4/v5 摘要接收和对账，以及临时往来主体归并。原粮入厂已有流转、化验或目测、卸粮、磅单关联、开证审批和出厂核验。开发基线使用 Go、React、PostgreSQL 和显式 Goose 迁移。
+- **已提交的云端能力**包括总部资料、过磅单查询与对账、v2/v3 兼容接收、v4/v5 摘要接收和对账，以及临时往来主体归并。原粮入厂已升级为“事实汇聚 + 关键节点校验 + 出厂前可逆留痕”模型（详见 [解耦规格](docs/requirements/grain-intake-decoupling-spec.md)），支持独立化验单双向关联、任意顺序补录、一键开证、出厂前撤回/解绑/作废及出厂核验。开发基线使用 Go、React、Expo React Native、PostgreSQL 和显式 Goose 迁移。
 - **本次发布范围**包含待回磅任务同步与人工补单 v6。双端实现和迁移仍在交付过程中，验收覆盖首次同步、空批心跳、终止、断网补传、乱序、跨日对账和旧协议兼容。详见 [任务与补单契约](docs/requirements/weighbridge-task-and-manual-ticket-api.md)。
 - **正常放行**等待云端确认已关联的有效磅单。磅房发现作废或重开尚待同步时通知门卫暂缓放行，直到云端重新确认有效依据。详见 [原粮状态流转与验收](docs/requirements/grain-intake-state-machine.md)。
-- **小程序先在单厂试用**，沿用现有员工账号和岗位权限。扩大试用范围时再配置跨厂区授权。详见 [小程序试用方案](docs/requirements/miniprogram-grain-intake-plan.md)。
+- **移动端统一至 APP**：原粮入厂、出厂核验等现场移动端已统一由 `app/`（Expo + React Native）承载，不再维护 `miniprogram/`。
 - **酒糟手机过磅**新增固定称重二维码与按 `厂区 + 地磅` 互斥的首磅/回磅二维码占用租约。扫描确认状态在生成首磅/回磅二维码时消费；未扫码到期释放，首磅过期记录仅保留在数据库供排查、不进入手机端有效历史，回磅回到待回磅。有效期内刷新二维码会重新锁定当前稳定读数并更换 token，但不延长占用到期时间。占用有效期在「配置管理 → 手机称重码占用有效期（分钟）」配置，默认 10 分钟（1–60）。厂端工作台显示占用倒计时并阻止普通 D12 称重，主管可在 claim 超时后强制释放并留原因。
 - **验证状态**以对应提交的执行记录为准。云端单元测试、厂端隔离测试及小程序静态测试已有历史记录，真实双端联调、现场和真机验收仍待确认。
 
@@ -16,7 +16,7 @@
 ```
 ├── web/   # 前端管理后台（React + Ant Design SPA）
 ├── server/   # 后端 REST API（Go）
-├── miniprogram/   # 微信小程序（酒糟出库过磅等）
+├── miniprogram/   # 微信小程序（已放弃归档，不再维护）
 ├── app/   # 移动客户端 APP（Expo + React Native + TypeScript，财务/业务/现场统一工作台）
 ├── docs/
 │   ├── adr/       # 架构决策记录
@@ -142,7 +142,7 @@ pnpm dev   # 默认 http://localhost:5173
 - 领域术语与开发约定见 [CONTEXT.md](CONTEXT.md) 和 [AGENTS.md](AGENTS.md)。
 - 后端及平台决策见 [ADR](docs/adr/)。
 - 厂云对接先读 [共享业务契约](docs/requirements/cloud-sync-contract.md)，再查 [v2–v5 同步接口](docs/requirements/weighbridge-sync-api-design.md)、[临时主体接口](docs/requirements/weighbridge-temporary-party-api.md) 或 [任务与 v6 契约](docs/requirements/weighbridge-task-and-manual-ticket-api.md)。验证入口见 [云端过磅开发说明](docs/requirements/weighbridge-cloud-development.md)。
-- 原粮入厂见 [当前实现](docs/requirements/grain-intake-implementation.md)、[厂云协同接口](docs/requirements/grain-intake-collaboration-api.md)、[状态机和验收](docs/requirements/grain-intake-state-machine.md) 及 [目测规则](docs/requirements/material-inspection-method.md)。
-- 小程序开发见 [小程序 README](miniprogram/README.md)，现场试用见 [试用方案](docs/requirements/miniprogram-grain-intake-plan.md)。
+- 原粮入厂见 [解耦与流程完善规格](docs/requirements/grain-intake-decoupling-spec.md)、[当前实现](docs/requirements/grain-intake-implementation.md)、[厂云协同接口](docs/requirements/grain-intake-collaboration-api.md)、[状态机和验收](docs/requirements/grain-intake-state-machine.md) 及 [目测规则](docs/requirements/material-inspection-method.md)。
+- 微信小程序（已放弃归档）：历史文档见 [小程序 README](miniprogram/README.md) 与 [试用方案](docs/requirements/miniprogram-grain-intake-plan.md)。
 - 总部查询和统计见 [云端过磅业务](docs/requirements/weighbridge-cloud-spec.md) 与 [统计及分析口径](docs/requirements/analytics-spec.md)。
 - 业财一体化见 [规格说明书](docs/requirements/finance-integration-spec.md) 与 [API 契约](docs/requirements/finance-integration-api.md)。

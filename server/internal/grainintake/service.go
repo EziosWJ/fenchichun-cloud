@@ -3,6 +3,7 @@ package grainintake
 import (
 	"context"
 	"fenchichun.local/server/internal/audit"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -34,7 +35,7 @@ func normalizeQuery(q Query) (Query, error) {
 		return q, ErrInvalid
 	}
 	switch q.Stage {
-	case "", "pending_inspection", "pending_unload", "pending_ticket", "accepted", "rejected", "ready", "permit_pending", "permit_approved", "exited", "blocked":
+	case "", "all", "in_progress", "ready_to_exit", "cancelled", "pending_inspection", "pending_unload", "pending_ticket", "accepted", "rejected", "ready", "permit_pending", "permit_approved", "exited", "blocked":
 	default:
 		return q, ErrInvalid
 	}
@@ -116,7 +117,7 @@ func (s *Service) Save(ctx context.Context, id, version int64, in Input, e audit
 }
 func (s *Service) Command(ctx context.Context, id int64, action string, in Command, e audit.Event) (Detail, error) {
 	switch action {
-	case "record-visual", "confirm-unloading", "link-ticket", "confirm-ticket", "issue-permit", "approve-permit", "confirm-exit":
+	case "record-visual", "link-inspection", "unlink-inspection", "confirm-unloading", "revoke-unloading", "link-ticket", "unlink-ticket", "confirm-ticket", "issue-permit", "approve-permit", "revoke-permit", "cancel", "confirm-exit":
 	default:
 		return Detail{}, ErrInvalid
 	}
@@ -124,6 +125,12 @@ func (s *Service) Command(ctx context.Context, id int64, action string, in Comma
 	in.Reason = strings.TrimSpace(in.Reason)
 	if action == "record-visual" && ((in.Conclusion != "accept" && in.Conclusion != "reject") || (in.Conclusion == "reject" && in.Reason == "") || utf8.RuneCountInString(in.Reason) > 2000) {
 		return Detail{}, ErrInvalid
+	}
+	if action == "link-inspection" && in.InspectionID <= 0 {
+		return Detail{}, ErrInvalid
+	}
+	if (action == "unlink-inspection" || action == "revoke-unloading" || action == "unlink-ticket" || action == "revoke-permit" || action == "cancel") && (in.Reason == "" || utf8.RuneCountInString(in.Reason) > 2000) {
+		return Detail{}, fmt.Errorf("%w：请填写原因", ErrInvalid)
 	}
 	if action == "confirm-unloading" && (in.Location == "" || utf8.RuneCountInString(in.Location) > 200) {
 		return Detail{}, ErrInvalid

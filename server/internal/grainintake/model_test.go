@@ -30,6 +30,11 @@ func TestRegistrationAllowsUnverifiedSupplier(t *testing.T) {
 	}
 }
 func TestQueryRejectsUnknownStage(t *testing.T) {
+	for _, validStage := range []string{"in_progress", "ready_to_exit", "cancelled", "all", "exited"} {
+		if _, err := normalizeQuery(Query{Stage: validStage}); err != nil {
+			t.Fatalf("valid stage %q rejected: %v", validStage, err)
+		}
+	}
 	if _, err := normalizeQuery(Query{Stage: "any-status"}); err == nil {
 		t.Fatal("unknown stage accepted")
 	}

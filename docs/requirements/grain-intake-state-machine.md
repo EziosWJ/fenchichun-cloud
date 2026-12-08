@@ -1,4 +1,7 @@
-# 原粮入厂一期：状态流转与验收场景
+# 原粮入厂：状态流转与验收场景
+
+> [!NOTE]
+> 最新重构后的解耦规格请以 [原粮入库与流转单解耦规格](grain-intake-decoupling-spec.md) 为准。本文件保留历史背景与补充验收参考。
 
 本文件记录原粮入厂的业务先后与验收场景。实现范围见 [当前管理端实现](grain-intake-implementation.md)，业务目标与数据对接见 [主规格](grain-intake-spec.md) 和 [协同接口](grain-intake-collaboration-api.md)。
 

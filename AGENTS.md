@@ -1,14 +1,13 @@
 # AGENTS.md
 
-请使用中文。先读 [README 的当前基线](README.md#当前基线) 和 [领域术语表](CONTEXT.md)，再按任务读取对应契约和源码。用搜索定位相关文件，避免递归遍历整个 `server/` 或 `web/`。开发入口为 `server/`、`web/`、`miniprogram/` 和 `app/`，在各自目录内修改。
+请使用中文。先读 [README 的当前基线](README.md#当前基线) 和 [领域术语表](CONTEXT.md)，再按任务读取对应契约和源码。用搜索定位相关文件，避免递归遍历整个 `server/` 或 `web/`。开发入口为 `server/`、`web/` 和 `app/`，在各自目录内修改。`miniprogram/` 已放弃归档，不再开发、维护或修改。
 
 ## 开发与验证
 
 - 使用根目录 [Taskfile.yml](Taskfile.yml) 的已有任务。后端配置使用 `server/configs/config.dev.yaml`，数据库与 JWT 配置放在该文件。启动、端口、迁移与部署步骤见 [README](README.md#快速开始)。
 - 后端改动执行 `task backend:check`。涉及 PostgreSQL 契约时，用隔离数据库执行 `task backend:integration`。Schema 与种子数据通过显式 Goose migration 管理。修改 REST API 时，更新 Handler/DTO 注释、生成的 Swagger 和对应契约。
 - Web 改动执行 `task frontend:lint`、`task frontend:typecheck`、`task frontend:test`、`task frontend:build`。依赖使用 pnpm 和仓库锁文件。
-- 小程序按 [miniprogram/AGENTS.md](miniprogram/AGENTS.md) 开发，静态验证用 `task miniprogram:check`。修改现场交互时，按小程序验收文档记录 IDE 或真机证据。
-- 移动 APP 按 [app/AGENTS.md](app/AGENTS.md) 与 [fenchichun-design-system](fenchichun-app-architecture/fenchichun-design-system/README.md) 开发，静态与单测验证用 `task app:check`。
+- 移动 APP 按 [app/AGENTS.md](app/AGENTS.md) 与 [fenchichun-design-system](fenchichun-app-architecture/fenchichun-design-system/README.md) 开发，静态与单测验证用 `task app:check`。现场移动作业（原粮入库、门卫放行等）统一使用 `app/`，已放弃 `miniprogram/`。
 - 长时间运行的任务需要健康检查或超时和清理。API 用 `/health` 检查进程存活，用 `/ready` 检查数据库就绪。报告实际执行的验证与阻塞原因。
 - 实现前明确有实质影响的假设。将改动限制在需求范围，沿用现有边界和模式。用可验证结果判断完成。
 

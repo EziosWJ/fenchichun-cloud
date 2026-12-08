@@ -134,6 +134,17 @@ export const APP_MODULES: AppModuleDefinition[] = [
     requiredRoles: ['STORE', 'ADMIN'],
   },
   {
+    id: 'grain-intake-lab',
+    domain: 'grain-intake',
+    title: '原粮化验（化验员）',
+    subtitle: '待化验流转单录入、独立化验建单与作废重录',
+    iconName: 'FlaskConical',
+    status: 'ready',
+    route: '/grain-intake/lab' as Href,
+    featuredOnWorkspace: true,
+    requiredRoles: ['LAB', 'ADMIN'],
+  },
+  {
     id: 'grain-intake-guard',
     domain: 'grain-intake',
     title: '出厂核验（门卫）',

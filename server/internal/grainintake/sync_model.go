@@ -70,6 +70,7 @@ type syncTripRow struct {
 	UnloadedAt            *time.Time `gorm:"column:unloaded_at"`
 	UnloadingLocation     string     `gorm:"column:unloading_location"`
 	ExitedAt              *time.Time `gorm:"column:exited_at"`
+	CancelledAt           *time.Time `gorm:"column:cancelled_at"`
 	TicketID              *int64     `gorm:"column:ticket_id"`
 	TicketNo              string     `gorm:"column:ticket_no"`
 }

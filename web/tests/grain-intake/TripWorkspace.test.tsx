@@ -91,7 +91,6 @@ describe('exit evidence', () => {
     const user = userEvent.setup();
     renderWithProviders(<TripWorkspace gate />, { route: '/grain-intake/permits/1', path: '/grain-intake/permits/:id' });
     await screen.findByText('出厂核验 · LZ-000001');
-    await user.click(screen.getByRole('tab', { name: '出门证与出厂' }));
     expect(api.tripAction).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: '确认出厂' }));
     expect(api.tripAction).not.toHaveBeenCalled();
@@ -100,65 +99,55 @@ describe('exit evidence', () => {
   });
   it('shows visual rejection evidence and lets gate confirm exit without a lab report', async () => {
     const value = evidence();
-    value.trip = { ...value.trip, inspectionMethod: 'visual', visualConclusion: 'reject', visualReason: '夹杂异物', visualInspectedAt: trip.createdAt, visualInspectedBy: 1, effectiveInspectionId: null, effectiveConclusion: 'reject', stage: 'rejected', ticketId: null, unloadedAt: null };
+    value.trip = { ...value.trip, inspectionMethod: 'visual', visualConclusion: 'reject', visualReason: '夹杂异物', visualInspectedAt: trip.createdAt, visualInspectedBy: 1, effectiveInspectionId: null, effectiveConclusion: 'reject', stage: 'rejected', mainStage: 'ready_to_exit', ticketId: null, unloadedAt: null };
     value.inspections = []; value.permit = null;
     api.tripDetail.mockResolvedValue(value);
     const user = userEvent.setup();
     renderWithProviders(<TripWorkspace gate />, { route: '/grain-intake/permits/1', path: '/grain-intake/permits/:id' });
     await screen.findByText('夹杂异物');
-    await user.click(screen.getByRole('tab', { name: '出门证与出厂' }));
     await user.click(screen.getByRole('button', { name: '确认拒收出厂' }));
     await user.click(await screen.findByRole('button', { name: /^确\s*认$/ }));
     await waitFor(() => expect(api.tripAction).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), 'confirm-exit', expect.objectContaining({ basis: 'rejection' })));
   });
-  it('guides the next step and jumps to the matching tab', async () => {
+  it('shows unified one-page workspace with unloading action even when ticket is pre-linked', async () => {
     const value = evidence();
-    value.trip.stage = 'pending_unload';
-    value.trip.unloadedAt = null;
-    value.trip.ticketId = null;
-    api.tripDetail.mockResolvedValue(value);
-    renderWithProviders(<TripWorkspace />, { route: '/grain-intake/trips/1', path: '/grain-intake/trips/:id' });
-    await screen.findByText('下一步：确认现场卸货');
-    const weighingTab = screen.getByRole('tab', { name: '卸货与磅单' });
-    expect(screen.getByRole('tab', { name: '化验结果' })).toHaveAttribute('aria-selected', 'true');
-    await userEvent.click(screen.getByRole('button', { name: '去办理' }));
-    await waitFor(() => expect(weighingTab).toHaveAttribute('aria-selected', 'true'));
-  });
-  it('keeps unloading available after the weighing side pre-linked a ticket', async () => {
-    const value = evidence();
-    value.trip = { ...value.trip, stage: 'pending_unload', unloadedAt: null, unloadingLocation: '', ticketId: 21, ticketConfirmedAt: null };
+    value.trip = { ...value.trip, stage: 'pending_unload', mainStage: 'in_progress', unloadedAt: null, unloadingLocation: '', ticketId: 21, ticketConfirmedAt: null };
     value.permit = null;
     value.ticket = null;
     api.tripDetail.mockResolvedValue(value);
     renderWithProviders(<TripWorkspace />, { route: '/grain-intake/trips/1', path: '/grain-intake/trips/:id' });
-    await screen.findByText('下一步：确认现场卸货');
-    await userEvent.click(screen.getByRole('tab', { name: '卸货与磅单' }));
     expect(await screen.findByRole('button', { name: '确认卸货' })).toBeInTheDocument();
   });
-  it('offers laboratory entry after the only inspection was voided', async () => {
+  it('offers inline laboratory entry after the only inspection was voided', async () => {
     const value = evidence();
-    value.trip = { ...value.trip, stage: 'pending_inspection', effectiveInspectionId: null, effectiveSelectedAt: null, effectiveSelectedBy: null, effectiveConclusion: '', inspectionId: null, inspectionConclusion: '', unloadedAt: null, ticketId: null, ticketConfirmedAt: null };
+    value.trip = { ...value.trip, stage: 'pending_inspection', mainStage: 'in_progress', effectiveInspectionId: null, effectiveSelectedAt: null, effectiveSelectedBy: null, effectiveConclusion: '', inspectionId: null, inspectionConclusion: '', unloadedAt: null, ticketId: null, ticketConfirmedAt: null };
     value.inspections = [{ ...value.inspections[0], id: 20, status: 'void', voidedAt: value.trip.createdAt, voidReason: '录入错误' }];
     value.permit = null;
     value.ticket = null;
     api.tripDetail.mockResolvedValue(value);
     renderWithProviders(<TripWorkspace />, { route: '/grain-intake/trips/1', path: '/grain-intake/trips/:id' });
-    expect(await screen.findByRole('button', { name: '去录入化验结果' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '直接录入化验结果' })).toBeInTheDocument();
   });
-  it('shows the ticket time warning with next-step guidance', async () => {
+  it('shows non-blocking time warning while keeping issue-permit available when facts are ready', async () => {
     const value = evidence();
-    value.ticketWarning = '回磅早于卸粮，无法继续开证或出厂。请核对化验、首磅、卸货和回磅时间；如属离线补录，请联系管理员处理后再办理。';
+    value.permit = null;
+    value.trip.mainStage = 'in_progress';
+    value.trip.warnings = ['回磅早于卸粮（时间顺序提醒，请核对现场实际发生时间）'];
+    value.ticket = { siteCode: 'F001', status: 'valid', ticket: { ticketNo: 'WB-1', plate: '晋A12345', direction: 'inbound', materialCode: 'M1', materialName: '高粱', partyName: '供货方', firstConfirmedAt: trip.createdAt, secondConfirmedAt: trip.updatedAt, issuedAt: trip.updatedAt, originalGross: '30', originalTare: '10', finalGross: '30', finalTare: '10', finalNet: '20' } };
     api.tripDetail.mockResolvedValue(value);
     renderWithProviders(<TripWorkspace />, { route: '/grain-intake/trips/1', path: '/grain-intake/trips/:id' });
-    await screen.findByText('磅单需要核对');
+    await screen.findByText('异常提醒（不阻断办理，请核对）');
     expect(screen.getByText(/回磅早于卸粮/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '一键开具出门证' })).toBeInTheDocument();
   });
-  it('hides release actions when the ticket evidence is blocked', async () => {
-    const value = evidence(); value.trip.stage = 'blocked';
+  it('hides release actions when the trip is cancelled', async () => {
+    const value = evidence();
+    value.trip.cancelledAt = trip.updatedAt;
+    value.trip.cancelReason = '重复登记';
+    value.trip.mainStage = 'cancelled';
     api.tripDetail.mockResolvedValue(value);
     renderWithProviders(<TripWorkspace gate />, { route: '/grain-intake/permits/1', path: '/grain-intake/permits/:id' });
-    await screen.findByText('当前依据已失效或存在冲突，暂停开证和放行，请核查磅单与化验记录。');
-    await userEvent.click(screen.getByRole('tab', { name: '出门证与出厂' }));
+    await screen.findByText(/流转单已于/);
     expect(screen.queryByRole('button', { name: '确认出厂' })).not.toBeInTheDocument();
   });
 });

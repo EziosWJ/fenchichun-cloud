@@ -51,12 +51,12 @@ type tripReference struct {
 	SiteCode                                                        string
 	Plate, MaterialCode, PartyCode, Driver, DriverPhone, ContractNo string
 	InspectionMethod                                                string
-	ExitedAt, UnloadedAt                                            *time.Time
+	ExitedAt, UnloadedAt, CancelledAt                               *time.Time
 	TicketID, EffectiveInspectionID                                 *int64
 }
 
-// inspectionTrip 锁定流转单并确认它仍处于可化验阶段。已卸粮的流转单仍可
-// 更正化验值，但 Create 会禁止把结论改为拒收，避免货已入库却产生拒收依据。
+// inspectionTrip 锁定流转单并确认它仍处于可化验阶段。未出厂且无有效出门证时
+// 允许录入或重录化验结果（已绑磅单也可补录，后续在详情中可见告警）。
 func inspectionTrip(tx *gorm.DB, id int64) (tripReference, error) {
 	var t tripReference
 	err := tx.Table("grain_trip").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", id).Take(&t).Error
@@ -66,15 +66,21 @@ func inspectionTrip(tx *gorm.DB, id int64) (tripReference, error) {
 	if err != nil {
 		return t, err
 	}
+	if t.CancelledAt != nil {
+		return t, fmt.Errorf("%w：流转单已作废，不能录入化验结果", ErrConflict)
+	}
 	if t.InspectionMethod != "lab" {
 		return t, fmt.Errorf("%w：目测流转单不能录入化验结果", ErrConflict)
 	}
 	var n int64
-	if err := tx.Table("grain_exit_permit").Where("trip_id=?", id).Count(&n).Error; err != nil {
+	if err := tx.Table("grain_exit_permit").Where("trip_id=? AND status <> 'revoked'", id).Count(&n).Error; err != nil {
 		return t, err
 	}
-	if t.ExitedAt != nil || t.TicketID != nil || n > 0 {
-		return t, fmt.Errorf("%w：流转单已关联磅单、开证或出厂，不能录入化验结果", ErrConflict)
+	if t.ExitedAt != nil {
+		return t, fmt.Errorf("%w：流转单已确认出厂，不能录入化验结果", ErrConflict)
+	}
+	if n > 0 {
+		return t, fmt.Errorf("%w：流转单已开具出门证，请先撤回出门证后再录入化验结果", ErrConflict)
 	}
 	return t, nil
 }
@@ -102,6 +108,18 @@ func (r *Repository) List(ctx context.Context, actor int64, q Query) (Page, erro
 		if q.TripID > 0 {
 			query = query.Where("trip_id=?", q.TripID)
 		}
+		if q.Unlinked {
+			query = query.Where("trip_id IS NULL AND status='confirmed'")
+		}
+		if q.SiteCode != "" {
+			query = query.Where("site_code=?", q.SiteCode)
+		}
+		if q.Plate != "" {
+			query = query.Where("UPPER(plate)=?", strings.ToUpper(strings.TrimSpace(q.Plate)))
+		}
+		if q.MaterialCode != "" {
+			query = query.Where("material_code=?", q.MaterialCode)
+		}
 		if q.Status != "" {
 			query = query.Where("status=?", q.Status)
 		}
@@ -119,6 +137,15 @@ func (r *Repository) List(ctx context.Context, actor int64, q Query) (Page, erro
 
 // Reference names become snapshots. Confirmation checks that selected references remain enabled.
 func references(tx *gorm.DB, in Input) (string, string, error) {
+	if in.SiteCode != "" {
+		var sCount int64
+		if err := tx.Table("wb_cloud_site").Where("code=? AND enabled=true", in.SiteCode).Count(&sCount).Error; err != nil {
+			return "", "", err
+		}
+		if sCount != 1 {
+			return "", "", fmt.Errorf("%w：厂区不存在或已停用", ErrInvalid)
+		}
+	}
 	material, party := "", ""
 	if in.MaterialCode != "" {
 		var m struct {
@@ -152,37 +179,38 @@ func references(tx *gorm.DB, in Input) (string, string, error) {
 	return material, party, nil
 }
 
-// Create 为一张流转单录入唯一一次化验结果，提交即确认并自动成为本趟生效依据。
+// Create 录入化验结果（支持关联流转单，也支持不选流转单独立录入），提交即确认生效。
 func (r *Repository) Create(ctx context.Context, in Input, e audit.Event) (Inspection, error) {
 	var v Inspection
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := requireMenu(tx, e.Metadata.ActorID, "laboratory:inspect"); err != nil {
 			return err
 		}
-		if in.TripID == nil || *in.TripID <= 0 {
-			return fmt.Errorf("%w：请先选择待化验的流转单", ErrInvalid)
+		if in.TripID != nil && *in.TripID > 0 {
+			trip, err := inspectionTrip(tx, *in.TripID)
+			if err != nil {
+				return err
+			}
+			if in.Conclusion == "reject" && trip.UnloadedAt != nil {
+				return fmt.Errorf("%w：已确认卸粮，不能判为拒收；请先撤回卸粮后再判拒收", ErrConflict)
+			}
+			var n int64
+			if err := tx.Model(&Inspection{}).Where("trip_id=? AND status <> 'void'", *in.TripID).Count(&n).Error; err != nil {
+				return err
+			}
+			if n > 0 {
+				return fmt.Errorf("%w：该流转单已录入化验结果", ErrConflict)
+			}
+			in.SiteCode = trip.SiteCode
+			in.Plate = trip.Plate
+			in.MaterialCode = trip.MaterialCode
+			in.PartyCode = trip.PartyCode
+			in.Driver = trip.Driver
+			in.DriverPhone = trip.DriverPhone
+			in.ContractNo = trip.ContractNo
+		} else {
+			in.TripID = nil
 		}
-		trip, err := inspectionTrip(tx, *in.TripID)
-		if err != nil {
-			return err
-		}
-		if in.Conclusion == "reject" && trip.UnloadedAt != nil {
-			return fmt.Errorf("%w：已确认卸粮，不能改判拒收", ErrConflict)
-		}
-		var n int64
-		if err := tx.Model(&Inspection{}).Where("trip_id=? AND status <> 'void'", *in.TripID).Count(&n).Error; err != nil {
-			return err
-		}
-		if n > 0 {
-			return fmt.Errorf("%w：该流转单已录入化验结果", ErrConflict)
-		}
-		in.SiteCode = trip.SiteCode
-		in.Plate = trip.Plate
-		in.MaterialCode = trip.MaterialCode
-		in.PartyCode = trip.PartyCode
-		in.Driver = trip.Driver
-		in.DriverPhone = trip.DriverPhone
-		in.ContractNo = trip.ContractNo
 		if err := in.validate(true); err != nil {
 			return err
 		}
@@ -204,21 +232,23 @@ func (r *Repository) Create(ctx context.Context, in Input, e audit.Event) (Inspe
 			ConfirmedBy: &actor, ConfirmedAt: &now,
 		}
 		if err := tx.Create(&v).Error; err != nil {
-			return fmt.Errorf("%w：该流转单已录入化验结果", ErrConflict)
+			return fmt.Errorf("%w：创建化验单失败", ErrConflict)
 		}
-		if err := tx.Table("grain_trip").Where("id=?", *in.TripID).Updates(map[string]any{
-			"effective_inspection_id": v.ID,
-			"effective_selected_at":   now,
-			"effective_selected_by":   actor,
-			"version":                 gorm.Expr("version+1"),
-			"updated_at":              now,
-		}).Error; err != nil {
-			return err
-		}
-		conclusion := map[string]string{"accept": "接收", "reject": "拒收"}[in.Conclusion]
-		description := fmt.Sprintf("化验单 %s：%s（水分 %s%%，容量 %s g/L）", v.Number, conclusion, in.Moisture, in.BulkDensity)
-		if err := tx.Exec("INSERT INTO grain_trip_event(trip_id,action,description,actor_id) VALUES (?,?,?,?)", *in.TripID, "inspection.create", description, actor).Error; err != nil {
-			return err
+		if in.TripID != nil {
+			if err := tx.Table("grain_trip").Where("id=?", *in.TripID).Updates(map[string]any{
+				"effective_inspection_id": v.ID,
+				"effective_selected_at":   now,
+				"effective_selected_by":   actor,
+				"version":                 gorm.Expr("version+1"),
+				"updated_at":              now,
+			}).Error; err != nil {
+				return err
+			}
+			conclusion := map[string]string{"accept": "接收", "reject": "拒收"}[in.Conclusion]
+			description := fmt.Sprintf("化验单 %s：%s（水分 %s%%，容量 %s g/L）", v.Number, conclusion, in.Moisture, in.BulkDensity)
+			if err := tx.Exec("INSERT INTO grain_trip_event(trip_id,action,description,actor_id) VALUES (?,?,?,?)", *in.TripID, "inspection.create", description, actor).Error; err != nil {
+				return err
+			}
 		}
 		e.Resource = "laboratory-inspection"
 		e.ResourceID = v.ID
@@ -227,7 +257,7 @@ func (r *Repository) Create(ctx context.Context, in Input, e audit.Event) (Inspe
 	return v, err
 }
 
-// Void 作废已确认且尚未生成过磅单的化验单，并让流转单回到待化验。
+// Void 作废已确认的化验单：独立化验单可直接作废；已绑定流转单者在未出厂且无有效出门证时允许作废。
 func (r *Repository) Void(ctx context.Context, actor, id, version int64, reason string, e audit.Event) (Inspection, error) {
 	var v Inspection
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -249,37 +279,43 @@ func (r *Repository) Void(ctx context.Context, actor, id, version int64, reason 
 		if v.Version != version {
 			return ErrConflict
 		}
-		if v.TripID == nil {
-			return fmt.Errorf("%w：化验单未关联流转单", ErrConflict)
-		}
-		var trip struct {
-			ID                    int64
-			SiteCode              string
-			Plate                 string
-			MaterialCode          string
-			PartyCode             string
-			TicketID              *int64
-			ExitedAt              *time.Time
-			EffectiveInspectionID *int64
-		}
-		if err := tx.Table("grain_trip").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", *v.TripID).Take(&trip).Error; err != nil {
-			return err
-		}
-		var permits int64
-		if err := tx.Table("grain_exit_permit").Where("trip_id=?", trip.ID).Count(&permits).Error; err != nil {
-			return err
-		}
-		var generatedTickets int64
-		if err := tx.Table("wb_cloud_ticket").
-			Where("status='valid' AND direction='inbound' AND site_code=? AND plate=? AND material_code=? AND party_code=? AND first_confirmed_at >= ?",
-				trip.SiteCode, trip.Plate, trip.MaterialCode, trip.PartyCode, v.ConfirmedAt).
-			Count(&generatedTickets).Error; err != nil {
-			return err
-		}
-		if trip.TicketID != nil || trip.ExitedAt != nil || permits > 0 || generatedTickets > 0 {
-			return fmt.Errorf("%w：过磅单已生成，不能作废化验单", ErrConflict)
-		}
 		now := time.Now().UTC()
+		if v.TripID != nil {
+			var trip struct {
+				ID                    int64
+				ExitedAt              *time.Time
+				CancelledAt           *time.Time
+				EffectiveInspectionID *int64
+			}
+			if err := tx.Table("grain_trip").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", *v.TripID).Take(&trip).Error; err != nil {
+				return err
+			}
+			if trip.ExitedAt != nil {
+				return fmt.Errorf("%w：关联流转单已确认出厂，不能作废化验单", ErrConflict)
+			}
+			var permits int64
+			if err := tx.Table("grain_exit_permit").Where("trip_id=? AND status <> 'revoked'", trip.ID).Count(&permits).Error; err != nil {
+				return err
+			}
+			if permits > 0 {
+				return fmt.Errorf("%w：关联流转单已开具出门证，请先撤回出门证后再作废化验单", ErrConflict)
+			}
+			if trip.EffectiveInspectionID != nil && *trip.EffectiveInspectionID == id {
+				if err := tx.Table("grain_trip").Where("id=?", trip.ID).Updates(map[string]any{
+					"effective_inspection_id": nil,
+					"effective_selected_at":   nil,
+					"effective_selected_by":   nil,
+					"version":                 gorm.Expr("version+1"),
+					"updated_at":              now,
+				}).Error; err != nil {
+					return err
+				}
+			}
+			description := fmt.Sprintf("作废化验单 %s：%s", v.Number, reason)
+			if err := tx.Exec("INSERT INTO grain_trip_event(trip_id,action,description,actor_id) VALUES (?,?,?,?)", trip.ID, "inspection.void", description, actor).Error; err != nil {
+				return err
+			}
+		}
 		if err := tx.Model(&Inspection{}).Where("id=?", id).Updates(map[string]any{
 			"status":      "void",
 			"voided_by":   actor,
@@ -288,21 +324,6 @@ func (r *Repository) Void(ctx context.Context, actor, id, version int64, reason 
 			"version":     gorm.Expr("version+1"),
 			"updated_at":  now,
 		}).Error; err != nil {
-			return err
-		}
-		if trip.EffectiveInspectionID != nil && *trip.EffectiveInspectionID == id {
-			if err := tx.Table("grain_trip").Where("id=?", trip.ID).Updates(map[string]any{
-				"effective_inspection_id": nil,
-				"effective_selected_at":   nil,
-				"effective_selected_by":   nil,
-				"version":                 gorm.Expr("version+1"),
-				"updated_at":              now,
-			}).Error; err != nil {
-				return err
-			}
-		}
-		description := fmt.Sprintf("作废化验单 %s：%s", v.Number, reason)
-		if err := tx.Exec("INSERT INTO grain_trip_event(trip_id,action,description,actor_id) VALUES (?,?,?,?)", trip.ID, "inspection.void", description, actor).Error; err != nil {
 			return err
 		}
 		v.Status = "void"

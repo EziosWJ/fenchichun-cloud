@@ -253,10 +253,11 @@ func associateTicketToTrip(tx *gorm.DB, ticketID, tripID int64, c syncChangeReco
 		UnloadedAt            *time.Time
 		TicketID              *int64
 		ExitedAt              *time.Time
+		CancelledAt           *time.Time
 	}
 	err := tx.Table("grain_trip").
 		Clauses(clause.Locking{Strength: "UPDATE"}).
-		Select("id, version, site_code, plate, material_code, party_code, inspection_method, visual_conclusion, visual_inspected_at, effective_inspection_id, effective_selected_at, unloaded_at, ticket_id, exited_at").
+		Select("id, version, site_code, plate, material_code, party_code, inspection_method, visual_conclusion, visual_inspected_at, effective_inspection_id, effective_selected_at, unloaded_at, ticket_id, exited_at, cancelled_at").
 		Where("id=?", tripID).
 		Take(&trip).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -268,6 +269,9 @@ func associateTicketToTrip(tx *gorm.DB, ticketID, tripID int64, c syncChangeReco
 	if c.Ticket == nil {
 		return newSyncError(SyncCategoryConfigOrData, "invalid_request", "缺少过磅单信息")
 	}
+	if trip.CancelledAt != nil {
+		return newSyncError(SyncCategoryConflict, "trip_cancelled", "关联的流转单已作废，不能再关联磅单。")
+	}
 	if trip.ExitedAt != nil {
 		return newSyncError(SyncCategoryConflict, "trip_exited", "关联的流转单已确认出厂，不能再关联磅单。")
 	}
@@ -275,37 +279,26 @@ func associateTicketToTrip(tx *gorm.DB, ticketID, tripID int64, c syncChangeReco
 		if *trip.TicketID == ticketID {
 			return nil
 		}
-		return newSyncError(SyncCategoryConflict, "trip_ticket_exists", "关联的流转单已有关联磅单；如需更换，请先作废原磅单或联系管理员解除关联。")
+		return newSyncError(SyncCategoryConflict, "trip_ticket_exists", "关联的流转单已有关联磅单；如需更换，请先解绑或作废原磅单。")
 	}
-	if c.SiteCode != trip.SiteCode || c.Ticket.Plate != trip.Plate || c.Ticket.MaterialCode != trip.MaterialCode || c.Ticket.PartyCode != trip.PartyCode || c.Ticket.Direction != "inbound" {
-		return newSyncError(SyncCategoryConflict, "trip_mismatch", "过磅单与流转单的厂区、车牌、货品、供应商或方向不一致，不能自动关联；请核对这些信息后重新同步。")
-	}
-	if trip.InspectionMethod == "lab" && trip.EffectiveInspectionID == nil {
-		return newSyncError(SyncCategoryPredecessorPending, "inspection_pending", "流转单尚未完成化验，暂不能关联磅单；请等待化验员录入并确认结果。")
-	}
-	if trip.InspectionMethod == "visual" && trip.VisualConclusion != "accept" {
-		return newSyncError(SyncCategoryConflict, "inspection_not_accepted", "流转单尚未目测接收，不能自动关联磅单；请先完成目测接收确认。")
+	if c.SiteCode != trip.SiteCode || c.Ticket.Plate != trip.Plate || c.Ticket.Direction != "inbound" {
+		return newSyncError(SyncCategoryConflict, "trip_mismatch", "过磅单与流转单的厂区、车牌或方向不一致，不能自动关联；请核对这些信息后重新同步。")
 	}
 	var permits int64
-	if err := tx.Table("grain_exit_permit").Where("trip_id=?", tripID).Count(&permits).Error; err != nil {
+	if err := tx.Table("grain_exit_permit").Where("trip_id=? AND status <> 'revoked'", tripID).Count(&permits).Error; err != nil {
 		return err
 	}
 	if permits > 0 {
 		return newSyncError(SyncCategoryConflict, "trip_permit_exists", "关联的流转单已开具出门证，不能再关联磅单。")
 	}
 	var confirmedAt *time.Time
-	if trip.InspectionMethod == "lab" {
+	if trip.InspectionMethod == "lab" && trip.EffectiveInspectionID != nil {
 		var inspection struct {
-			Conclusion  string
 			ConfirmedAt *time.Time
 		}
-		if err := tx.Table("grain_inspection").Select("conclusion, confirmed_at").Where("id=?", *trip.EffectiveInspectionID).Take(&inspection).Error; err != nil {
-			return err
+		if err := tx.Table("grain_inspection").Select("confirmed_at").Where("id=?", *trip.EffectiveInspectionID).Take(&inspection).Error; err == nil {
+			confirmedAt = inspection.ConfirmedAt
 		}
-		if inspection.Conclusion != "accept" {
-			return newSyncError(SyncCategoryConflict, "inspection_not_accepted", "流转单化验结论不是接收，不能关联磅单。请先处理拒收退厂。")
-		}
-		confirmedAt = inspection.ConfirmedAt
 	} else {
 		confirmedAt = trip.VisualInspectedAt
 	}
@@ -313,18 +306,23 @@ func associateTicketToTrip(tx *gorm.DB, ticketID, tripID int64, c syncChangeReco
 	if warning == "" {
 		warning = UnloadOrderReason(trip.UnloadedAt, c.Ticket.FirstConfirmedAt, c.Ticket.SecondConfirmedAt)
 	}
-	if err := tx.Table("grain_trip").Where("id=?", tripID).Updates(map[string]any{
+	updates := map[string]any{
 		"ticket_id":           ticketID,
-		"ticket_confirmed_at": nil,
+		"ticket_confirmed_at": now,
 		"ticket_confirmed_by": nil,
 		"version":             gorm.Expr("version+1"),
 		"updated_at":          now,
-	}).Error; err != nil {
+	}
+	if trip.PartyCode == "" && c.Ticket.PartyCode != "" {
+		updates["party_code"] = c.Ticket.PartyCode
+		updates["party_name"] = c.Ticket.PartyName
+	}
+	if err := tx.Table("grain_trip").Where("id=?", tripID).Updates(updates).Error; err != nil {
 		return err
 	}
-	description := "过磅端已关联磅单 " + c.TicketNo + "，等待库管确认"
+	description := "过磅端已自动关联磅单 " + c.TicketNo
 	if warning != "" {
-		description += "；时间顺序异常：" + warning + "，请库管核对化验、首磅、卸货和回磅时间"
+		description += "；时间提醒：" + warning
 	}
 	return tx.Exec("INSERT INTO grain_trip_event(trip_id,action,description,actor_id) VALUES (?,?,?,NULL)", tripID, "trip.ticket-associated", description).Error
 }

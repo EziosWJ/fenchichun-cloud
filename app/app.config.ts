@@ -1,4 +1,5 @@
 import type { ExpoConfig } from 'expo/config';
+import { AndroidConfig, withAndroidManifest } from 'expo/config-plugins';
 
 const appEnv = process.env.EXPO_PUBLIC_APP_ENV ?? 'development';
 const apiBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -15,7 +16,7 @@ const config: ExpoConfig = {
     bundleIdentifier: 'com.fenchichun.app',
   },
   android: {
-    package: 'com.fenchichun.app',
+    package: 'wang.ezio.fcc.app',
     permissions: ['INTERNET', 'ACCESS_NETWORK_STATE'],
   },
   web: {
@@ -37,4 +38,12 @@ const config: ExpoConfig = {
   },
 };
 
-export default config;
+export default withAndroidManifest(config, (config) => {
+  const application = AndroidConfig.Manifest.getMainApplicationOrThrow(config.modResults);
+  if (appEnv === 'staging') {
+    application.$['android:usesCleartextTraffic'] = 'true';
+  } else {
+    delete application.$['android:usesCleartextTraffic'];
+  }
+  return config;
+});

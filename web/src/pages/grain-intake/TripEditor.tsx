@@ -1,8 +1,9 @@
-import { useDeferredValue, useMemo, useRef, useState } from 'react';
-import { Alert, App, AutoComplete, Button, Col, Form, Input, Modal, Row, Select } from 'antd';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, App, AutoComplete, Button, Checkbox, Col, Form, Input, Modal, Row, Select, Tag } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { materials, parties, sites } from '../../features/weighbridge/api';
-import { saveTrip, trips, type Trip, type TripDetail, type TripInput } from '../../features/grain-intake/api';
+import { saveTrip, tripDefaults, trips, type Trip, type TripDetail, type TripInput } from '../../features/grain-intake/api';
+import { inspections } from '../../features/laboratory/api';
 import { getApiErrorMessage } from '../../lib/api/errors';
 import { isValidPlate, normalizePlate } from '../../utils/plate';
 const blank: TripInput = { siteCode: '', plate: '', materialCode: '', partyCode: '', driver: '', driverPhone: '', contractNo: '', remark: '' };
@@ -17,10 +18,32 @@ export default function TripEditor({ original, onClose, onSaved }: { original?: 
   const [form] = Form.useForm<TripInput>();
   const createRequestId = useRef(`${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`);
   const materialCode = Form.useWatch('materialCode', form);
+  const watchSiteCode = Form.useWatch('siteCode', form);
+  const watchPlate = Form.useWatch('plate', form);
   const [plateKeyword, setPlateKeyword] = useState(original?.plate ?? '');
+  const [selectedInspectionId, setSelectedInspectionId] = useState<number | undefined>();
   const siteQuery = useQuery({ queryKey: ['weighbridge', 'sites'], queryFn: sites });
   const materialQuery = useQuery({ queryKey: ['weighbridge', 'materials'], queryFn: materials });
   const partyQuery = useQuery({ queryKey: ['weighbridge', 'parties'], queryFn: parties });
+  const defaultsQuery = useQuery({ queryKey: ['grain-intake', 'trip-defaults'], queryFn: tripDefaults, enabled: !original });
+  useEffect(() => {
+    if (!original && defaultsQuery.data?.siteCode && !form.getFieldValue('siteCode')) {
+      form.setFieldValue('siteCode', defaultsQuery.data.siteCode);
+    }
+  }, [defaultsQuery.data, form, original]);
+  const unlinkedQuery = useQuery({
+    queryKey: ['laboratory', 'unlinked', watchSiteCode, watchPlate],
+    queryFn: () => inspections({ unlinked: true, siteCode: watchSiteCode, plate: watchPlate, page: 1, pageSize: 5 }),
+    enabled: !original && !!watchSiteCode && isValidPlate(watchPlate ?? ''),
+  });
+  const unlinkedInspection = unlinkedQuery.data?.items?.[0];
+  useEffect(() => {
+    if (unlinkedInspection) {
+      setSelectedInspectionId(unlinkedInspection.id);
+    } else {
+      setSelectedInspectionId(undefined);
+    }
+  }, [unlinkedInspection]);
   const deferredPlate = useDeferredValue(plateKeyword.trim());
   const recentTrips = useQuery({
     queryKey: ['grain-intake', 'trips', 'plate-options', deferredPlate],
@@ -40,8 +63,14 @@ export default function TripEditor({ original, onClose, onSaved }: { original?: 
     if (matched) form.setFieldsValue({ siteCode: matched.siteCode, materialCode: matched.materialCode, partyCode: matched.partyCode || undefined, driver: matched.driver, driverPhone: matched.driverPhone });
   };
   const save = useMutation({
-    mutationFn: (v: TripInput) => saveTrip({ ...blank, ...v, partyCode: v.partyCode || '', clientRequestId: original ? undefined : createRequestId.current }, original),
-    onSuccess: (value) => { message.success('流转单已保存'); void client.invalidateQueries({ queryKey: ['grain-intake'] }); onSaved(value); },
+    mutationFn: (v: TripInput) => saveTrip({
+      ...blank,
+      ...v,
+      partyCode: v.partyCode || '',
+      clientRequestId: original ? undefined : createRequestId.current,
+      inspectionId: !original ? selectedInspectionId : undefined,
+    }, original),
+    onSuccess: (value) => { message.success('流转单已保存'); void client.invalidateQueries({ queryKey: ['grain-intake'] }); void client.invalidateQueries({ queryKey: ['laboratory'] }); onSaved(value); },
   });
   const cancel = () => {
     if (save.isPending) return;
@@ -84,6 +113,21 @@ export default function TripEditor({ original, onClose, onSaved }: { original?: 
         <Col xs={24} sm={12}><Form.Item name="driverPhone" label="联系电话"><Input maxLength={50} /></Form.Item></Col>
       </Row>
       <Form.Item name="contractNo" label="合同编号"><Input maxLength={100} /></Form.Item>
+      {!original && unlinkedInspection && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          title={
+            <Checkbox
+              checked={selectedInspectionId === unlinkedInspection.id}
+              onChange={(e) => setSelectedInspectionId(e.target.checked ? unlinkedInspection.id : undefined)}
+            >
+              发现同车牌未绑定化验单 <Tag>{unlinkedInspection.number}</Tag>（{unlinkedInspection.conclusion === 'accept' ? '接收' : '拒收'} · 水分 {unlinkedInspection.moisture}% · 容量 {unlinkedInspection.bulkDensity} g/L），保存时自动关联
+            </Checkbox>
+          }
+        />
+      )}
       <Form.Item name="remark" label="备注" style={{ marginBottom: 0 }}><Input.TextArea maxLength={2000} /></Form.Item>
     </Form>
   </Modal>;

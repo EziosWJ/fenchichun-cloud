@@ -4,13 +4,13 @@ import { Alert, App, Button, DatePicker, Descriptions, Input, Modal, Select, Spa
 import type { ColumnsType } from 'antd/es/table';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { Building2, CalendarClock, Droplets, FileText, Gauge, Info, RotateCcw, StickyNote, Truck, Users, Wheat } from 'lucide-react';
+import { Building2, CalendarClock, Droplets, FileText, Gauge, Info, Plus, RotateCcw, StickyNote, Truck, Users, Wheat } from 'lucide-react';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { FilterField } from '../../components/SearchFilterBar';
 import { trips, type Trip } from '../../features/grain-intake/api';
 import { sites } from '../../features/weighbridge/api';
-import { inspection as fetchInspection, voidInspection, type Inspection } from '../../features/laboratory/api';
+import { inspection as fetchInspection, inspections as fetchInspectionsList, voidInspection, type Inspection } from '../../features/laboratory/api';
 import { getApiErrorMessage } from '../../lib/api/errors';
 import { formatDateTime } from '../../utils/format';
 import { usePermissions } from '../../hooks/usePermissions';
@@ -41,6 +41,7 @@ export default function InspectionsPage() {
   const [result, setResult] = useState<string>();
   const [dateRange, setDateRange] = useState<[string, string] | null>(null);
   const [selected, setSelected] = useState<Trip>();
+  const [standaloneCreating, setStandaloneCreating] = useState(false);
   const [viewingTrip, setViewingTrip] = useState<Trip>();
   const [viewId, setViewId] = useState<number>();
   const [voiding, setVoiding] = useState<Inspection>();
@@ -55,6 +56,10 @@ export default function InspectionsPage() {
     dateFrom: dateRange?.[0], dateTo: dateRange?.[1],
   };
   const list = useQuery({ queryKey: ['laboratory', 'trips', params], queryFn: () => trips(params) });
+  const unlinkedList = useQuery({
+    queryKey: ['laboratory', 'unlinked-list'],
+    queryFn: () => fetchInspectionsList({ unlinked: true, page: 1, pageSize: 20 }),
+  });
   const siteList = useQuery({ queryKey: ['weighbridge-sites'], queryFn: sites });
   const siteOptions = (siteList.data ?? []).map((item) => ({ value: item.code, label: `${item.name}（${item.code}）` }));
   const hasFilters = !!(siteCode || result || dateRange || search);
@@ -111,7 +116,19 @@ export default function InspectionsPage() {
     }
   };
   return <div className="pageStack">
-    <PageHeader title="化验单" description="未化验车辆默认排在前列，录入后自动生效并匹配扣减规则。" />
+    <PageHeader
+      title="化验单"
+      description="支持按流转单录入或独立录入化验单（无需等待流转单与供应商），录入后自动生效。"
+      extra={canInspect ? <Button type="primary" icon={<Plus size={15} aria-hidden="true" />} onClick={() => setStandaloneCreating(true)}>独立录化验单</Button> : undefined}
+    />
+    {(unlinkedList.data?.items.length ?? 0) > 0 && (
+      <Alert
+        type="info"
+        showIcon
+        title={`当前有 ${unlinkedList.data?.items.length} 张未绑定流转单的独立化验单`}
+        description={(unlinkedList.data?.items ?? []).slice(0, 5).map((item) => `${item.number} (${item.plate} · ${item.materialName} · ${item.conclusion === 'accept' ? '接收' : '拒收'})`).join('；')}
+      />
+    )}
     <div className="filterCard" role="search" aria-label="化验单筛选">
       <Space wrap align="end" size={[14, 12]} style={{ width: '100%' }}>
         <FilterField label="关键词" wide>
@@ -185,13 +202,22 @@ export default function InspectionsPage() {
         void client.invalidateQueries({ queryKey: ['grain-intake'] });
       }}
     />}
+    {standaloneCreating && <InspectionFormModal
+      open
+      onClose={() => setStandaloneCreating(false)}
+      onSaved={() => {
+        setStandaloneCreating(false);
+        void client.invalidateQueries({ queryKey: ['laboratory'] });
+        void client.invalidateQueries({ queryKey: ['grain-intake'] });
+      }}
+    />}
     <Modal
       title="化验单详情"
       open={viewId !== undefined}
       onCancel={() => { setViewId(undefined); setViewingTrip(undefined); }}
       footer={<Space>
         <Button onClick={() => { setViewId(undefined); setViewingTrip(undefined); }}>关闭</Button>
-        {canInspect && value?.status === 'confirmed' && viewingTrip && !viewingTrip.ticketId && !viewingTrip.exitedAt && <Button danger onClick={() => { setVoiding(value); setVoidReason(''); setVoidError(''); }}>作废并重录</Button>}
+        {canInspect && value?.status === 'confirmed' && (!viewingTrip || !viewingTrip.exitedAt) && <Button danger onClick={() => { setVoiding(value); setVoidReason(''); setVoidError(''); }}>作废并重录</Button>}
       </Space>}
       width={760}
       destroyOnHidden
@@ -274,6 +300,15 @@ export default function InspectionsPage() {
         </section>}
       </div>}
     </Modal>
+    {standaloneCreating && <InspectionFormModal
+      open
+      onClose={() => setStandaloneCreating(false)}
+      onSaved={() => {
+        setStandaloneCreating(false);
+        void client.invalidateQueries({ queryKey: ['laboratory'] });
+        void client.invalidateQueries({ queryKey: ['grain-intake'] });
+      }}
+    />}
     <Modal
       title="核对并作废化验单"
       open={voiding !== undefined}

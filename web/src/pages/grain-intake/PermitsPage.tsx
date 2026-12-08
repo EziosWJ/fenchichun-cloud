@@ -121,7 +121,7 @@ export default function PermitsPage() {
               aria-label="办理阶段"
               allowClear
               placeholder="全部阶段"
-              options={tripStages.filter((v) => rejected ? ['rejected', 'exited', 'blocked'].includes(v.value) : ['permit_pending', 'permit_approved', 'exited', 'blocked'].includes(v.value))}
+              options={tripStages.filter((v) => rejected ? ['rejected', 'exited'].includes(v.value) : ['permit_pending', 'permit_approved', 'ready_to_exit', 'exited'].includes(v.value))}
               value={state.filters.stage}
               onChange={(v) => actions.setFilter('stage', v)}
             />

@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Alert, Button, DatePicker, Input, Select, Space, Tag } from 'antd';
+import { Alert, Button, DatePicker, Input, Segmented, Select, Space, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Plus, RotateCcw } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { trips, tripStages, stageLabel, type Trip } from '../../features/grain-intake/api';
+import { mainStageLabel, trips, tripStages, type Trip } from '../../features/grain-intake/api';
 import { materials, sites } from '../../features/weighbridge/api';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
@@ -30,11 +30,36 @@ const config = {
   defaultPageSize: 10,
 } as const;
 
-function stageTagColor(stage: string): string {
-  if (stage === 'blocked' || stage === 'rejected') return 'error';
-  if (stage === 'exited') return 'success';
-  if (stage === 'pending_unload' || stage === 'pending_ticket' || stage === 'permit_pending') return 'warning';
+function mainStageTagColor(mainStage: string): string {
+  if (mainStage === 'cancelled') return 'default';
+  if (mainStage === 'exited') return 'success';
+  if (mainStage === 'ready_to_exit') return 'cyan';
   return 'processing';
+}
+
+function TripProgressCapsules({ row }: { row: Trip }) {
+  const inspDone = row.inspectionMethod === 'visual' ? row.visualConclusion !== '' : !!row.effectiveInspectionId;
+  const inspReject = row.effectiveConclusion === 'reject';
+  const unloadDone = !!row.unloadedAt;
+  const ticketDone = !!row.ticketId;
+  const exitDone = !!row.exitedAt;
+  const readyToExit = row.mainStage === 'ready_to_exit';
+  return (
+    <Space size={4} wrap>
+      <Tag color={inspReject ? 'error' : inspDone ? 'success' : 'default'}>
+        {inspReject ? '检验拒收' : inspDone ? '已检验' : row.inspectionMethod === 'visual' ? '待目测' : '待化验'}
+      </Tag>
+      <Tag color={unloadDone ? 'success' : 'default'}>
+        {unloadDone ? '已卸粮' : '待卸粮'}
+      </Tag>
+      <Tag color={ticketDone ? 'success' : 'default'}>
+        {ticketDone ? '已绑磅单' : '待磅单'}
+      </Tag>
+      <Tag color={exitDone ? 'success' : readyToExit ? 'cyan' : 'default'}>
+        {exitDone ? '已出厂' : readyToExit ? '待放行' : '待开证'}
+      </Tag>
+    </Space>
+  );
 }
 
 export default function TripsPage() {
@@ -65,9 +90,14 @@ export default function TripsPage() {
     { title: '粮种', dataIndex: 'materialName' },
     { title: '供应商', dataIndex: 'partyName', render: (value: string) => value || <Tag color="warning">待核实</Tag> },
     {
-      title: '办理阶段',
-      dataIndex: 'stage',
-      render: (value: string, row) => <Tag color={stageTagColor(value)}>{stageLabel(value, row.inspectionMethod)}</Tag>,
+      title: '主状态',
+      dataIndex: 'mainStage',
+      render: (value: string, row) => <Tag color={mainStageTagColor(value)}>{mainStageLabel(value, row.stage)}</Tag>,
+    },
+    {
+      title: '办理进度（四事实）',
+      key: 'progress',
+      render: (_, row) => <TripProgressCapsules row={row} />,
     },
     { title: '登记时间', dataIndex: 'createdAt', render: (value: string) => formatDateTime(value) },
     { title: '操作', key: 'actions', render: (_, row) => <Link to={`/grain-intake/trips/${row.id}`}>查看办理</Link> },
@@ -86,6 +116,22 @@ export default function TripsPage() {
       />
 
       <div className="filterCard" role="search" aria-label="流转单筛选">
+        <div style={{ marginBottom: 12, overflowX: 'auto' }}>
+          <Segmented
+            value={state.filters.stage ?? ''}
+            onChange={(val) => actions.setFilter('stage', val === '' ? undefined : String(val))}
+            options={[
+              { value: '', label: '全部在途' },
+              { value: 'pending_inspection', label: '待检验' },
+              { value: 'pending_unload', label: '待卸粮' },
+              { value: 'pending_ticket', label: '待绑磅单' },
+              { value: 'ready', label: '待开证' },
+              { value: 'ready_to_exit', label: '待放行' },
+              { value: 'exited', label: '已出厂' },
+              { value: 'cancelled', label: '已作废' },
+            ]}
+          />
+        </div>
         <Space wrap align="end" size={[14, 12]} style={{ width: '100%' }}>
           <FilterField label="关键词" wide>
             <Input.Search

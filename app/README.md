@@ -62,6 +62,74 @@ cd android && ./gradlew assembleDebug
 
 3. 启动开发服务器：`task app:dev`，在真机安装好的 `汾池春` Development Build 中扫码连接即可测试登录、权限过滤、双主题切换与重启会话恢复。
 
+### 本地构建 ARM64 内测 APK
+
+内测包使用 Android Release 构建，包名为 `wang.ezio.fcc.app`，仅支持 `arm64-v8a`，JS 已内嵌，安装后可以直接启动。签名和分发约定见 [ADR-0015](../docs/adr/0015-android-internal-apk-signing.md)。
+
+#### 准备工具链
+
+- 使用 Node.js 24 和仓库中的 npm 锁文件。Gradle 用 JDK 21 启动，同时为 React Native Gradle 插件安装 JDK 17。
+- 设置 `ANDROID_HOME`。目前验证过 SDK Platform 37（`platforms;android-37.0`）、Build-Tools 37.0.0 和 36.0.0、NDK 27.1.12297006、CMake 3.22.1 和 Platform-Tools。升级 Expo 或 React Native 后，以生成工程实际要求的版本为准。
+- 依赖下载需要本机代理时，在本机 Gradle 用户目录的 `gradle.properties` 配置 `systemProp.http.proxyHost`、`systemProp.http.proxyPort`、`systemProp.https.proxyHost` 和 `systemProp.https.proxyPort`。这台构建机使用 `127.0.0.1:7890`。
+
+#### 生成 Release APK
+
+先在仓库根目录运行 `task app:install` 和 `task app:check`，再在 `app/` 下运行以下命令。打包前确认当前源码包含要分发的改动。
+
+```bash
+export EXPO_NO_DOTENV=1
+export EXPO_PUBLIC_APP_ENV=staging
+export EXPO_PUBLIC_API_BASE_URL=''
+npx expo prebuild --platform android --no-install
+```
+
+检查生成的 `android/app/build.gradle`。如果 `buildTypes.release` 含有 `signingConfig signingConfigs.debug`，删除该行以生成待签名的 Release APK。保留 `buildTypes.debug` 的签名配置。原生工程重新生成后需重新确认这一设置。
+
+将 `FCC_JDK17` 设置为本机 JDK 17 的安装目录，将 `JAVA_HOME` 设置为 JDK 21 的安装目录，然后在 `app/` 下执行：
+
+```bash
+(
+  cd android
+  ./gradlew :app:assembleRelease \
+    -Porg.gradle.java.installations.paths="$FCC_JDK17" \
+    -PreactNativeArchitectures=arm64-v8a
+)
+```
+
+产物路径为 `android/app/build/outputs/apk/release/app-release-unsigned.apk`。后续构建可以复用本机 npm 和 Gradle 缓存。
+
+#### 签名、校验与安装
+
+从本机安全存储取得现有内测密钥。当前构建机在 `app/` 保存 `.fenchichun-internal.jks`、`.env.android-signing.local`，密钥别名为 `fenchichun-internal`，口令文件首行供 `apksigner` 读取。这两个文件均被 Git 忽略。继续使用相同的包名和签名，发布升级时提高 Android `versionCode`。
+
+在 `app/` 下执行以下命令，示例文件名对应版本 `0.1.0`：
+
+```bash
+(
+  set -euo pipefail
+  mkdir -p dist
+  work_dir="$(mktemp -d)"
+  trap 'rm -rf -- "$work_dir"' EXIT
+  tools="$ANDROID_HOME/build-tools/37.0.0"
+  signed_apk="dist/fenchichun-0.1.0-android-internal-arm64.apk"
+  "$tools/zipalign" -P 16 -f 4 \
+    android/app/build/outputs/apk/release/app-release-unsigned.apk \
+    "$work_dir/aligned.apk"
+  "$tools/apksigner" sign \
+    --ks .fenchichun-internal.jks \
+    --ks-key-alias fenchichun-internal \
+    --ks-pass file:.env.android-signing.local \
+    --out "$work_dir/signed.apk" "$work_dir/aligned.apk"
+  "$tools/apksigner" verify --verbose --print-certs "$work_dir/signed.apk"
+  "$tools/zipalign" -c -P 16 4 "$work_dir/signed.apk"
+  "$tools/aapt" dump badging "$work_dir/signed.apk" | sed -n '/^package:/p; /^native-code:/p'
+  unzip -l "$work_dir/signed.apk" assets/index.android.bundle
+  mv "$work_dir/signed.apk" "$signed_apk"
+)
+```
+
+发包前核对包名为 `wang.ezio.fcc.app`、ABI 仅为 `arm64-v8a`，签名证书指纹与上一版一致。安装后在登录页打开「服务器地址设置」，填写手机可访问的 HTTP 或 HTTPS 地址，例如 `http://192.168.1.100:8100`。验证离开 Metro 后可正常启动、保存地址和登录。已有真机安装时再验证覆盖升级是否保留应用数据。
+
 ## 4. 后续新增业务模块指南（以财务模块为例）
 
 1. 接口调用写在 `src/features/finance/api.ts`，统一复用 `@/services/api`（关键写操作传入 `idempotencyKey: true` 或复用草稿幂等键，自动处理 `X-Request-ID`、`Bearer` Token、409 冲突识别与 401 版本防重入）。

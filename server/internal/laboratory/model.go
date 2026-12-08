@@ -59,6 +59,8 @@ type Query struct {
 	Page, PageSize  int
 	Keyword, Status string
 	SiteCode        string
+	Plate           string
+	MaterialCode    string
 	TripID          int64
 	Unlinked        bool
 }
@@ -132,8 +134,8 @@ func (in Input) validate(confirm bool) error {
 			return fmt.Errorf("%w：容量须为大于0的数值", ErrInvalid)
 		}
 	}
-	if confirm && (in.SiteCode == "" || in.Plate == "" || in.MaterialCode == "" || in.PartyCode == "" || in.Conclusion == "") {
-		return fmt.Errorf("%w：请补齐厂区、车牌、粮种、供应商和结论", ErrInvalid)
+	if confirm && (in.SiteCode == "" || in.Plate == "" || in.MaterialCode == "" || in.Conclusion == "") {
+		return fmt.Errorf("%w：请补齐厂区、车牌、粮种和结论", ErrInvalid)
 	}
 	if confirm && in.Conclusion == "reject" && in.Reason == "" {
 		return fmt.Errorf("%w：拒收必须填写原因", ErrInvalid)

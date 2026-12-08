@@ -80,6 +80,10 @@ type PageResponse struct {
 // @Param keyword query string false "单号、车牌、粮种或供应商"
 // @Param status query string false "confirmed/void"
 // @Param tripId query int false "流转单ID"
+// @Param unlinked query bool false "仅查询未绑定流转单的已确认化验单"
+// @Param siteCode query string false "厂区编码"
+// @Param plate query string false "车牌号"
+// @Param materialCode query string false "物料编码"
 // @Success 200 {object} PageResponse
 // @Router /api/v1/laboratory/inspections [get]
 func (h *Handler) list(c *gin.Context) {
@@ -90,7 +94,18 @@ func (h *Handler) list(c *gin.Context) {
 	tripID, _ := strconv.ParseInt(c.Query("tripId"), 10, 64)
 	page, _ := strconv.Atoi(c.Query("page"))
 	size, _ := strconv.Atoi(c.Query("pageSize"))
-	value, err := h.service.List(c.Request.Context(), e.Metadata.ActorID, Query{Page: page, PageSize: size, Keyword: c.Query("keyword"), Status: c.Query("status"), TripID: tripID})
+	unlinked := c.Query("unlinked") == "true" || c.Query("unlinked") == "1"
+	value, err := h.service.List(c.Request.Context(), e.Metadata.ActorID, Query{
+		Page:         page,
+		PageSize:     size,
+		Keyword:      c.Query("keyword"),
+		Status:       c.Query("status"),
+		SiteCode:     c.Query("siteCode"),
+		Plate:        c.Query("plate"),
+		MaterialCode: c.Query("materialCode"),
+		TripID:       tripID,
+		Unlinked:     unlinked,
+	})
 	result(c, value, err)
 }
 
@@ -115,8 +130,8 @@ func (h *Handler) detail(c *gin.Context) {
 }
 
 // create godoc
-// @Summary 为流转单录入化验结果（提交即生效）
-// @Description 必须关联流转单；一张流转单只能录入一次；结果只有接收/拒收；拒收必须填写原因。
+// @Summary 录入化验结果（提交即生效，支持独立录入或关联流转单）
+// @Description 支持传入 tripId 关联流转单，或不传 tripId 独立录入；供应商选填；拒收必须填写原因。
 // @Tags 化验室
 // @Security BearerAuth
 // @Param request body Input true "流转单ID、三项检测值与结论"
@@ -143,7 +158,7 @@ type voidRequest struct {
 
 // void godoc
 // @Summary 作废化验单
-// @Description 仅允许在过磅单生成前作废；保留原始检测值、原因和人员时间，并让流转单回到待化验。
+// @Description 出厂前且无有效出门证时允许作废；保留原始检测值、原因和人员时间，并解除流转单关联。
 // @Tags 化验室
 // @Security BearerAuth
 // @Param id path int true "化验单ID"

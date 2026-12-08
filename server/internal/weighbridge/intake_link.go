@@ -33,17 +33,20 @@ func releaseVoidedTicket(tx *gorm.DB, tripIDs []int64, ticketNo, reason string) 
 		description += "：" + reason
 	}
 	for _, id := range tripIDs {
-		var permits int64
-		if err := tx.Table("grain_exit_permit").Where("trip_id=?", id).Count(&permits).Error; err != nil {
+		if err := tx.Table("grain_exit_permit").Where("trip_id=? AND status <> 'revoked'", id).Updates(map[string]any{
+			"status":        "revoked",
+			"revoked_at":    now,
+			"revoke_reason": "关联磅单 " + ticketNo + " 已作废，系统自动撤回" + func() string { if reason != "" { return "：" + reason }; return "" }(),
+			"version":       gorm.Expr("version+1"),
+		}).Error; err != nil {
 			return err
 		}
-		if permits > 0 {
-			continue
-		}
-		result := tx.Table("grain_trip").Where("id=? AND exited_at IS NULL", id).Updates(map[string]any{
-			"ticket_id":  nil,
-			"version":    gorm.Expr("version+1"),
-			"updated_at": now,
+		result := tx.Table("grain_trip").Where("id=? AND exited_at IS NULL AND cancelled_at IS NULL", id).Updates(map[string]any{
+			"ticket_id":           nil,
+			"ticket_confirmed_at": nil,
+			"ticket_confirmed_by": nil,
+			"version":             gorm.Expr("version+1"),
+			"updated_at":          now,
 		})
 		if result.Error != nil {
 			return result.Error

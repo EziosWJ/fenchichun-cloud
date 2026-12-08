@@ -35,7 +35,7 @@ func requireEnabledSite(tx *gorm.DB, siteCode string) error {
 func syncTripSelect() string {
 	return "t.id, t.number, t.version, t.plate, t.material_code, t.material_name, t.party_code, t.party_name, " +
 		"t.driver, t.driver_phone, t.contract_no, t.inspection_method, t.visual_conclusion, t.visual_reason, t.visual_inspected_at, " +
-		"t.effective_inspection_id, t.created_at, t.unloaded_at, t.unloading_location, t.exited_at, t.ticket_id, COALESCE(w.ticket_no,'') AS ticket_no, " +
+		"t.effective_inspection_id, t.created_at, t.unloaded_at, t.unloading_location, t.exited_at, t.cancelled_at, t.ticket_id, COALESCE(w.ticket_no,'') AS ticket_no, " +
 		stageSQL + " AS stage"
 }
 
@@ -48,7 +48,7 @@ func (r *Repository) syncTrips(ctx context.Context, siteCode, plate, tripNo stri
 		rows := []syncTripRow{}
 		query := tripQuery(tx).Select(syncTripSelect()).Where("t.site_code=?", siteCode)
 		if plate != "" {
-			query = query.Where("t.plate=?", plate).Order("t.created_at DESC, t.id DESC").Limit(syncTripLimit)
+			query = query.Where("t.plate=? AND t.cancelled_at IS NULL", plate).Order("t.created_at DESC, t.id DESC").Limit(syncTripLimit)
 		} else {
 			query = query.Where("t.number=?", tripNo).Limit(1)
 		}
@@ -144,11 +144,14 @@ func (r *Repository) LinkTicketBySystem(ctx context.Context, siteCode, tripNo, t
 		if err != nil {
 			return err
 		}
+		if t.CancelledAt != nil {
+			return fmt.Errorf("%w：流转单已作废", ErrConflict)
+		}
 		if t.ExitedAt != nil {
 			return fmt.Errorf("%w：流转单已确认出厂", ErrConflict)
 		}
 		before := t.TicketID
-		description, err := linkTicket(tx, &t, siteCode, ticketNo)
+		description, err := linkTicket(tx, &t, siteCode, ticketNo, false)
 		if err != nil {
 			return err
 		}
@@ -156,6 +159,8 @@ func (r *Repository) LinkTicketBySystem(ctx context.Context, siteCode, tripNo, t
 			return nil
 		}
 		now := time.Now().UTC()
+		t.TicketConfirmedAt = &now
+		t.TicketConfirmedBy = nil
 		t.Version++
 		t.UpdatedAt = now
 		if err := tx.Save(&t).Error; err != nil {
@@ -170,30 +175,19 @@ func (r *Repository) LinkTicketBySystem(ctx context.Context, siteCode, tripNo, t
 
 func syncTripBlockers(row syncTripRow, trip SyncTrip) []string {
 	blockers := []string{}
+	if row.CancelledAt != nil {
+		blockers = append(blockers, "流转单已作废")
+	}
 	if row.ExitedAt != nil {
 		blockers = append(blockers, "已确认出厂")
 	}
 	if row.TicketID != nil || row.TicketNo != "" {
 		blockers = append(blockers, "已关联磅单 "+row.TicketNo)
 	}
-	if row.Stage == "blocked" {
-		blockers = append(blockers, "当前流转单存在化验或磅单阻断")
-	}
-	if row.InspectionMethod == "visual" {
-		if row.VisualConclusion != "accept" {
-			blockers = append(blockers, "目测结论未接收")
-		}
-	} else {
-		if row.EffectiveInspectionID == nil || trip.Inspection == nil {
-			blockers = append(blockers, "尚未录入化验单")
-		} else {
-			if trip.Inspection.Status != "confirmed" {
-				blockers = append(blockers, "化验单未确认")
-			}
-			if trip.Inspection.Conclusion != "accept" {
-				blockers = append(blockers, "化验结论为拒收")
-			}
-		}
+	if row.InspectionMethod == "visual" && row.VisualConclusion == "reject" {
+		blockers = append(blockers, "目测结论为拒收")
+	} else if row.InspectionMethod == "lab" && trip.Inspection != nil && trip.Inspection.Conclusion == "reject" {
+		blockers = append(blockers, "化验结论为拒收")
 	}
 	return blockers
 }

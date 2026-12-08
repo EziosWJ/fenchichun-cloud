@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Building2, FileText, Truck, Users, Wheat } from 'lucide-react';
-import { Alert, App, Button, Descriptions, Form, Input, InputNumber, Modal, Space, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Col, Descriptions, Form, Input, InputNumber, Modal, Row, Select, Space, Tooltip, Typography } from 'antd';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { Trip } from '../../features/grain-intake/api';
 import { createInspection } from '../../features/laboratory/api';
 import { deductionPreview } from '../../features/deduction/api';
+import { materials, parties, sites } from '../../features/weighbridge/api';
 import { getApiErrorMessage } from '../../lib/api/errors';
+import { isValidPlate, normalizePlate } from '../../utils/plate';
 import styles from './InspectionModal.module.css';
 
 interface Values {
+  siteCode?: string;
+  plate?: string;
+  materialCode?: string;
+  partyCode?: string;
   moisture: string;
   bulkDensity: string;
   reason: string;
@@ -28,7 +34,7 @@ function formatRate(rateBp: number) {
  * 杂质现场无法检测，改由称重台二次称重时录入。
  */
 export default function InspectionFormModal({ trip, open, onClose, onSaved }: {
-  trip: Trip;
+  trip?: Trip;
   open: boolean;
   onClose: () => void;
   onSaved: () => void;
@@ -36,10 +42,14 @@ export default function InspectionFormModal({ trip, open, onClose, onSaved }: {
   const { message } = App.useApp();
   const [form] = Form.useForm<Values>();
   const moisture = Form.useWatch('moisture', form);
+  const watchMaterialCode = Form.useWatch('materialCode', form);
   const [previewMoisture, setPreviewMoisture] = useState('');
   const [rejecting, setRejecting] = useState(false);
-  const canReject = !trip.unloadedAt;
-  const supplierPending = !trip.partyCode;
+  const isStandalone = !trip;
+  const canReject = !trip?.unloadedAt;
+  const siteQuery = useQuery({ queryKey: ['weighbridge', 'sites'], queryFn: sites, enabled: isStandalone && open });
+  const materialQuery = useQuery({ queryKey: ['weighbridge', 'materials'], queryFn: materials, enabled: isStandalone && open });
+  const partyQuery = useQuery({ queryKey: ['weighbridge', 'parties'], queryFn: parties, enabled: isStandalone && open });
   const save = useMutation({
     mutationFn: createInspection,
     onSuccess: () => { message.success('化验结果已保存并生效'); onSaved(); },
@@ -55,12 +65,13 @@ export default function InspectionFormModal({ trip, open, onClose, onSaved }: {
     setPreviewMoisture('');
     setRejecting(false);
   }, [open, form]);
+  const activeMaterialCode = trip?.materialCode ?? watchMaterialCode ?? '';
   const currentMoisture = moisture?.trim() ?? '';
   const moistureValid = decimal.test(currentMoisture) && Number(currentMoisture) <= 100;
-  const previewReady = moistureValid && currentMoisture === previewMoisture;
+  const previewReady = moistureValid && currentMoisture === previewMoisture && !!activeMaterialCode;
   const preview = useQuery({
-    queryKey: ['deduction-preview', trip.materialCode, previewMoisture],
-    queryFn: () => deductionPreview(trip.materialCode, previewMoisture),
+    queryKey: ['deduction-preview', activeMaterialCode, previewMoisture],
+    queryFn: () => deductionPreview(activeMaterialCode, previewMoisture),
     enabled: previewReady,
     retry: false,
     staleTime: 30_000,
@@ -69,14 +80,18 @@ export default function InspectionFormModal({ trip, open, onClose, onSaved }: {
   const previewMoistureValue = previewItems[0]?.basisValue || previewMoisture;
   const previewRates = previewItems.map((item) => formatRate(item.rateBp ?? 0)).join('、');
   const submit = (values: Values) => {
-    if (supplierPending || save.isPending) return;
+    if (save.isPending) return;
     const conclusion = rejecting ? 'reject' : 'accept';
     if (conclusion === 'reject' && !canReject) {
-      message.error('已确认卸粮，不能改判拒收');
+      message.error('已确认卸粮，不能判为拒收；请先撤回卸粮');
       return;
     }
     save.mutate({
-      tripId: trip.id,
+      tripId: trip?.id ?? null,
+      siteCode: trip ? undefined : values.siteCode,
+      plate: trip ? undefined : values.plate,
+      materialCode: trip ? undefined : values.materialCode,
+      partyCode: trip ? undefined : (values.partyCode || ''),
       moisture: values.moisture,
       bulkDensity: values.bulkDensity,
       conclusion,
@@ -89,40 +104,64 @@ export default function InspectionFormModal({ trip, open, onClose, onSaved }: {
     onCancel={() => { if (!save.isPending) onClose(); }}
     mask={{ closable: false }}
     keyboard={false}
-    title="录入化验结果"
+    title={trip ? '录入化验结果' : '独立录入化验单（无需流转单）'}
     width={780}
     destroyOnHidden
     footer={rejecting
-      ? <Space><Button disabled={save.isPending} onClick={() => setRejecting(false)}>返回</Button><Button danger disabled={supplierPending} loading={save.isPending} onClick={() => form.submit()}>确认拒收</Button></Space>
-      : <Space><Button disabled={save.isPending} onClick={onClose}>取消</Button>{canReject && <Button danger disabled={supplierPending || save.isPending} onClick={() => setRejecting(true)}>拒收</Button>}<Button type="primary" disabled={supplierPending} loading={save.isPending} onClick={() => form.submit()}>确认接收</Button></Space>}
+      ? <Space><Button disabled={save.isPending} onClick={() => setRejecting(false)}>返回</Button><Button danger loading={save.isPending} onClick={() => form.submit()}>确认拒收</Button></Space>
+      : <Space><Button disabled={save.isPending} onClick={onClose}>取消</Button>{canReject && <Button danger disabled={save.isPending} onClick={() => setRejecting(true)}>拒收</Button>}<Button type="primary" loading={save.isPending} onClick={() => form.submit()}>确认接收</Button></Space>}
   >
     {save.isError && <Alert type="error" title={getApiErrorMessage(save.error)} />}
-    {supplierPending && <Alert type="warning" showIcon title="供应商待核实" description="请先在流转单的更正登记中补选供应商，再提交化验结果。" />}
     {!canReject && <Alert type="info" title="已确认卸粮，重录只能选择接收。" />}
     <Form form={form} layout="vertical" initialValues={blank} disabled={save.isPending} onFinish={submit} scrollToFirstError={{ focus: true }}>
       <div className={styles.detail}>
-        <div className={styles.identity}>
-          <div className={styles.identityItem} title="流转单号 / 车次">
-            <span className={styles.identityIcon} aria-hidden><FileText size={15} /></span>
-            <div className={styles.identityValue}><Typography.Text copyable={{ text: trip.number }}>{trip.number}</Typography.Text></div>
+        {trip ? (
+          <div className={styles.identity}>
+            <div className={styles.identityItem} title="流转单号 / 车次">
+              <span className={styles.identityIcon} aria-hidden><FileText size={15} /></span>
+              <div className={styles.identityValue}><Typography.Text copyable={{ text: trip.number }}>{trip.number}</Typography.Text></div>
+            </div>
+            <div className={styles.identityItem} title="粮种">
+              <span className={styles.identityIcon} aria-hidden><Wheat size={15} /></span>
+              <strong className={`${styles.identityValue} ${styles.identityMaterial}`}>{trip.materialName}</strong>
+            </div>
+            <div className={styles.identityItem} title="车牌">
+              <span className={styles.identityIcon} aria-hidden><Truck size={15} /></span>
+              <strong className={`${styles.identityValue} ${styles.identityPlate}`}>{trip.plate}</strong>
+            </div>
+            <div className={`${styles.identityItem} ${styles.identitySupplier}`} title="供应商">
+              <span className={styles.identityIcon} aria-hidden><Users size={15} /></span>
+              <strong className={styles.identityValue} title={trip.partyName}>{trip.partyName || '待核实'}</strong>
+            </div>
+            <div className={styles.identityItem} title="厂区">
+              <span className={styles.identityIcon} aria-hidden><Building2 size={15} /></span>
+              <strong className={styles.identityValue}>{trip.siteCode}</strong>
+            </div>
           </div>
-          <div className={styles.identityItem} title="粮种">
-            <span className={styles.identityIcon} aria-hidden><Wheat size={15} /></span>
-            <strong className={`${styles.identityValue} ${styles.identityMaterial}`}>{trip.materialName}</strong>
-          </div>
-          <div className={styles.identityItem} title="车牌">
-            <span className={styles.identityIcon} aria-hidden><Truck size={15} /></span>
-            <strong className={`${styles.identityValue} ${styles.identityPlate}`}>{trip.plate}</strong>
-          </div>
-          <div className={`${styles.identityItem} ${styles.identitySupplier}`} title="供应商">
-            <span className={styles.identityIcon} aria-hidden><Users size={15} /></span>
-            <strong className={styles.identityValue} title={trip.partyName}>{trip.partyName || '待核实'}</strong>
-          </div>
-          <div className={styles.identityItem} title="厂区">
-            <span className={styles.identityIcon} aria-hidden><Building2 size={15} /></span>
-            <strong className={styles.identityValue}>{trip.siteCode}</strong>
-          </div>
-        </div>
+        ) : (
+          <Row gutter={12}>
+            <Col xs={24} sm={12}>
+              <Form.Item name="siteCode" label="厂区" rules={[{ required: true, message: '请选择厂区' }]}>
+                <Select placeholder="请选择厂区" loading={siteQuery.isLoading} options={(siteQuery.data ?? []).filter((v) => v.enabled).map((v) => ({ value: v.code, label: v.name }))} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item name="plate" label="车牌号" normalize={(v?: string) => normalizePlate(v ?? '')} rules={[{ required: true, whitespace: true, message: '请输入车牌号' }, { validator: (_, v?: string) => !v || isValidPlate(v) ? Promise.resolve() : Promise.reject(new Error('车牌号格式不正确')) }]}>
+                <Input maxLength={8} placeholder="例如 晋A12345" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item name="materialCode" label="粮种" rules={[{ required: true, message: '请选择粮种' }]}>
+                <Select showSearch optionFilterProp="label" placeholder="请选择粮种" loading={materialQuery.isLoading} options={(materialQuery.data ?? []).filter((v) => v.enabled && v.inspectionMethod !== 'visual').map((v) => ({ value: v.code, label: v.name }))} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item name="partyCode" label="供应商（选填）">
+                <Select allowClear showSearch optionFilterProp="label" placeholder="待核实（可留空）" loading={partyQuery.isLoading} options={(partyQuery.data ?? []).filter((v) => v.isSupplier && v.enabled).map((v) => ({ value: v.code, label: v.name }))} />
+              </Form.Item>
+            </Col>
+          </Row>
+        )}
         <section className={styles.resultCard}>
           <div className={styles.resultHead}>
             <h3>检测结果</h3>
@@ -158,7 +197,7 @@ export default function InspectionFormModal({ trip, open, onClose, onSaved }: {
           </div>
           {rejecting && <Form.Item name="reason" label="拒收原因" extra="门卫出厂核验时会看到此原因。" rules={[{ required: true, whitespace: true, message: '请填写拒收原因' }]} style={{ marginTop: 14, marginBottom: 0 }}><Input.TextArea maxLength={2000} rows={2} placeholder="请填写拒收原因" /></Form.Item>}
         </section>
-        {(trip.driver || trip.driverPhone || trip.contractNo) && <section className={styles.infoCard}>
+        {trip && (trip.driver || trip.driverPhone || trip.contractNo) && <section className={styles.infoCard}>
           <div className={styles.sectionTitle}>其他信息</div>
           <Descriptions size="small" layout="vertical" column={{ xs: 1, sm: 2 }} items={[
             { key: 'driver', label: '司机', children: `${trip.driver || '—'} ${trip.driverPhone}` },

@@ -31,14 +31,15 @@ func access(tx *gorm.DB, actor int64, permission string) error {
 }
 
 const stageSQL = `CASE
+ WHEN t.cancelled_at IS NOT NULL THEN 'cancelled'
  WHEN t.exited_at IS NOT NULL THEN 'exited'
  WHEN t.effective_inspection_id IS NOT NULL AND (i.id IS NULL OR i.status <> 'confirmed' OR i.trip_id <> t.id) THEN 'blocked'
  WHEN t.ticket_id IS NOT NULL AND (w.id IS NULL OR w.status <> 'valid') THEN 'blocked'
  WHEN t.inspection_method='visual' AND t.visual_conclusion='' THEN 'pending_inspection'
  WHEN t.inspection_method='lab' AND i.id IS NULL THEN 'pending_inspection'
- WHEN t.inspection_method='visual' AND t.visual_conclusion='reject' AND t.ticket_id IS NOT NULL THEN 'blocked'
+ WHEN t.inspection_method='visual' AND t.visual_conclusion='reject' AND (t.ticket_id IS NOT NULL OR t.unloaded_at IS NOT NULL) THEN 'blocked'
  WHEN t.inspection_method='visual' AND t.visual_conclusion='reject' THEN 'rejected'
- WHEN i.conclusion='reject' AND t.ticket_id IS NOT NULL THEN 'blocked'
+ WHEN i.conclusion='reject' AND (t.ticket_id IS NOT NULL OR t.unloaded_at IS NOT NULL) THEN 'blocked'
  WHEN i.conclusion='reject' THEN 'rejected'
  WHEN p.status='approved' THEN 'permit_approved'
  WHEN p.id IS NOT NULL THEN 'permit_pending'
@@ -47,8 +48,20 @@ const stageSQL = `CASE
  WHEN t.ticket_id IS NULL THEN 'pending_ticket'
  ELSE 'accepted' END`
 
+const mainStageSQL = `CASE
+ WHEN t.cancelled_at IS NOT NULL THEN 'cancelled'
+ WHEN t.exited_at IS NOT NULL THEN 'exited'
+ WHEN p.status='approved' THEN 'ready_to_exit'
+ WHEN t.inspection_method='visual' AND t.visual_conclusion='reject' AND t.ticket_id IS NULL AND t.unloaded_at IS NULL THEN 'ready_to_exit'
+ WHEN t.inspection_method='lab' AND i.id IS NOT NULL AND i.status='confirmed' AND i.trip_id=t.id AND i.conclusion='reject' AND t.ticket_id IS NULL AND t.unloaded_at IS NULL THEN 'ready_to_exit'
+ ELSE 'in_progress' END`
+
 func tripQuery(tx *gorm.DB) *gorm.DB {
-	return tx.Table("grain_trip t").Joins("LEFT JOIN grain_inspection i ON i.id=t.effective_inspection_id").Joins("LEFT JOIN grain_inspection ti ON ti.trip_id=t.id AND ti.status <> 'void'").Joins("LEFT JOIN wb_cloud_ticket w ON w.id=t.ticket_id").Joins("LEFT JOIN grain_exit_permit p ON p.trip_id=t.id")
+	return tx.Table("grain_trip t").
+		Joins("LEFT JOIN grain_inspection i ON i.id=t.effective_inspection_id").
+		Joins("LEFT JOIN grain_inspection ti ON ti.trip_id=t.id AND ti.status <> 'void'").
+		Joins("LEFT JOIN wb_cloud_ticket w ON w.id=t.ticket_id").
+		Joins("LEFT JOIN grain_exit_permit p ON p.trip_id=t.id AND p.status <> 'revoked'")
 }
 func (r *Repository) Trips(ctx context.Context, actor int64, q Query) (TripPage, error) {
 	result := TripPage{Records: []Trip{}, Page: q.Page, PageSize: q.PageSize}
@@ -62,9 +75,15 @@ func (r *Repository) Trips(ctx context.Context, actor int64, q Query) (TripPage,
 		}
 		query := tripQuery(tx)
 		if q.Gate {
-			query = query.Where("i.conclusion='reject' OR t.visual_conclusion='reject' OR t.exit_basis='rejection'")
+			query = query.Where("t.cancelled_at IS NULL AND (i.conclusion='reject' OR t.visual_conclusion='reject' OR t.exit_basis='rejection')")
 		}
-		if q.Stage != "" {
+		switch q.Stage {
+		case "":
+			query = query.Where("t.cancelled_at IS NULL")
+		case "all":
+		case "in_progress", "ready_to_exit", "cancelled":
+			query = query.Where("("+mainStageSQL+")=?", q.Stage)
+		default:
 			query = query.Where("("+stageSQL+")=?", q.Stage)
 		}
 		if q.Method != "" {
@@ -97,7 +116,7 @@ func (r *Repository) Trips(ctx context.Context, actor int64, q Query) (TripPage,
 		if err := query.Count(&result.Total).Error; err != nil {
 			return err
 		}
-		selectSQL := "t.*, CASE WHEN t.inspection_method='visual' THEN t.visual_conclusion ELSE COALESCE(i.conclusion,'') END AS effective_conclusion, ti.id AS inspection_id, COALESCE(ti.conclusion,'') AS inspection_conclusion, " + stageSQL + " AS stage"
+		selectSQL := "t.*, CASE WHEN t.inspection_method='visual' THEN t.visual_conclusion ELSE COALESCE(i.conclusion,'') END AS effective_conclusion, ti.id AS inspection_id, COALESCE(ti.conclusion,'') AS inspection_conclusion, " + stageSQL + " AS stage, " + mainStageSQL + " AS main_stage"
 		orderSQL := "t.created_at DESC,t.id DESC"
 		if q.Order == "inspection_first" {
 			orderSQL = "(ti.id IS NULL) DESC,t.created_at DESC,t.id DESC"
@@ -112,7 +131,7 @@ func (r *Repository) Permits(ctx context.Context, actor int64, q Query) (PermitP
 		if err := access(tx, actor, PermitPermission); err != nil {
 			return err
 		}
-		query := tripQuery(tx).Where("p.id IS NOT NULL")
+		query := tripQuery(tx).Where("p.id IS NOT NULL AND t.cancelled_at IS NULL")
 		if q.Method != "" {
 			query = query.Where("t.inspection_method=?", q.Method)
 		}
@@ -120,8 +139,12 @@ func (r *Repository) Permits(ctx context.Context, actor int64, q Query) (PermitP
 			term := "%" + q.Keyword + "%"
 			query = query.Where("p.number LIKE ? OR t.number LIKE ? OR t.plate LIKE ?", term, term, term)
 		}
-		if q.Stage != "" {
-			query = query.Where("("+stageSQL+")=?", q.Stage)
+		if q.Stage != "" && q.Stage != "all" {
+			if q.Stage == "in_progress" || q.Stage == "ready_to_exit" || q.Stage == "cancelled" {
+				query = query.Where("("+mainStageSQL+")=?", q.Stage)
+			} else {
+				query = query.Where("("+stageSQL+")=?", q.Stage)
+			}
 		}
 		if q.SiteCode != "" {
 			query = query.Where("t.site_code=?", q.SiteCode)
@@ -141,13 +164,14 @@ func (r *Repository) Permits(ctx context.Context, actor int64, q Query) (PermitP
 }
 func detail(tx *gorm.DB, id int64) (Detail, error) {
 	result := Detail{Inspections: []laboratory.Inspection{}, Events: []Event{}}
-	err := tripQuery(tx).Select("t.*,CASE WHEN t.inspection_method='visual' THEN t.visual_conclusion ELSE COALESCE(i.conclusion,'') END AS effective_conclusion,ti.id AS inspection_id,COALESCE(ti.conclusion,'') AS inspection_conclusion,"+stageSQL+" AS stage").Where("t.id=?", id).Take(&result.Trip).Error
+	err := tripQuery(tx).Select("t.*,CASE WHEN t.inspection_method='visual' THEN t.visual_conclusion ELSE COALESCE(i.conclusion,'') END AS effective_conclusion,ti.id AS inspection_id,COALESCE(ti.conclusion,'') AS inspection_conclusion,"+stageSQL+" AS stage,"+mainStageSQL+" AS main_stage").Where("t.id=?", id).Take(&result.Trip).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return result, ErrNotFound
 	}
 	if err != nil {
 		return result, err
 	}
+	result.Trip.Warnings = []string{}
 	if err := tx.Where("trip_id=?", id).Order("id DESC").Find(&result.Inspections).Error; err != nil {
 		return result, err
 	}
@@ -172,7 +196,7 @@ func detail(tx *gorm.DB, id int64) (Detail, error) {
 		}
 	}
 	var permit Permit
-	err = tx.Where("trip_id=?", id).Take(&permit).Error
+	err = tx.Where("trip_id=? AND status <> 'revoked'", id).Take(&permit).Error
 	if err == nil {
 		result.Permit = &permit
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -180,10 +204,10 @@ func detail(tx *gorm.DB, id int64) (Detail, error) {
 	}
 	if result.Trip.TicketID != nil {
 		var row struct {
-			SiteCode, Status, Snapshot string
-			VoidReason                 *string
-			VoidedBy                   *string
-			VoidedAt                   *time.Time
+			SiteCode, Status, MaterialCode, PartyCode, Snapshot string
+			VoidReason                                          *string
+			VoidedBy                                            *string
+			VoidedAt                                            *time.Time
 		}
 		if err := tx.Table("wb_cloud_ticket").Where("id=?", *result.Trip.TicketID).Take(&row).Error; err != nil {
 			return result, err
@@ -194,8 +218,16 @@ func detail(tx *gorm.DB, id int64) (Detail, error) {
 		}
 		result.Ticket = &weighbridge.TicketResult{SiteCode: row.SiteCode, Status: row.Status, Ticket: snap, VoidReason: row.VoidReason, VoidedBy: row.VoidedBy, VoidedAt: row.VoidedAt}
 		if row.Status != "valid" {
-			result.TicketWarning = "关联的过磅单已作废，无法继续开证或出厂。请重新关联有效磅单；如已开具出门证，请联系管理员核查后再办理。"
+			msg := "关联的过磅单已作废，请重新关联有效磅单"
+			result.Trip.Warnings = append(result.Trip.Warnings, msg)
+			result.TicketWarning = msg
 		} else {
+			if row.MaterialCode != result.Trip.MaterialCode {
+				result.Trip.Warnings = append(result.Trip.Warnings, "关联磅单与流转单的粮种不一致，请核对")
+			}
+			if row.PartyCode != "" && result.Trip.PartyCode != "" && row.PartyCode != result.Trip.PartyCode {
+				result.Trip.Warnings = append(result.Trip.Warnings, "关联磅单与流转单的供应商不一致，请核对")
+			}
 			var confirmedAt *time.Time
 			if result.Trip.InspectionMethod == "visual" {
 				confirmedAt = result.Trip.VisualInspectedAt
@@ -208,7 +240,11 @@ func detail(tx *gorm.DB, id int64) (Detail, error) {
 				}
 			}
 			if reason := ticketOrderReason(result.Trip, confirmedAt, snap); isTicketTimeWarning(reason) {
-				result.TicketWarning = reason + "，无法继续开证或出厂。请核对化验、首磅、卸货和回磅时间；如属离线补录，请联系管理员处理后再办理。"
+				msg := reason + "（时间顺序提醒，请核对现场实际发生时间）"
+				result.Trip.Warnings = append(result.Trip.Warnings, msg)
+			}
+			if len(result.Trip.Warnings) > 0 {
+				result.TicketWarning = strings.Join(result.Trip.Warnings, "；")
 			}
 		}
 	}
@@ -252,7 +288,7 @@ func writeEvent(ctx context.Context, tx *gorm.DB, t Trip, e audit.Event, descrip
 }
 func hasPermit(tx *gorm.DB, id int64) (bool, error) {
 	var n int64
-	err := tx.Model(&Permit{}).Where("trip_id=?", id).Count(&n).Error
+	err := tx.Model(&Permit{}).Where("trip_id=? AND status <> 'revoked'", id).Count(&n).Error
 	return n > 0, err
 }
 func references(tx *gorm.DB, in Input) (string, string, string, error) {
@@ -330,12 +366,47 @@ func (r *Repository) Save(ctx context.Context, id, version int64, in Input, e au
 				value, err = detail(tx, t.ID)
 				return err
 			}
+			if in.InspectionID != nil && *in.InspectionID > 0 {
+				if method != "lab" {
+					return fmt.Errorf("%w：目测物料流转单不能绑定化验单", ErrConflict)
+				}
+				var ins laboratory.Inspection
+				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", *in.InspectionID).Take(&ins).Error; err != nil {
+					if errors.Is(err, gorm.ErrRecordNotFound) {
+						return fmt.Errorf("%w：所选化验单不存在", ErrInvalid)
+					}
+					return err
+				}
+				if ins.Status != "confirmed" || ins.TripID != nil {
+					return fmt.Errorf("%w：所选化验单已作废或已被其他流转单绑定", ErrConflict)
+				}
+				if ins.SiteCode != in.SiteCode || ins.Plate != in.Plate {
+					return fmt.Errorf("%w：化验单与流转单的厂区或车牌不一致，不能绑定", ErrConflict)
+				}
+				actor := e.Metadata.ActorID
+				if err := tx.Model(&laboratory.Inspection{}).Where("id=?", ins.ID).Updates(map[string]any{
+					"trip_id":    t.ID,
+					"version":    gorm.Expr("version+1"),
+					"updated_at": now,
+				}).Error; err != nil {
+					return err
+				}
+				if err := tx.Model(&Trip{}).Where("id=?", t.ID).Updates(map[string]any{
+					"effective_inspection_id": ins.ID,
+					"effective_selected_at":   now,
+					"effective_selected_by":   actor,
+				}).Error; err != nil {
+					return err
+				}
+				t.EffectiveInspectionID = &ins.ID
+				description += "；绑定独立化验单 " + ins.Number
+			}
 		} else {
 			t, err = lockedTrip(tx, id)
 			if err != nil {
 				return err
 			}
-			if t.Version != version || t.ExitedAt != nil {
+			if t.Version != version || t.ExitedAt != nil || t.CancelledAt != nil {
 				return ErrConflict
 			}
 			exists, err := hasPermit(tx, id)
@@ -343,21 +414,18 @@ func (r *Repository) Save(ctx context.Context, id, version int64, in Input, e au
 				return err
 			}
 			if exists {
-				return fmt.Errorf("%w：开证后不能修改登记信息", ErrConflict)
+				return fmt.Errorf("%w：已开具出门证，请先撤回出门证后再修改登记信息", ErrConflict)
 			}
 			coreChanged := t.SiteCode != in.SiteCode || t.Plate != in.Plate || t.MaterialCode != in.MaterialCode || t.PartyCode != in.PartyCode
-			if coreChanged {
-				var n int64
-				if err := tx.Model(&laboratory.Inspection{}).Where("trip_id=? AND status = 'confirmed'", id).Count(&n).Error; err != nil {
-					return err
-				}
-				if n > 0 || t.VisualInspectedAt != nil || t.TicketID != nil || t.UnloadedAt != nil {
-					return fmt.Errorf("%w：已有确认化验、卸粮或磅单，不能覆盖车牌、粮种、供应商及厂区", ErrConflict)
-				}
-			}
 			description = fmt.Sprintf("更正登记：车牌 %s→%s；粮种 %s→%s；供应商 %s→%s", t.Plate, in.Plate, t.MaterialName, material, t.PartyName, party)
 			if t.MaterialCode != in.MaterialCode {
-				t.InspectionMethod = method
+				var activeInsp int64
+				if err := tx.Model(&laboratory.Inspection{}).Where("trip_id=? AND status <> 'void'", id).Count(&activeInsp).Error; err != nil {
+					return err
+				}
+				if activeInsp == 0 && t.VisualInspectedAt == nil {
+					t.InspectionMethod = method
+				}
 			}
 			t.Input = in
 			if coreChanged {
@@ -437,22 +505,16 @@ func ready(tx *gorm.DB, t Trip) (laboratory.Inspection, error) {
 }
 
 // linkTicket validates an operator-selected ticket before it is linked.
-func linkTicket(tx *gorm.DB, t *Trip, ticketSiteCode, ticketNo string) (string, error) {
-	i, err := effective(tx, *t)
-	if err != nil {
-		return "", err
-	}
-	if i.Conclusion != "accept" {
-		return "", fmt.Errorf("%w：检验结论不是接收，不能关联磅单。请先按拒收流程办理退厂。", ErrConflict)
-	}
-	if t.UnloadedAt == nil {
-		return "", fmt.Errorf("%w：尚未确认卸货，不能关联磅单。请先在“卸货与磅单”页确认实际卸货地点和卸货完成。", ErrConflict)
-	}
+// Hard constraints are site, plate, inbound direction, valid status, and uniqueness.
+// Empty supplier is auto-filled from the ticket; material/supplier differences can
+// be synced when syncFromTicket is true. Time-order anomalies are recorded as
+// warnings rather than blocking errors.
+func linkTicket(tx *gorm.DB, t *Trip, ticketSiteCode, ticketNo string, syncFromTicket bool) (string, error) {
 	var ticket struct {
 		ID                                                                    int64
 		SiteCode, Status, Direction, Plate, MaterialCode, PartyCode, Snapshot string
 	}
-	err = tx.Table("wb_cloud_ticket").Clauses(clause.Locking{Strength: "UPDATE"}).Where("issued_site_code=? AND ticket_no=?", ticketSiteCode, ticketNo).Take(&ticket).Error
+	err := tx.Table("wb_cloud_ticket").Clauses(clause.Locking{Strength: "UPDATE"}).Where("issued_site_code=? AND ticket_no=?", ticketSiteCode, ticketNo).Take(&ticket).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", fmt.Errorf("%w：磅单尚未同步到云端，不能关联。请等待厂端同步后刷新候选磅单。", ErrConflict)
 	}
@@ -465,41 +527,81 @@ func linkTicket(tx *gorm.DB, t *Trip, ticketSiteCode, ticketNo string) (string, 
 	if ticket.Direction != "inbound" {
 		return "", fmt.Errorf("%w：该磅单不是入厂方向，不能关联本趟原粮流转单。请核对磅单方向。", ErrConflict)
 	}
-	var differences []string
-	if ticket.SiteCode != t.SiteCode {
-		differences = append(differences, "厂区")
-	}
-	if ticket.Plate != t.Plate {
-		differences = append(differences, "车牌")
-	}
-	if ticket.MaterialCode != t.MaterialCode {
-		differences = append(differences, "货品")
-	}
-	if ticket.PartyCode != t.PartyCode {
-		differences = append(differences, "供应商")
-	}
-	if len(differences) > 0 {
-		return "", fmt.Errorf("%w：磅单与流转单的%s不一致，不能关联。请核对后重新选择，或先更正登记信息。", ErrConflict, strings.Join(differences, "、"))
+	if ticket.SiteCode != t.SiteCode || ticket.Plate != t.Plate {
+		return "", fmt.Errorf("%w：磅单与流转单的厂区或车牌不一致，不能关联。请核对后重新选择。", ErrConflict)
 	}
 	if t.TicketID != nil && *t.TicketID != ticket.ID {
-		return "", fmt.Errorf("%w：本趟已关联其他磅单，不能直接更换。如需更换，请先联系管理员处理原关联。", ErrConflict)
+		return "", fmt.Errorf("%w：本趟已关联其他磅单，请先解绑原磅单后再关联新磅单。", ErrConflict)
 	}
 	var n int64
 	if err := tx.Model(&Trip{}).Where("ticket_id=? AND id<>?", ticket.ID, t.ID).Count(&n).Error; err != nil {
 		return "", err
 	}
 	if n > 0 {
-		return "", fmt.Errorf("%w：该磅单已关联其他流转单，不能重复关联。请核对磅单号，或联系管理员解除原关联。", ErrConflict)
+		return "", fmt.Errorf("%w：该磅单已关联其他流转单，不能重复关联。请核对磅单号，或先在原流转单解绑。", ErrConflict)
 	}
 	var snap weighbridge.TicketSnapshot
 	if err := json.Unmarshal([]byte(ticket.Snapshot), &snap); err != nil {
 		return "", err
 	}
-	if reason := ticketLinkReason(*t, i.ConfirmedAt, snap); reason != "" {
-		return "", ticketOrderConflict(reason)
+
+	var differences []string
+	if ticket.MaterialCode != t.MaterialCode {
+		differences = append(differences, "粮种")
 	}
+	if ticket.PartyCode != "" && t.PartyCode != "" && ticket.PartyCode != t.PartyCode {
+		differences = append(differences, "供应商")
+	}
+	if len(differences) > 0 && !syncFromTicket {
+		return "", fmt.Errorf("%w：磅单与流转单的%s不一致，可勾选“以磅单为准同步流转单信息”后关联。", ErrConflict, strings.Join(differences, "、"))
+	}
+
+	var extra []string
+	if t.PartyCode == "" && ticket.PartyCode != "" {
+		t.PartyCode = ticket.PartyCode
+		t.PartyName = snap.PartyName
+		extra = append(extra, "自动反填供应商 "+snap.PartyName)
+	}
+	if len(differences) > 0 && syncFromTicket {
+		if ticket.MaterialCode != t.MaterialCode {
+			var mat struct{ Name, InspectionMethod string }
+			if err := tx.Table("wb_cloud_material").Select("name, inspection_method").Where("code=?", ticket.MaterialCode).Take(&mat).Error; err == nil {
+				t.MaterialName = mat.Name
+				var activeInsp int64
+				if err := tx.Model(&laboratory.Inspection{}).Where("trip_id=? AND status <> 'void'", t.ID).Count(&activeInsp).Error; err == nil && activeInsp == 0 && t.VisualInspectedAt == nil {
+					t.InspectionMethod = mat.InspectionMethod
+				}
+			} else if snap.MaterialName != "" {
+				t.MaterialName = snap.MaterialName
+			}
+			t.MaterialCode = ticket.MaterialCode
+		}
+		if ticket.PartyCode != "" && ticket.PartyCode != t.PartyCode {
+			t.PartyCode = ticket.PartyCode
+			t.PartyName = snap.PartyName
+		}
+		extra = append(extra, "已以磅单为准同步"+strings.Join(differences, "、"))
+	}
+
+	var confirmedAt *time.Time
+	if t.InspectionMethod == "visual" {
+		confirmedAt = t.VisualInspectedAt
+	} else if t.EffectiveInspectionID != nil {
+		var insp struct{ ConfirmedAt *time.Time }
+		if err := tx.Model(&laboratory.Inspection{}).Select("confirmed_at").Where("id=?", *t.EffectiveInspectionID).Take(&insp).Error; err == nil {
+			confirmedAt = insp.ConfirmedAt
+		}
+	}
+	if reason := ticketOrderReason(*t, confirmedAt, snap); isTicketTimeWarning(reason) {
+		extra = append(extra, "时间提醒："+reason)
+	}
+
 	t.TicketID = &ticket.ID
-	return "关联磅单 " + ticketSiteCode + " / " + ticketNo, nil
+	desc := "关联磅单 " + ticketSiteCode + " / " + ticketNo
+	if len(extra) > 0 {
+		desc += "（" + strings.Join(extra, "；") + "）"
+	}
+	return desc, nil
 }
 
 func (r *Repository) Command(ctx context.Context, id int64, action string, in Command, e audit.Event) (Detail, error) {
@@ -507,11 +609,17 @@ func (r *Repository) Command(ctx context.Context, id int64, action string, in Co
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		permission := map[string]string{
 			"record-visual":     "grain-intake:visual",
+			"link-inspection":   "grain-intake:trip-edit",
+			"unlink-inspection": "grain-intake:trip-edit",
 			"confirm-unloading": "grain-intake:unload",
+			"revoke-unloading":  "grain-intake:unload",
 			"link-ticket":       "grain-intake:ticket",
+			"unlink-ticket":     "grain-intake:ticket",
 			"confirm-ticket":    "grain-intake:ticket",
 			"issue-permit":      "grain-intake:issue-permit",
 			"approve-permit":    "grain-intake:approve-permit",
+			"revoke-permit":     "grain-intake:issue-permit",
+			"cancel":            "grain-intake:trip-edit",
 			"confirm-exit":      "grain-intake:release",
 		}[action]
 		if permission == "" {
@@ -561,6 +669,9 @@ func (r *Repository) Command(ctx context.Context, id int64, action string, in Co
 			value, err = detail(tx, id)
 			return err
 		}
+		if t.CancelledAt != nil {
+			return fmt.Errorf("%w：本趟流转单已作废，不能继续办理。", ErrConflict)
+		}
 		if t.ExitedAt != nil {
 			return fmt.Errorf("%w：本趟已确认出厂，不能再次办理。请刷新查看最终记录。", ErrConflict)
 		}
@@ -571,8 +682,8 @@ func (r *Repository) Command(ctx context.Context, id int64, action string, in Co
 		if err != nil {
 			return err
 		}
-		if exists && (action == "confirm-unloading" || action == "link-ticket") {
-			return fmt.Errorf("%w：本趟已开具出门证，不能再更改卸货或磅单依据。请按出门证流程继续办理。", ErrConflict)
+		if exists && (action == "record-visual" || action == "link-inspection" || action == "unlink-inspection" || action == "confirm-unloading" || action == "revoke-unloading" || action == "link-ticket") {
+			return fmt.Errorf("%w：本趟已开具出门证，请先撤回出门证后再修改检验、卸货或磅单依据。", ErrConflict)
 		}
 		now, actor := time.Now().UTC(), e.Metadata.ActorID
 		description := ""
@@ -581,90 +692,174 @@ func (r *Repository) Command(ctx context.Context, id int64, action string, in Co
 			if t.InspectionMethod != "visual" {
 				return fmt.Errorf("%w：本趟检验方式是化验，不能记录目测结果。请由化验员录入化验单。", ErrConflict)
 			}
-			if t.VisualInspectedAt != nil {
-				return fmt.Errorf("%w：目测结果已经登记，不能重复记录。如需更正，请联系管理员核查。", ErrConflict)
-			}
-			if t.UnloadedAt != nil || t.TicketID != nil || exists {
-				return fmt.Errorf("%w：本趟已进入卸货、关联磅单或开证阶段，不能再补记目测结果。请按当前阶段继续办理。", ErrConflict)
-			}
-			if t.PartyCode == "" {
-				return fmt.Errorf("%w：尚未核实供应商，不能确认目测结果。请先在登记信息中选择供应商。", ErrConflict)
+			isUpdate := t.VisualInspectedAt != nil
+			if isUpdate && in.Reason == "" {
+				return fmt.Errorf("%w：更正目测结论请填写原因。", ErrInvalid)
 			}
 			t.VisualConclusion, t.VisualReason, t.VisualInspectedAt, t.VisualInspectedBy = in.Conclusion, in.Reason, &now, &actor
-			description = "记录目测结果：" + in.Conclusion + "；" + in.Reason
-		case "confirm-unloading":
-			i, err := effective(tx, t)
-			if err != nil {
+			if isUpdate {
+				description = "更正目测结果：" + in.Conclusion + "；原因：" + in.Reason
+			} else {
+				description = "记录目测结果：" + in.Conclusion
+				if in.Reason != "" {
+					description += "；" + in.Reason
+				}
+			}
+		case "link-inspection":
+			if t.InspectionMethod != "lab" {
+				return fmt.Errorf("%w：本趟检验方式为目测，不能关联化验单。", ErrConflict)
+			}
+			var activeCount int64
+			if err := tx.Model(&laboratory.Inspection{}).Where("trip_id=? AND status <> 'void'", id).Count(&activeCount).Error; err != nil {
 				return err
 			}
-			if i.Conclusion != "accept" {
-				return fmt.Errorf("%w：检验结论不是接收，不能确认卸货。请按拒收流程办理退厂。", ErrConflict)
+			if activeCount > 0 {
+				return fmt.Errorf("%w：本趟已存在有效化验单，请先解绑或作废原化验单后再重新关联。", ErrConflict)
 			}
+			var ins laboratory.Inspection
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", in.InspectionID).Take(&ins).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return ErrNotFound
+				}
+				return err
+			}
+			if ins.Status != "confirmed" || ins.TripID != nil {
+				return fmt.Errorf("%w：该化验单已作废或已绑定其他流转单。", ErrConflict)
+			}
+			if ins.SiteCode != t.SiteCode || ins.Plate != t.Plate {
+				return fmt.Errorf("%w：化验单与流转单的厂区或车牌不一致，不能关联。", ErrConflict)
+			}
+			if ins.Conclusion == "reject" && t.UnloadedAt != nil {
+				return fmt.Errorf("%w：本趟已确认卸粮，不能关联拒收化验单；请先撤回卸粮。", ErrConflict)
+			}
+			if err := tx.Model(&laboratory.Inspection{}).Where("id=?", ins.ID).Updates(map[string]any{
+				"trip_id":    id,
+				"version":    gorm.Expr("version+1"),
+				"updated_at": now,
+			}).Error; err != nil {
+				return err
+			}
+			t.EffectiveInspectionID = &ins.ID
+			t.EffectiveSelectedAt = &now
+			t.EffectiveSelectedBy = &actor
+			description = "关联独立化验单 " + ins.Number
+		case "unlink-inspection":
+			if t.EffectiveInspectionID == nil {
+				return fmt.Errorf("%w：本趟当前未绑定化验单。", ErrConflict)
+			}
+			var ins laboratory.Inspection
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", *t.EffectiveInspectionID).Take(&ins).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&laboratory.Inspection{}).Where("id=?", ins.ID).Updates(map[string]any{
+				"trip_id":    nil,
+				"version":    gorm.Expr("version+1"),
+				"updated_at": now,
+			}).Error; err != nil {
+				return err
+			}
+			t.EffectiveInspectionID = nil
+			t.EffectiveSelectedAt = nil
+			t.EffectiveSelectedBy = nil
+			description = "解绑化验单 " + ins.Number + "：" + in.Reason
+		case "confirm-unloading":
 			if t.UnloadedAt != nil {
-				return fmt.Errorf("%w：卸货已经确认，不能重复提交。请刷新查看已记录的实际卸货地点和时间。", ErrConflict)
+				oldLoc := t.UnloadingLocation
+				t.UnloadingLocation = in.Location
+				t.UnloadedAt = &now
+				t.UnloadedBy = &actor
+				description = "更正卸货地点：" + oldLoc + " → " + in.Location
+			} else {
+				t.UnloadingLocation = in.Location
+				t.UnloadedAt = &now
+				t.UnloadedBy = &actor
+				description = "确认卸货，实际地点：" + in.Location
 			}
-			t.UnloadingLocation = in.Location
-			t.UnloadedAt = &now
-			t.UnloadedBy = &actor
-			description = "确认卸货，实际地点：" + in.Location
+		case "revoke-unloading":
+			if t.UnloadedAt == nil {
+				return fmt.Errorf("%w：本趟尚未确认卸货。", ErrConflict)
+			}
+			oldLoc := t.UnloadingLocation
+			t.UnloadingLocation = ""
+			t.UnloadedAt = nil
+			t.UnloadedBy = nil
+			description = "撤回卸货确认（原地点：" + oldLoc + "）：" + in.Reason
 		case "link-ticket":
-			description, err = linkTicket(tx, &t, in.TicketSiteCode, in.TicketNo)
+			description, err = linkTicket(tx, &t, in.TicketSiteCode, in.TicketNo, in.SyncFromTicket)
 			if err != nil {
 				return err
 			}
 			t.TicketConfirmedAt = &now
 			t.TicketConfirmedBy = &actor
+		case "unlink-ticket":
+			if t.TicketID == nil {
+				return fmt.Errorf("%w：本趟尚未关联磅单。", ErrConflict)
+			}
+			var ticketNo string
+			_ = tx.Table("wb_cloud_ticket").Select("ticket_no").Where("id=?", *t.TicketID).Scan(&ticketNo).Error
+			if exists {
+				if err := tx.Table("grain_exit_permit").Where("trip_id=? AND status <> 'revoked'", id).Updates(map[string]any{
+					"status":        "revoked",
+					"revoked_by":    actor,
+					"revoked_at":    now,
+					"revoke_reason": "解绑磅单自动撤回：" + in.Reason,
+					"version":       gorm.Expr("version+1"),
+				}).Error; err != nil {
+					return err
+				}
+			}
+			t.TicketID = nil
+			t.TicketConfirmedAt = nil
+			t.TicketConfirmedBy = nil
+			description = "解绑磅单 " + ticketNo + "：" + in.Reason
 		case "confirm-ticket":
 			if t.TicketID == nil {
-				return fmt.Errorf("%w：本趟尚未关联过磅单，无法确认。请等待过磅单同步并完成关联。", ErrConflict)
+				return fmt.Errorf("%w：本趟尚未关联过磅单，无法确认。请先关联过磅单。", ErrConflict)
 			}
 			var ticket struct{ Status string }
 			if err := tx.Table("wb_cloud_ticket").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", *t.TicketID).Take(&ticket).Error; err != nil {
 				return err
 			}
 			if ticket.Status != "valid" {
-				return fmt.Errorf("%w：关联的过磅单已作废，不能确认。请重新关联有效磅单；如已开证，请联系管理员核查。", ErrConflict)
+				return fmt.Errorf("%w：关联的过磅单已作废，请重新关联有效磅单。", ErrConflict)
 			}
 			t.TicketConfirmedAt = &now
 			t.TicketConfirmedBy = &actor
 			description = "确认过磅单关联"
 		case "issue-permit":
 			if exists {
-				return fmt.Errorf("%w：本趟已开具出门证，不能重复开证。请到出门证页继续审批或等待门卫放行。", ErrConflict)
-			}
-			if t.TicketConfirmedAt == nil {
-				return fmt.Errorf("%w：过磅单尚未确认关联，不能开证。请先在“卸货与磅单”页核对并确认过磅单关联。", ErrConflict)
+				return fmt.Errorf("%w：本趟已开具出门证，不能重复开证。", ErrConflict)
 			}
 			_, err := ready(tx, t)
 			if err != nil {
 				return err
-			}
-			if reason, err := loadTicketOrderReason(tx, t); err != nil {
-				return err
-			} else if reason != "" {
-				return ticketOrderConflict(reason)
 			}
 			number, err := nextNumber(tx, "grain-permit", "CM")
 			if err != nil {
 				return err
 			}
+			autoApprove := in.AutoApprove == nil || *in.AutoApprove
 			p := Permit{Number: number, TripID: id, Version: 1, Status: "pending", InspectionID: t.EffectiveInspectionID, TicketID: *t.TicketID, CreatedBy: actor, CreatedAt: now}
+			if autoApprove {
+				p.Status = "approved"
+				p.ApprovedBy = &actor
+				p.ApprovedAt = &now
+			}
 			if err := tx.Create(&p).Error; err != nil {
 				return err
 			}
-			description = "开具出门证 " + number
+			if autoApprove {
+				description = "一键开具出门证 " + number
+			} else {
+				description = "开具出门证 " + number
+			}
 		case "approve-permit":
 			_, err := ready(tx, t)
 			if err != nil {
 				return err
 			}
-			if reason, err := loadTicketOrderReason(tx, t); err != nil {
-				return err
-			} else if reason != "" {
-				return ticketOrderConflict(reason)
-			}
 			var p Permit
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("trip_id=?", id).Take(&p).Error; err != nil {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("trip_id=? AND status <> 'revoked'", id).Take(&p).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					return fmt.Errorf("%w：本趟尚未开具出门证，无法审批。请先完成开证。", ErrConflict)
 				}
@@ -684,6 +879,55 @@ func (r *Repository) Command(ctx context.Context, id int64, action string, in Co
 				return err
 			}
 			description = "审批出门证 " + p.Number
+		case "revoke-permit":
+			var p Permit
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("trip_id=? AND status <> 'revoked'", id).Take(&p).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return fmt.Errorf("%w：当前没有可撤回的有效出门证。", ErrConflict)
+				}
+				return err
+			}
+			if err := tx.Table("grain_exit_permit").Where("id=?", p.ID).Updates(map[string]any{
+				"status":        "revoked",
+				"revoked_by":    actor,
+				"revoked_at":    now,
+				"revoke_reason": in.Reason,
+				"version":       gorm.Expr("version+1"),
+			}).Error; err != nil {
+				return err
+			}
+			description = "撤回出门证 " + p.Number + "：" + in.Reason
+		case "cancel":
+			if exists {
+				if err := tx.Table("grain_exit_permit").Where("trip_id=? AND status <> 'revoked'", id).Updates(map[string]any{
+					"status":        "revoked",
+					"revoked_by":    actor,
+					"revoked_at":    now,
+					"revoke_reason": "流转单作废自动撤回：" + in.Reason,
+					"version":       gorm.Expr("version+1"),
+				}).Error; err != nil {
+					return err
+				}
+			}
+			if t.EffectiveInspectionID != nil {
+				if err := tx.Model(&laboratory.Inspection{}).Where("id=?", *t.EffectiveInspectionID).Updates(map[string]any{
+					"trip_id":    nil,
+					"version":    gorm.Expr("version+1"),
+					"updated_at": now,
+				}).Error; err != nil {
+					return err
+				}
+				t.EffectiveInspectionID = nil
+				t.EffectiveSelectedAt = nil
+				t.EffectiveSelectedBy = nil
+			}
+			t.TicketID = nil
+			t.TicketConfirmedAt = nil
+			t.TicketConfirmedBy = nil
+			t.CancelledAt = &now
+			t.CancelledBy = &actor
+			t.CancelReason = in.Reason
+			description = "作废流转单：" + in.Reason
 		case "confirm-exit":
 			i, err := effective(tx, t)
 			if err != nil {
@@ -691,10 +935,10 @@ func (r *Repository) Command(ctx context.Context, id int64, action string, in Co
 			}
 			if in.Basis == "rejection" {
 				if exists {
-					return fmt.Errorf("%w：本趟已开具出门证，不能按拒收依据出厂。请按正常出门证流程办理。", ErrConflict)
+					return fmt.Errorf("%w：本趟已开具出门证，不能按拒收依据出厂。请先撤回出门证或按正常出门证流程办理。", ErrConflict)
 				}
 				if t.TicketID != nil || t.UnloadedAt != nil {
-					return fmt.Errorf("%w：本趟已关联磅单或确认卸货，不能按拒收依据出厂。请核对实际流程后联系管理员处理。", ErrConflict)
+					return fmt.Errorf("%w：本趟已关联磅单或确认卸货，请先解绑磅单或撤回卸货后再按拒收依据出厂。", ErrConflict)
 				}
 				if i.Conclusion != "reject" {
 					return fmt.Errorf("%w：当前检验结论不是拒收，不能按拒收依据出厂。请核对检验结果。", ErrConflict)
@@ -711,20 +955,20 @@ func (r *Repository) Command(ctx context.Context, id int64, action string, in Co
 					return err
 				}
 				var p Permit
-				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("trip_id=?", id).Take(&p).Error; err != nil {
+				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("trip_id=? AND status <> 'revoked'", id).Take(&p).Error; err != nil {
 					if errors.Is(err, gorm.ErrRecordNotFound) {
-						return fmt.Errorf("%w：本趟尚未开具出门证，不能确认出厂。请先完成开证和审批。", ErrConflict)
+						return fmt.Errorf("%w：本趟尚未开具出门证，不能确认出厂。请先完成开证。", ErrConflict)
 					}
 					return err
 				}
 				if p.Status != "approved" {
-					return fmt.Errorf("%w：出门证尚未审批，不能确认出厂。请先完成审批。", ErrConflict)
+					return fmt.Errorf("%w：出门证尚未生效，不能确认出厂。", ErrConflict)
 				}
 				if p.ID != in.PermitID {
 					return fmt.Errorf("%w：出门证已变化，不能确认出厂。请刷新后重新核对。", ErrConflict)
 				}
 				if !sameInspection(p.InspectionID, t.EffectiveInspectionID) || p.TicketID != *t.TicketID {
-					return fmt.Errorf("%w：出门证依据与当前化验或磅单不一致，不能确认出厂。请刷新核查后重新开证。", ErrConflict)
+					return fmt.Errorf("%w：出门证依据与当前化验或磅单不一致，请撤回出门证后重新开证。", ErrConflict)
 				}
 				description = "核验出门证 " + p.Number + "，确认出厂"
 			} else {
@@ -784,8 +1028,8 @@ func (r *Repository) TicketCandidates(ctx context.Context, actor, tripID int64) 
 		}
 		if err := tx.Table("wb_cloud_ticket w").
 			Select("w.issued_site_code AS site_code, w.ticket_no, w.plate, w.material_code, w.party_code, w.snapshot, w.issued_at, w.final_net_milli_tonne").
-			Joins("LEFT JOIN grain_trip linked ON linked.ticket_id=w.id").
-			Where("w.status='valid' AND w.direction='inbound' AND w.site_code=? AND w.plate=? AND w.material_code=? AND w.party_code=? AND linked.id IS NULL", t.SiteCode, t.Plate, t.MaterialCode, t.PartyCode).
+			Joins("LEFT JOIN grain_trip linked ON linked.ticket_id=w.id AND linked.cancelled_at IS NULL").
+			Where("w.status='valid' AND w.direction='inbound' AND w.site_code=? AND w.plate=? AND linked.id IS NULL", t.SiteCode, t.Plate).
 			Order("w.issued_at DESC, w.id DESC").
 			Limit(200).
 			Scan(&rows).Error; err != nil {
@@ -796,16 +1040,24 @@ func (r *Repository) TicketCandidates(ctx context.Context, actor, tripID int64) 
 			if err := json.Unmarshal([]byte(row.Snapshot), &snap); err != nil {
 				return err
 			}
+			var differences []string
+			if row.MaterialCode != t.MaterialCode {
+				differences = append(differences, "粮种不同（磅单："+snap.MaterialName+"）")
+			}
+			if row.PartyCode != "" && t.PartyCode != "" && row.PartyCode != t.PartyCode {
+				differences = append(differences, "供应商不同（磅单："+snap.PartyName+"）")
+			}
+			var timeWarn string
+			if reason := ticketOrderReason(t, confirmedAt, snap); isTicketTimeWarning(reason) {
+				timeWarn = reason
+			}
 			candidate := TicketCandidate{
 				SiteCode: row.SiteCode, TicketNo: row.TicketNo, Plate: row.Plate,
 				MaterialCode: row.MaterialCode, MaterialName: snap.MaterialName,
 				PartyCode: row.PartyCode, PartyName: snap.PartyName,
 				FinalGross: snap.FinalGross, FinalTare: snap.FinalTare, FinalNet: snap.FinalNet, FinalNetMilliTonne: row.FinalNetMilliTonne,
 				FirstConfirmedAt: snap.FirstConfirmedAt, SecondConfirmedAt: snap.SecondConfirmedAt, IssuedAt: row.IssuedAt,
-				Linkable: true,
-			}
-			if reason := ticketLinkReason(t, confirmedAt, snap); reason != "" {
-				candidate.Linkable, candidate.Reason = false, reason
+				Linkable: true, Differences: differences, TimeWarning: timeWarn,
 			}
 			candidates = append(candidates, candidate)
 		}

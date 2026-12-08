@@ -113,7 +113,10 @@ export default function GuardExitCheckScreen() {
   const listCount = tab === 'permit' ? permitItems.length : rejectionItems.length;
 
   const basisDetail = basisQuery.data;
-  const hasHoldWarning = Boolean(basisDetail?.ticketWarning);
+  const ticketInvalid =
+    tab === 'permit' && Boolean(basisDetail?.ticket && basisDetail.ticket.status !== 'valid');
+  const tripCancelled = Boolean(basisDetail?.trip.cancelledAt);
+  const hasHoldWarning = ticketInvalid || tripCancelled;
   const canRelease =
     Boolean(basisDetail) &&
     !hasHoldWarning &&

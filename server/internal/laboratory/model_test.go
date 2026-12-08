@@ -13,7 +13,6 @@ func TestConfirmationValidation(t *testing.T) {
 	}{
 		{"missing site", func(v *Input) { v.SiteCode = "" }},
 		{"missing conclusion", func(v *Input) { v.Conclusion = "" }},
-		{"missing supplier", func(v *Input) { v.PartyCode = "" }},
 		{"missing moisture", func(v *Input) { v.Moisture = "" }},
 		{"missing capacity", func(v *Input) { v.BulkDensity = "" }},
 		{"reject without reason", func(v *Input) { v.Conclusion = "reject" }},
@@ -32,6 +31,13 @@ func TestConfirmationValidation(t *testing.T) {
 				t.Fatal("invalid confirmation accepted")
 			}
 		})
+	}
+}
+
+func TestPartyCodeIsOptionalForConfirmation(t *testing.T) {
+	value := Input{SiteCode: "F001", Plate: "晋A12345", MaterialCode: "M1", Moisture: "14.10", BulkDensity: "750", Conclusion: "accept"}
+	if err := value.validate(true); err != nil {
+		t.Fatalf("partyCode should be optional for standalone/decoupled inspection: %v", err)
 	}
 }
 
