@@ -5,7 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider, useTheme } from '@/design-system';
-import { ErrorBoundary, LoadingState } from '@/components/feedback';
+import { ErrorBoundary, LoadingState, ToastProvider } from '@/components/feedback';
 import { ScreenScaffold } from '@/components/shared';
 import { queryClient } from '@/lib/query';
 import { logger } from '@/services/logger';
@@ -100,7 +100,9 @@ export default function RootLayout() {
           }}
         >
           <QueryClientProvider client={queryClient}>
-            <RootNavigator />
+            <ToastProvider>
+              <RootNavigator />
+            </ToastProvider>
           </QueryClientProvider>
         </ErrorBoundary>
       </ThemeProvider>

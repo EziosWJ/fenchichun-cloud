@@ -579,6 +579,8 @@ func writeError(c *gin.Context, err error) {
 		platformhttp.TemporaryUnavailable(c)
 	case errors.Is(err, ErrNotFound):
 		platformhttp.WriteError(c, http.StatusOK, platformhttp.CodeNotFound, ErrNotFound.Error(), nil)
+	case errors.Is(err, ErrRoleConflict):
+		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrRoleConflict.Error(), nil)
 	case errors.Is(err, ErrInvalid), errors.Is(err, ErrConflict), errors.Is(err, ErrBuiltin), errors.Is(err, ErrOldPassword):
 		platformhttp.WriteError(c, http.StatusOK, platformhttp.CodeBadRequest, err.Error(), nil)
 	default:

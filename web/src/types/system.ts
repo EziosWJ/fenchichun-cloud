@@ -129,6 +129,7 @@ export interface DeptRecord {
   deptName: string;
   deptCode: string;
   leader?: string | null;
+  leaderUserId?: number | null;
   phone?: string | null;
   email?: string | null;
   sortOrder: number;
@@ -160,6 +161,7 @@ export interface DeptInput {
   deptName: string;
   deptCode: string;
   leader?: string;
+  leaderUserId?: number | null;
   phone?: string;
   email?: string;
   sortOrder: number;

@@ -367,6 +367,7 @@ func (emptyUserStore) UsernameExists(context.Context, string, int64) (bool, erro
 }
 func (emptyUserStore) DeptExists(context.Context, int64) (bool, error)   { return false, nil }
 func (emptyUserStore) RolesExist(context.Context, []int64) (bool, error) { return false, nil }
+func (emptyUserStore) RoleCodesByIDs(context.Context, []int64) ([]string, error) { return nil, nil }
 func (emptyUserStore) Create(context.Context, usermgmt.User, usermgmt.AuditEvent) (usermgmt.User, error) {
 	return usermgmt.User{}, nil
 }

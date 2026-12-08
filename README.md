@@ -145,3 +145,4 @@ pnpm dev   # 默认 http://localhost:5173
 - 原粮入厂见 [当前实现](docs/requirements/grain-intake-implementation.md)、[厂云协同接口](docs/requirements/grain-intake-collaboration-api.md)、[状态机和验收](docs/requirements/grain-intake-state-machine.md) 及 [目测规则](docs/requirements/material-inspection-method.md)。
 - 小程序开发见 [小程序 README](miniprogram/README.md)，现场试用见 [试用方案](docs/requirements/miniprogram-grain-intake-plan.md)。
 - 总部查询和统计见 [云端过磅业务](docs/requirements/weighbridge-cloud-spec.md) 与 [统计及分析口径](docs/requirements/analytics-spec.md)。
+- 业财一体化见 [规格说明书](docs/requirements/finance-integration-spec.md) 与 [API 契约](docs/requirements/finance-integration-api.md)。

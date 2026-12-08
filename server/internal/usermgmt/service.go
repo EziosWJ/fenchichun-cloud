@@ -107,10 +107,31 @@ func (s *Service) AssignUserRoles(ctx context.Context, m AuditMetadata, id int64
 	if !ok {
 		return ErrNotFound
 	}
+	codes, e := s.store.RoleCodesByIDs(ctx, ids)
+	if e != nil {
+		return e
+	}
+	if hasConflictingRoles(codes) {
+		return ErrRoleConflict
+	}
 	if e = s.store.AssignRoles(ctx, id, ids, event(m, "user.roles", "user", id, "分配用户角色")); e != nil {
 		return e
 	}
 	return nil
+}
+
+func hasConflictingRoles(codes []string) bool {
+	has := make(map[string]bool, len(codes))
+	for _, code := range codes {
+		has[strings.ToUpper(strings.TrimSpace(code))] = true
+	}
+	if has["CASHIER"] && has["FINANCE"] {
+		return true
+	}
+	if has["CASHIER"] && has["BOSS"] {
+		return true
+	}
+	return false
 }
 func (s *Service) ResetUserPassword(ctx context.Context, m AuditMetadata, id int64) (ResetPasswordResult, error) {
 	if _, e := s.store.Find(ctx, id); e != nil {

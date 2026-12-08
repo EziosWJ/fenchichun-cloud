@@ -5,6 +5,8 @@ export type { CardProps } from './Card';
 export { cn } from './cn';
 export { Input } from './Input';
 export type { InputProps } from './Input';
+export { SegmentedControl } from './SegmentedControl';
+export type { SegmentedControlProps, SegmentedOption } from './SegmentedControl';
 export { Separator } from './Separator';
 export type { SeparatorProps } from './Separator';
 export { Text } from './Text';

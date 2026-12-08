@@ -58,7 +58,7 @@ func (r *Repository) Create(c context.Context, v Dept, e AuditEvent) (Dept, erro
 }
 func (r *Repository) Update(c context.Context, v Dept, e AuditEvent) (Dept, error) {
 	err := r.db.WithContext(c).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&Dept{}).Where("id=? AND deleted=0", v.ID).Updates(map[string]any{"parent_id": v.ParentID, "dept_name": v.DeptName, "dept_code": v.DeptCode, "leader": v.Leader, "phone": v.Phone, "email": v.Email, "sort_order": v.SortOrder, "status": v.Status, "remark": v.Remark}).Error; err != nil {
+		if err := tx.Model(&Dept{}).Where("id=? AND deleted=0", v.ID).Updates(map[string]any{"parent_id": v.ParentID, "dept_name": v.DeptName, "dept_code": v.DeptCode, "leader": v.Leader, "leader_user_id": v.LeaderUserID, "phone": v.Phone, "email": v.Email, "sort_order": v.SortOrder, "status": v.Status, "remark": v.Remark}).Error; err != nil {
 			return err
 		}
 		return audit.RecordOn(c, tx, e)

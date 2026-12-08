@@ -18,8 +18,9 @@ var (
 	ErrNotFound    = errors.New("数据不存在")
 	ErrBuiltin     = errors.New("内置用户禁止删除")
 	ErrConflict    = errors.New("数据已存在")
-	ErrInvalid     = errors.New("参数错误")
-	ErrOldPassword = errors.New("旧密码错误")
+	ErrInvalid      = errors.New("参数错误")
+	ErrOldPassword  = errors.New("旧密码错误")
+	ErrRoleConflict = errors.New("存在互斥角色，禁止同时分配")
 )
 
 type User struct {
@@ -91,6 +92,7 @@ type Store interface {
 	UsernameExists(context.Context, string, int64) (bool, error)
 	DeptExists(context.Context, int64) (bool, error)
 	RolesExist(context.Context, []int64) (bool, error)
+	RoleCodesByIDs(context.Context, []int64) ([]string, error)
 	Create(context.Context, User, AuditEvent) (User, error)
 	Update(context.Context, User, bool, AuditEvent) error
 	Delete(context.Context, int64, AuditEvent) error

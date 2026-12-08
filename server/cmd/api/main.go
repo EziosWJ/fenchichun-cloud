@@ -19,6 +19,7 @@ import (
 	"fenchichun.local/server/internal/dept"
 	"fenchichun.local/server/internal/dictionary"
 	"fenchichun.local/server/internal/filemgmt"
+	"fenchichun.local/server/internal/finance"
 	"fenchichun.local/server/internal/grainintake"
 	"fenchichun.local/server/internal/grainoutbound"
 	"fenchichun.local/server/internal/granary"
@@ -33,6 +34,7 @@ import (
 	"fenchichun.local/server/internal/sysconfig"
 	"fenchichun.local/server/internal/usermgmt"
 	"fenchichun.local/server/internal/weighbridge"
+	"fenchichun.local/server/internal/workflow"
 )
 
 const defaultUserPassword = "admin123"
@@ -128,6 +130,16 @@ func main() {
 
 	weighService := weighbridge.NewService(weighbridge.NewRepository(database.GORM))
 
+	workflowService := workflow.NewService(workflow.NewRepository(database.GORM))
+	bizNotifier := businessNotifier{repo: notificationRepository}
+	workflowService.SetNotifier(bizNotifier)
+	financeRepo := finance.NewRepository(database.GORM)
+	financeService := finance.NewService(financeRepo, workflowService)
+	financeService.SetM2Store(financeRepo)
+	financeService.SetNotifier(bizNotifier)
+	workflowService.SetCallback(financeService)
+	workflowService.SetRiskContextLoader(financeService)
+
 	application, err := app.New(*cfg, database, app.Dependencies{
 		Auth:         authService,
 		RBAC:         rbacService,
@@ -148,6 +160,8 @@ func main() {
 		Weighbridge:  weighbridge.NewHandler(weighService),
 		Outbound:     grainoutbound.NewHandler(database.GORM),
 		Patrol:       patrol.NewHandler(database.GORM),
+		Workflow:     workflow.NewHandler(workflowService),
+		Finance:      finance.NewHandler(financeService),
 	})
 	if err != nil {
 		slog.Error("build application", "error", err)
@@ -164,6 +178,10 @@ func main() {
 		close(monitoringDone)
 	}
 	defer stopMonitoring()
+
+	reminderCtx, stopReminder := context.WithCancel(context.Background())
+	defer stopReminder()
+	financeService.StartReminderLoop(reminderCtx)
 
 	server := &http.Server{
 		Addr:              cfg.HTTP.Address,
@@ -222,4 +240,22 @@ func newAuthService(database *platformdatabase.Database, jwtConfig config.JWTCon
 		return nil, fmt.Errorf("build login guard: %w", err)
 	}
 	return auth.NewService(auth.NewRepository(database.GORM), tokens, loginGuard)
+}
+
+type businessNotifier struct {
+	repo *notification.Repository
+}
+
+func (n businessNotifier) NotifyUsers(ctx context.Context, actorID int64, userIDs []int64, title, content string) {
+	if n.repo == nil || len(userIDs) == 0 {
+		return
+	}
+	if err := n.repo.Publish(ctx, actorID, notification.PublishInput{
+		Title:    title,
+		Content:  content,
+		JumpPath: "/finance/approvals",
+		UserIDs:  userIDs,
+	}, notification.SourceBusiness); err != nil {
+		slog.Warn("publish workflow notification failed", "error", err)
+	}
 }

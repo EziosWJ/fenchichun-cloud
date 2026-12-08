@@ -34,7 +34,7 @@ func CORS(config CORSConfig) gin.HandlerFunc {
 		allowAnyOrigin = true
 	}
 	allowedMethods := strings.Join(orDefault(config.AllowedMethods, []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}), ", ")
-	allowedHeaders := strings.Join(orDefault(config.AllowedHeaders, []string{"Authorization", "Content-Type", RequestIDHeader}), ", ")
+	allowedHeaders := strings.Join(orDefault(config.AllowedHeaders, []string{"Authorization", "Content-Type", RequestIDHeader, "Idempotency-Key"}), ", ")
 	exposedHeaders := strings.Join(orDefault(config.ExposedHeaders, []string{RequestIDHeader}), ", ")
 
 	return func(c *gin.Context) {

@@ -14,6 +14,7 @@ import (
 	"fenchichun.local/server/internal/dept"
 	"fenchichun.local/server/internal/dictionary"
 	"fenchichun.local/server/internal/filemgmt"
+	"fenchichun.local/server/internal/finance"
 	"fenchichun.local/server/internal/grainintake"
 	"fenchichun.local/server/internal/grainoutbound"
 	"fenchichun.local/server/internal/granary"
@@ -29,6 +30,7 @@ import (
 	"fenchichun.local/server/internal/usermgmt"
 	"fenchichun.local/server/internal/webui"
 	"fenchichun.local/server/internal/weighbridge"
+	"fenchichun.local/server/internal/workflow"
 )
 
 // Dependencies holds the named business services the HTTP application assembles.
@@ -54,6 +56,8 @@ type Dependencies struct {
 	MiniProgram  *miniprogram.Handler
 	Outbound     *grainoutbound.Handler
 	Patrol       *patrol.Handler
+	Workflow     *workflow.Handler
+	Finance      *finance.Handler
 }
 
 // Application is the assembled HTTP application and its process logger.
@@ -120,6 +124,14 @@ func New(cfg config.Config, readiness platformhttp.ReadinessChecker, deps Depend
 
 	if deps.Patrol != nil {
 		deps.Patrol.Register(authenticated)
+	}
+
+	if deps.Workflow != nil {
+		deps.Workflow.Register(authenticated)
+	}
+
+	if deps.Finance != nil {
+		deps.Finance.Register(authenticated)
 	}
 
 	if deps.Laboratory != nil {

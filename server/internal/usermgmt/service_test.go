@@ -12,6 +12,7 @@ type fake struct {
 	u         User
 	revoked   bool
 	roles     []int64
+	roleCodes map[int64]string
 	avatar    *string
 	auditErr  error
 	lastEvent AuditEvent
@@ -28,7 +29,19 @@ func (f *fake) Find(_ context.Context, id int64) (*User, error) {
 }
 func (f *fake) UsernameExists(context.Context, string, int64) (bool, error) { return false, nil }
 func (f *fake) DeptExists(context.Context, int64) (bool, error)             { return true, nil }
-func (f *fake) RolesExist(context.Context, []int64) (bool, error)           { return true, nil }
+func (f *fake) RolesExist(context.Context, []int64) (bool, error) { return true, nil }
+func (f *fake) RoleCodesByIDs(_ context.Context, ids []int64) ([]string, error) {
+	if len(f.roleCodes) == 0 {
+		return nil, nil
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if code, ok := f.roleCodes[id]; ok {
+			out = append(out, code)
+		}
+	}
+	return out, nil
+}
 func (f *fake) Create(_ context.Context, u User, e AuditEvent) (User, error) {
 	if f.auditErr != nil {
 		return u, f.auditErr
@@ -217,6 +230,28 @@ func TestWriteRollsBackWhenAuditFails(t *testing.T) {
 			t.Fatal("avatar must roll back when audit fails")
 		}
 	})
+}
+
+func TestAssignUserRolesMutex(t *testing.T) {
+	s, _ := NewService(&fake{
+		u: User{ID: 1, Status: 1},
+		roleCodes: map[int64]string{
+			1: "CASHIER",
+			2: "FINANCE",
+			3: "BOSS",
+			4: "BIZ_STAFF",
+		},
+	}, "default123")
+	ctx, meta := context.Background(), AuditMetadata{ActorID: 9}
+	if err := s.AssignUserRoles(ctx, meta, 1, []int64{1, 2}); !errors.Is(err, ErrRoleConflict) {
+		t.Fatalf("expected ErrRoleConflict for CASHIER+FINANCE, got %v", err)
+	}
+	if err := s.AssignUserRoles(ctx, meta, 1, []int64{1, 3}); !errors.Is(err, ErrRoleConflict) {
+		t.Fatalf("expected ErrRoleConflict for CASHIER+BOSS, got %v", err)
+	}
+	if err := s.AssignUserRoles(ctx, meta, 1, []int64{1, 4}); err != nil {
+		t.Fatalf("unexpected error for CASHIER+BIZ_STAFF: %v", err)
+	}
 }
 
 func TestBatchDeleteWritesOneAuditEvent(t *testing.T) {

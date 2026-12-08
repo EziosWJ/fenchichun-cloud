@@ -60,7 +60,8 @@ type request struct {
 	ParentID  *int64  `json:"parentId"`
 	DeptName  string  `json:"deptName"`
 	DeptCode  string  `json:"deptCode"`
-	Leader    *string `json:"leader"`
+	Leader       *string `json:"leader"`
+	LeaderUserID *int64  `json:"leaderUserId"`
 	Phone     *string `json:"phone"`
 	Email     *string `json:"email"`
 	Remark    *string `json:"remark"`
@@ -264,7 +265,10 @@ func (r request) input() (Input, map[string]string) {
 			fields["email"] = "邮箱格式不正确"
 		}
 	}
-	return Input{ParentID: iv64(r.ParentID), DeptName: r.DeptName, DeptCode: r.DeptCode, Leader: r.Leader, Phone: r.Phone, Email: r.Email, Remark: r.Remark, SortOrder: iv(r.SortOrder, 0), Status: iv(r.Status, 1)}, fields
+	if r.LeaderUserID != nil && *r.LeaderUserID <= 0 {
+		fields["leaderUserId"] = "部门主管 ID 不合法"
+	}
+	return Input{ParentID: iv64(r.ParentID), DeptName: r.DeptName, DeptCode: r.DeptCode, Leader: r.Leader, LeaderUserID: r.LeaderUserID, Phone: r.Phone, Email: r.Email, Remark: r.Remark, SortOrder: iv(r.SortOrder, 0), Status: iv(r.Status, 1)}, fields
 }
 func iv64(v *int64) int64 {
 	if v == nil {

@@ -98,6 +98,9 @@ func TestCORSDefaultAndConfiguredOrigins(t *testing.T) {
 	if !strings.Contains(response.Header().Get("Access-Control-Allow-Headers"), "Authorization") {
 		t.Fatal("Bearer Authorization is not permitted by CORS")
 	}
+	if !strings.Contains(response.Header().Get("Access-Control-Allow-Headers"), "Idempotency-Key") {
+		t.Fatal("Idempotency-Key is not permitted by CORS")
+	}
 
 	strictRouter := gin.New()
 	strictRouter.Use(CORS(CORSConfig{AllowedOrigins: []string{"https://admin.example"}}))

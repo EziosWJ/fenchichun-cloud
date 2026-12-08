@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -46,12 +48,30 @@ type DirectionTotal struct {
 	NetMilliTonne int64  `json:"netMilliTonne"`
 }
 type ticketRow struct {
-	SiteCode   string
-	Status     string
-	Snapshot   string
-	VoidReason *string
-	VoidedBy   *string
-	VoidedAt   *time.Time
+	SiteCode                string
+	Status                  string
+	Snapshot                string
+	VoidReason              *string
+	VoidedBy                *string
+	VoidedAt                *time.Time
+	TicketNo                string
+	Plate                   string
+	Direction               string
+	MaterialCode            string
+	MaterialName            *string
+	MaterialSpec            *string
+	PartyCode               string
+	PartyName               *string
+	IssuedAt                time.Time
+	FinalGrossMilliTonne    *int64
+	FinalTareMilliTonne     *int64
+	FinalNetMilliTonne      int64
+	NetAdjustmentMilliTonne *int64
+	FirstConfirmedAt        *time.Time
+	SecondConfirmedAt       *time.Time
+	Driver                  *string
+	DriverPhone             *string
+	IssuerName              *string
 }
 
 func applyTicketFilter(tx *gorm.DB, q TicketQuery) *gorm.DB {
@@ -107,7 +127,11 @@ func (r *Repository) TicketPage(ctx context.Context, q TicketQuery) (TicketPage,
 		if err := base.Count(&page.Total).Error; err != nil {
 			return err
 		}
-		return base.Select("t.issued_site_code AS site_code, t.status, t.snapshot, t.void_reason, t.voided_by, t.voided_at").
+		return base.Select(`t.issued_site_code AS site_code, t.status, t.snapshot, t.void_reason, t.voided_by, t.voided_at,
+			t.ticket_no, t.plate, t.direction, t.material_code, t.material_name, t.material_spec,
+			t.party_code, t.party_name, t.issued_at,
+			t.final_gross_milli_tonne, t.final_tare_milli_tonne, t.final_net_milli_tonne, t.net_adjustment_milli_tonne,
+			t.first_confirmed_at, t.second_confirmed_at, t.driver, t.driver_phone, t.issuer_name`).
 			Order("t.issued_at DESC, t.id DESC").Limit(q.PageSize).Offset((q.Page - 1) * q.PageSize).Scan(&rows).Error
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
@@ -115,12 +139,81 @@ func (r *Repository) TicketPage(ctx context.Context, q TicketQuery) (TicketPage,
 	}
 	for _, row := range rows {
 		var t TicketSnapshot
-		if err := json.Unmarshal([]byte(row.Snapshot), &t); err != nil {
-			return TicketPage{}, err
+		if strings.TrimSpace(row.Snapshot) != "" {
+			if err := json.Unmarshal([]byte(row.Snapshot), &t); err != nil {
+				return TicketPage{}, err
+			}
 		}
+		fillTicketSnapshotFallback(&t, row)
 		page.Records = append(page.Records, TicketResult{SiteCode: row.SiteCode, Status: row.Status, Ticket: t, VoidReason: row.VoidReason, VoidedBy: row.VoidedBy, VoidedAt: row.VoidedAt})
 	}
 	return page, nil
+}
+
+func formatMilliTonneStr(v int64) string {
+	sign := ""
+	if v < 0 {
+		sign = "-"
+		v = -v
+	}
+	return fmt.Sprintf("%s%d.%03d", sign, v/1000, v%1000)
+}
+
+func fillTicketSnapshotFallback(t *TicketSnapshot, row ticketRow) {
+	if t.TicketNo == "" {
+		t.TicketNo = row.TicketNo
+	}
+	if t.Plate == "" {
+		t.Plate = row.Plate
+	}
+	if t.Direction == "" {
+		t.Direction = row.Direction
+	}
+	if t.MaterialCode == "" {
+		t.MaterialCode = row.MaterialCode
+	}
+	if t.MaterialName == "" && row.MaterialName != nil {
+		t.MaterialName = *row.MaterialName
+	}
+	if t.MaterialSpec == "" && row.MaterialSpec != nil {
+		t.MaterialSpec = *row.MaterialSpec
+	}
+	if t.PartyCode == "" {
+		t.PartyCode = row.PartyCode
+	}
+	if t.PartyName == "" && row.PartyName != nil {
+		t.PartyName = *row.PartyName
+	}
+	if t.IssuedAt.IsZero() && !row.IssuedAt.IsZero() {
+		t.IssuedAt = row.IssuedAt
+	}
+	if t.FirstConfirmedAt.IsZero() && row.FirstConfirmedAt != nil {
+		t.FirstConfirmedAt = *row.FirstConfirmedAt
+	}
+	if t.SecondConfirmedAt.IsZero() && row.SecondConfirmedAt != nil {
+		t.SecondConfirmedAt = *row.SecondConfirmedAt
+	}
+	if t.FinalGross == "" && row.FinalGrossMilliTonne != nil {
+		t.FinalGross = formatMilliTonneStr(*row.FinalGrossMilliTonne)
+	}
+	if t.FinalTare == "" && row.FinalTareMilliTonne != nil {
+		t.FinalTare = formatMilliTonneStr(*row.FinalTareMilliTonne)
+	}
+	if t.FinalNet == "" {
+		t.FinalNet = formatMilliTonneStr(row.FinalNetMilliTonne)
+	}
+	if t.NetAdjustment == "" && row.NetAdjustmentMilliTonne != nil {
+		t.NetAdjustment = formatMilliTonneStr(*row.NetAdjustmentMilliTonne)
+	}
+	if t.Driver == "" && row.Driver != nil {
+		t.Driver = *row.Driver
+	}
+	if t.DriverPhone == "" && row.DriverPhone != nil {
+		t.DriverPhone = *row.DriverPhone
+	}
+	if t.IssuerName == "" && row.IssuerName != nil {
+		t.IssuerName = *row.IssuerName
+	}
 }
 func (r *Repository) TicketTotals(ctx context.Context, q TicketQuery) ([]DirectionTotal, error) {
 	q.Status = "valid"

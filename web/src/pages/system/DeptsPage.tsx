@@ -33,6 +33,7 @@ import {
   setDeptStatus,
   updateDept,
 } from '../../features/depts/api';
+import { listUsers } from '../../features/users/api';
 import type { DeptInput, DeptRecord } from '../../types/system';
 import type { ColumnsType } from 'antd/es/table';
 
@@ -49,6 +50,10 @@ export default function DeptsPage() {
 
   const treeQuery = useQuery({ queryKey: queryKeys.depts.tree, queryFn: getDeptTree });
   const optionsQuery = useQuery({ queryKey: queryKeys.depts.options, queryFn: getDeptOptions });
+  const usersQuery = useQuery({
+    queryKey: ['system-dept-leader-users'],
+    queryFn: () => listUsers({ page: 1, pageSize: 200, status: 1 }),
+  });
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.depts.all });
@@ -98,6 +103,7 @@ export default function DeptsPage() {
       deptName: record.deptName,
       deptCode: record.deptCode,
       leader: record.leader ?? undefined,
+      leaderUserId: record.leaderUserId ?? null,
       phone: record.phone ?? undefined,
       email: record.email ?? undefined,
       sortOrder: record.sortOrder,
@@ -268,7 +274,20 @@ export default function DeptsPage() {
             <Input maxLength={50} disabled={Boolean(editing?.isBuiltin)} />
           </Form.Item>
           <Space size={12} wrap>
-            <Form.Item name="leader" label="负责人"><Input maxLength={50} /></Form.Item>
+            <Form.Item name="leaderUserId" label="部门主管（审批人）">
+              <Select
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder="选择部门主管用户"
+                style={{ width: 220 }}
+                options={(usersQuery.data?.items ?? []).map((u) => ({
+                  value: u.id,
+                  label: `${u.nickname} (${u.username})`,
+                }))}
+              />
+            </Form.Item>
+            <Form.Item name="leader" label="负责人文本"><Input maxLength={50} /></Form.Item>
             <Form.Item name="phone" label="联系电话"><Input maxLength={20} /></Form.Item>
             <Form.Item name="sortOrder" label="排序" rules={[{ required: true }]}><InputNumber min={0} max={9999} /></Form.Item>
           </Space>

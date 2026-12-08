@@ -29,7 +29,8 @@ type Dept struct {
 	ParentID   int64     `gorm:"column:parent_id" json:"parentId"`
 	DeptName   string    `gorm:"column:dept_name" json:"deptName"`
 	DeptCode   string    `gorm:"column:dept_code" json:"deptCode"`
-	Leader     *string   `gorm:"column:leader" json:"leader"`
+	Leader       *string   `gorm:"column:leader" json:"leader"`
+	LeaderUserID *int64    `gorm:"column:leader_user_id" json:"leaderUserId"`
 	Phone      *string   `gorm:"column:phone" json:"phone"`
 	Email      *string   `gorm:"column:email" json:"email"`
 	SortOrder  int       `gorm:"column:sort_order" json:"sortOrder"`
@@ -59,6 +60,7 @@ type Input struct {
 	ParentID                     int64
 	DeptName, DeptCode           string
 	Leader, Phone, Email, Remark *string
+	LeaderUserID                 *int64
 	SortOrder, Status            int
 }
 type Store interface {

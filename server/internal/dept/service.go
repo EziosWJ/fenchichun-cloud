@@ -166,7 +166,7 @@ func valid(v Input) error {
 	return nil
 }
 func from(v Input, id int64) Dept {
-	return Dept{ID: id, ParentID: v.ParentID, DeptName: v.DeptName, DeptCode: v.DeptCode, Leader: v.Leader, Phone: v.Phone, Email: v.Email, SortOrder: v.SortOrder, Status: v.Status, Remark: v.Remark}
+	return Dept{ID: id, ParentID: v.ParentID, DeptName: v.DeptName, DeptCode: v.DeptCode, Leader: v.Leader, LeaderUserID: v.LeaderUserID, Phone: v.Phone, Email: v.Email, SortOrder: v.SortOrder, Status: v.Status, Remark: v.Remark}
 }
 func (s *Service) parent(c context.Context, id, parent int64) error {
 	if parent == 0 {

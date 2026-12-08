@@ -147,7 +147,7 @@ func defaultValues() map[string]interface{} {
 		"swagger.enabled":                        false,
 		"cors.allowed_origins":                   []string{"*"},
 		"cors.allowed_methods":                   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		"cors.allowed_headers":                   []string{"Authorization", "Content-Type", "X-Request-ID"},
+		"cors.allowed_headers":                   []string{"Authorization", "Content-Type", "X-Request-ID", "Idempotency-Key"},
 		"cors.exposed_headers":                   []string{"X-Request-ID"},
 		"cors.max_age":                           "12h",
 		"cors.allow_credentials":                 false,

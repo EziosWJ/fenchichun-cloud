@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react-native';
 import { useBreakpoint, useThemeColors } from '@/design-system';
 import { Separator, Text } from '@/components/ui';
@@ -10,6 +11,10 @@ import {
   StatusBadge,
 } from '@/components/shared';
 import { EmptyState, OfflineBanner } from '@/components/feedback';
+import { fetchCashierQueue, fetchPendingApprovals } from '@/features/finance/api';
+import { fmtMoney } from '@/features/finance/format';
+import { fetchGrainTrips, formatGrainStageLabel } from '@/features/grain-intake/api';
+import { fetchWeighbridgeTickets, formatLocalDate } from '@/features/weighbridge/api';
 import { ModuleIcon } from '@/features/workspace/ModuleIcon';
 import {
   getAccessibleModules,
@@ -17,6 +22,7 @@ import {
   type AppModuleDefinition,
 } from '@/features/workspace/modules';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
+import { hasPermission, hasRole } from '@/services/permissions';
 import { useAuthStore } from '@/stores/auth';
 import { useWorkspaceStore } from '@/stores/workspace';
 
@@ -38,33 +44,6 @@ interface PendingTask {
   route: Href;
 }
 
-const SAMPLE_PENDING_TASKS: PendingTask[] = [
-  {
-    id: 'task-unload',
-    title: '晋J·88321 红高粱 · 等待 3 号仓卸粮确认',
-    meta: '晋中丰源粮行 · 首磅毛重 48.20 吨',
-    badge: '待卸粮',
-    tone: 'warning',
-    route: '/grain-intake/flow' as Href,
-  },
-  {
-    id: 'task-guard',
-    title: '晋J·62819 出厂核验 · 门卫放行待确认',
-    meta: '一厂磅单与出门证已关联 · 净重 31.45 吨',
-    badge: '待放行',
-    tone: 'info',
-    route: '/grain-intake/exit-check' as Href,
-  },
-  {
-    id: 'task-expense',
-    title: '张伟 · 一厂出差过路费报销 ¥640.00',
-    meta: '差旅交通 · 附电子发票 2 张',
-    badge: '待填报',
-    tone: 'brand',
-    route: '/finance/expense-form' as Href,
-  },
-];
-
 const TASK_DOT_CLASS: Record<PendingTask['tone'], string> = {
   warning: 'bg-warning',
   info: 'bg-info',
@@ -82,15 +61,150 @@ export default function WorkspaceScreen() {
   const { isOffline } = useNetworkStatus();
   const [refreshing, setRefreshing] = useState(false);
 
+  const canApprove =
+    hasRole(user, ['BOSS', 'ADMIN']) || hasPermission(permissions, ['finance:approvals']);
+  const canCashier =
+    hasRole(user, ['CASHIER', 'ADMIN']) || hasPermission(permissions, ['finance:cashier']);
+  const canGrain =
+    hasRole(user, ['STORE', 'GUARD', 'ADMIN']) || hasPermission(permissions, ['grain-intake:trips']);
+
+  const todayDate = useMemo(() => formatLocalDate(), []);
+
+  const wbTodayQuery = useQuery({
+    queryKey: ['app-home-wb-today', todayDate],
+    queryFn: () => fetchWeighbridgeTickets({ page: 1, pageSize: 1, from: todayDate, to: todayDate }),
+    enabled: Boolean(user),
+    retry: false,
+  });
+
+  const approvalsQuery = useQuery({
+    queryKey: ['app-home-approvals'],
+    queryFn: () => fetchPendingApprovals(1),
+    enabled: Boolean(user) && canApprove,
+    retry: false,
+  });
+
+  const cashierQuery = useQuery({
+    queryKey: ['app-home-cashier'],
+    queryFn: () => fetchCashierQueue(1),
+    enabled: Boolean(user) && canCashier,
+    retry: false,
+  });
+
+  const grainQuery = useQuery({
+    queryKey: ['app-home-grain'],
+    queryFn: () => fetchGrainTrips({ page: 1, pageSize: 5 }),
+    enabled: Boolean(user) && canGrain,
+    retry: false,
+  });
+
   const featuredModules = useMemo(
     () => getAccessibleModules(user, permissions).filter((item) => item.featuredOnWorkspace),
     [user, permissions],
   );
 
+  const activeGrainTrips = useMemo(
+    () => (grainQuery.data?.items ?? []).filter((t) => !t.exitedAt),
+    [grainQuery.data?.items],
+  );
+
+  const summaryStats = useMemo(() => {
+    const list: { key: string; label: string; value: number; route: Href }[] = [];
+    if (canApprove) {
+      list.push({
+        key: 'approvals',
+        label: '待我审批',
+        value: approvalsQuery.data?.total ?? 0,
+        route: '/finance/approvals' as Href,
+      });
+    }
+    if (canCashier) {
+      list.push({
+        key: 'cashier',
+        label: '待付队列',
+        value: cashierQuery.data?.total ?? 0,
+        route: '/finance/cashier' as Href,
+      });
+    }
+    if (canGrain) {
+      list.push({
+        key: 'grain',
+        label: '在场原粮',
+        value: activeGrainTrips.length,
+        route: '/grain-intake/flow' as Href,
+      });
+    }
+    list.push({
+      key: 'weighbridge',
+      label: '今日过磅',
+      value: wbTodayQuery.data?.total ?? 0,
+      route: '/weighbridge/records' as Href,
+    });
+    if (list.length < 3 && !canApprove) {
+      list.unshift({
+        key: 'requests',
+        label: '付款申请',
+        value: 0,
+        route: '/finance/requests' as Href,
+      });
+    }
+    return list.slice(0, 3);
+  }, [
+    canApprove,
+    canCashier,
+    canGrain,
+    approvalsQuery.data?.total,
+    cashierQuery.data?.total,
+    activeGrainTrips.length,
+    wbTodayQuery.data?.total,
+  ]);
+
+  const pendingTasks = useMemo<PendingTask[]>(() => {
+    const tasks: PendingTask[] = [];
+    for (const item of (approvalsQuery.data?.items ?? []).slice(0, 3)) {
+      const rc = item.riskContext;
+      tasks.push({
+        id: `wf-${item.taskId}`,
+        title: rc ? `${rc.partyName} · ¥${fmtMoney(rc.requestAmount)}` : `${item.nodeName} · 单据 #${item.bizId}`,
+        meta: rc ? `${rc.requestNo} · ${rc.applicantName} · ${rc.purpose}` : item.nodeName,
+        badge: '待审批',
+        tone: 'brand',
+        route: `/finance/requests/${item.bizId}?taskId=${item.taskId}` as Href,
+      });
+    }
+    for (const req of (cashierQuery.data?.items ?? []).slice(0, 2)) {
+      tasks.push({
+        id: `cashier-${req.id}`,
+        title: `${req.payeeNameSnapshot} · 待付 ¥${fmtMoney(Number(req.amount) - Number(req.paidAmount))}`,
+        meta: `${req.requestNo} · ${req.purpose}`,
+        badge: '待付款',
+        tone: 'info',
+        route: `/finance/requests/${req.id}` as Href,
+      });
+    }
+    for (const trip of activeGrainTrips.slice(0, 2)) {
+      tasks.push({
+        id: `grain-${trip.id}`,
+        title: `${trip.plate} · ${trip.materialName || trip.materialCode}`,
+        meta: `${trip.number} · ${trip.partyName || '未核实供应商'} · ${trip.siteCode}`,
+        badge: formatGrainStageLabel(trip.stage, trip.inspectionMethod),
+        tone: 'warning',
+        route: `/grain-intake/trips/${trip.id}` as Href,
+      });
+    }
+    return tasks;
+  }, [approvalsQuery.data?.items, cashierQuery.data?.items, activeGrainTrips]);
+
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
-      await refreshContext();
+      await Promise.all([
+        refreshContext(),
+        canApprove ? approvalsQuery.refetch() : Promise.resolve(),
+        canCashier ? cashierQuery.refetch() : Promise.resolve(),
+        canGrain ? grainQuery.refetch() : Promise.resolve(),
+        wbTodayQuery.refetch(),
+      ]);
     } finally {
       setRefreshing(false);
     }
@@ -99,9 +213,7 @@ export default function WorkspaceScreen() {
   const handleModulePress = (mod: AppModuleDefinition) => {
     if (mod.route) {
       router.push(mod.route);
-      return;
     }
-    Alert.alert(mod.title, `${mod.subtitle}\n\n功能正在对接后台接口，敬请期待。`);
   };
 
   const roleLabels = user?.roles.map((r) => r.roleName).join(' / ') || '员工';
@@ -111,7 +223,7 @@ export default function WorkspaceScreen() {
     <ScreenScaffold
       scroll
       refreshing={refreshing}
-      onRefresh={handleRefresh}
+      onRefresh={() => void handleRefresh()}
       banner={isOffline ? <OfflineBanner /> : null}
     >
       <View className="mb-6 rounded-2xl bg-brand p-5">
@@ -141,42 +253,23 @@ export default function WorkspaceScreen() {
         </View>
 
         <View className="mt-5 flex-row border-t border-brand-foreground/15 pt-4">
-          <Pressable
-            onPress={() => router.push('/finance/expense-form' as Href)}
-            accessibilityRole="button"
-            className="flex-1 items-center rounded-xl py-1 active:bg-brand-foreground/10"
-          >
-            <Text variant="title" tone="brand-foreground" tabular className="font-bold">
-              2
-            </Text>
-            <Text variant="caption" className="mt-0.5 text-brand-foreground/80">
-              待办报销
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => router.push('/grain-intake/flow' as Href)}
-            accessibilityRole="button"
-            className="flex-1 items-center rounded-xl border-x border-brand-foreground/15 py-1 active:bg-brand-foreground/10"
-          >
-            <Text variant="title" tone="brand-foreground" tabular className="font-bold">
-              3
-            </Text>
-            <Text variant="caption" className="mt-0.5 text-brand-foreground/80">
-              在场原粮
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => router.push('/weighbridge/records' as Href)}
-            accessibilityRole="button"
-            className="flex-1 items-center rounded-xl py-1 active:bg-brand-foreground/10"
-          >
-            <Text variant="title" tone="brand-foreground" tabular className="font-bold">
-              18
-            </Text>
-            <Text variant="caption" className="mt-0.5 text-brand-foreground/80">
-              今日过磅
-            </Text>
-          </Pressable>
+          {summaryStats.map((stat, idx) => (
+            <Pressable
+              key={stat.key}
+              onPress={() => router.push(stat.route)}
+              accessibilityRole="button"
+              className={`flex-1 items-center rounded-xl py-1 active:bg-brand-foreground/10 ${
+                idx === 1 && summaryStats.length === 3 ? 'border-x border-brand-foreground/15' : ''
+              }`}
+            >
+              <Text variant="title" tone="brand-foreground" tabular className="font-bold">
+                {stat.value}
+              </Text>
+              <Text variant="caption" className="mt-0.5 text-brand-foreground/80">
+                {stat.label}
+              </Text>
+            </Pressable>
+          ))}
         </View>
       </View>
 
@@ -184,36 +277,45 @@ export default function WorkspaceScreen() {
         title="马上要办"
         action={
           <Text variant="caption" tone="secondary" tabular>
-            共 {SAMPLE_PENDING_TASKS.length} 项
+            共 {pendingTasks.length} 项
           </Text>
         }
       />
-      <View className="mb-6 overflow-hidden rounded-2xl border border-border bg-surface">
-        {SAMPLE_PENDING_TASKS.map((task, index) => (
-          <React.Fragment key={task.id}>
-            {index > 0 ? <Separator /> : null}
-            <Pressable
-              onPress={() => router.push(task.route)}
-              accessibilityRole="button"
-              className="min-h-[64px] flex-row items-center justify-between gap-3 px-4 py-3 active:bg-surface-secondary"
-            >
-              <View className={`h-2 w-2 rounded-full ${TASK_DOT_CLASS[task.tone]}`} />
-              <View className="flex-1">
-                <Text variant="body-sm" className="font-medium">
-                  {task.title}
-                </Text>
-                <Text variant="caption" tone="secondary" className="mt-1">
-                  {task.meta}
-                </Text>
-              </View>
-              <View className="flex-row items-center gap-2">
-                <StatusBadge label={task.badge} tone={task.tone} />
-                <ChevronRight size={16} color={colors.foregroundTertiary} />
-              </View>
-            </Pressable>
-          </React.Fragment>
-        ))}
-      </View>
+      {pendingTasks.length === 0 ? (
+        <View className="mb-6">
+          <EmptyState
+            title="当前暂无待办事项"
+            description="待审批、待付款或现场流转待办将自动汇总在此处。"
+          />
+        </View>
+      ) : (
+        <View className="mb-6 overflow-hidden rounded-2xl border border-border bg-surface">
+          {pendingTasks.map((task, index) => (
+            <React.Fragment key={task.id}>
+              {index > 0 ? <Separator /> : null}
+              <Pressable
+                onPress={() => router.push(task.route)}
+                accessibilityRole="button"
+                className="min-h-[64px] flex-row items-center justify-between gap-3 px-4 py-3 active:bg-surface-secondary"
+              >
+                <View className={`h-2 w-2 rounded-full ${TASK_DOT_CLASS[task.tone]}`} />
+                <View className="flex-1">
+                  <Text variant="body-sm" className="font-medium" numberOfLines={1}>
+                    {task.title}
+                  </Text>
+                  <Text variant="caption" tone="secondary" className="mt-1" numberOfLines={1}>
+                    {task.meta}
+                  </Text>
+                </View>
+                <View className="flex-row items-center gap-2">
+                  <StatusBadge label={task.badge} tone={task.tone} />
+                  <ChevronRight size={16} color={colors.foregroundTertiary} />
+                </View>
+              </Pressable>
+            </React.Fragment>
+          ))}
+        </View>
+      )}
 
       <SectionHeader title="常用功能" />
 
@@ -222,7 +324,7 @@ export default function WorkspaceScreen() {
           title="暂无可访问的功能"
           description="当前账号尚未分配对应岗位权限，请联系管理员配置后下拉刷新。"
           actionLabel="刷新权限"
-          onAction={handleRefresh}
+          onAction={() => void handleRefresh()}
         />
       ) : (
         <View className="-mx-1.5 flex-row flex-wrap">

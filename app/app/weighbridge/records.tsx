@@ -1,203 +1,133 @@
 import React, { useMemo, useState } from 'react';
-import { FlatList, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useBreakpoint } from '@/design-system';
-import { cn, Separator, Text } from '@/components/ui';
+import { useQuery } from '@tanstack/react-query';
+import { Calendar, ChevronDown, ChevronUp, SlidersHorizontal } from 'lucide-react-native';
+import { useBreakpoint, useThemeColors } from '@/design-system';
+import { Button, cn, Separator, Text } from '@/components/ui';
 import {
+  BottomSheetModal,
+  DatePickerModal,
   PageHeader,
   ScreenScaffold,
+  SearchableSelect,
   SearchBar,
   SectionHeader,
+  type SelectOption,
   StatusBadge,
 } from '@/components/shared';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
-import { WeighingRecordItem, type WeighingRecord } from '@/components/business';
+import { WeighingRecordItem } from '@/components/business';
+import { fmtDateTime } from '@/features/finance/format';
+import {
+  calcFinalNet,
+  fetchWeighbridgeMaterials,
+  fetchWeighbridgeParties,
+  fetchWeighbridgeSites,
+  fetchWeighbridgeTickets,
+  fetchWeighbridgeTotals,
+  formatLocalDate,
+  formatMilliTonne,
+  formatShortDate,
+  getPeriodDateRange,
+  mapTicketToRecord,
+  type WeighbridgePeriodMode,
+} from '@/features/weighbridge/api';
+import type { TicketResult } from '@/features/weighbridge/types';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 
-type FilterType = 'all' | 'in' | 'out' | 'exception';
-type DemoViewState = 'ready' | 'loading' | 'empty' | 'error';
+type FilterType = 'all' | 'inbound' | 'outbound' | 'void';
 
-const SAMPLE_RECORDS: WeighingRecord[] = [
-  {
-    ticketNo: 'WB202612050018',
-    plateNo: '晋J·62819',
-    direction: 'in',
-    materialName: '红高粱',
-    counterpartyName: '晋中丰源粮行',
-    factoryName: '一厂地磅',
-    grossTons: '48.20',
-    tareTons: '16.50',
-    deductTons: '0.25',
-    netTons: '31.45',
-    weighedAt: '今天 14:32',
-    status: 'valid',
-  },
-  {
-    ticketNo: 'WB202612050017',
-    plateNo: '晋J·88321',
-    direction: 'in',
-    materialName: '优质小麦',
-    counterpartyName: '汾阳恒昌农副',
-    factoryName: '一厂地磅',
-    grossTons: '46.80',
-    tareTons: '15.90',
-    deductTons: '0.10',
-    netTons: '30.80',
-    weighedAt: '今天 13:18',
-    status: 'valid',
-  },
-  {
-    ticketNo: 'WB202612050016',
-    plateNo: '鲁H·31720',
-    direction: 'in',
-    materialName: '稻壳',
-    counterpartyName: '济宁鑫穗米业',
-    factoryName: '二厂地磅',
-    grossTons: '24.60',
-    tareTons: '13.20',
-    deductTons: '0.00',
-    netTons: '11.40',
-    weighedAt: '今天 11:45',
-    status: 'valid',
-  },
-  {
-    ticketNo: 'WB202612050015',
-    plateNo: '晋J·90452',
-    direction: 'out',
-    materialName: '鲜酒糟',
-    counterpartyName: '文水牧原养殖场',
-    factoryName: '一厂地磅',
-    grossTons: '29.40',
-    tareTons: '14.10',
-    deductTons: '0.00',
-    netTons: '15.30',
-    weighedAt: '今天 10:20',
-    status: 'valid',
-  },
-  {
-    ticketNo: 'WB202612050014',
-    plateNo: '晋K·51208',
-    direction: 'in',
-    materialName: '大麦',
-    counterpartyName: '晋中丰源粮行',
-    factoryName: '二厂地磅',
-    grossTons: '44.50',
-    tareTons: '15.80',
-    deductTons: '0.40',
-    netTons: '28.30',
-    weighedAt: '今天 09:05',
-    status: 'reopened',
-  },
-  {
-    ticketNo: 'WB202612050012',
-    plateNo: '晋J·77310',
-    direction: 'in',
-    materialName: '大麦',
-    counterpartyName: '晋中丰源粮行',
-    factoryName: '二厂地磅',
-    grossTons: '44.90',
-    tareTons: '15.80',
-    deductTons: '0.00',
-    netTons: '29.10',
-    weighedAt: '今天 08:40',
-    status: 'voided',
-  },
+const PERIOD_MODES: { value: WeighbridgePeriodMode; label: string }[] = [
+  { value: 'today', label: '今日' },
+  { value: 'week', label: '本周' },
+  { value: 'month', label: '本月' },
+  { value: 'custom', label: '自定义' },
 ];
 
 const FILTERS: { key: FilterType; label: string }[] = [
   { key: 'all', label: '全部' },
-  { key: 'in', label: '入厂' },
-  { key: 'out', label: '出厂' },
-  { key: 'exception', label: '作废/重开' },
+  { key: 'inbound', label: '入厂' },
+  { key: 'outbound', label: '出厂' },
+  { key: 'void', label: '已作废' },
 ];
 
-const DEMO_STATES: { key: DemoViewState; label: string }[] = [
-  { key: 'ready', label: '正常' },
-  { key: 'loading', label: '加载中' },
-  { key: 'empty', label: '空态' },
-  { key: 'error', label: '失败态' },
-];
+function RecordDetailCard({ item }: { item: TicketResult }) {
+  const { ticket } = item;
+  const isVoid = item.status === 'void';
+  const isReopened = !isVoid && Boolean(ticket.previousTicketNo);
+  const netTons = calcFinalNet(ticket);
 
-function RecordDetailCard({ record }: { record: WeighingRecord }) {
   return (
     <View className="rounded-xl border border-border bg-surface p-4">
       <View className="flex-row items-center justify-between gap-2">
-        <View>
+        <View className="flex-1">
           <Text variant="title-sm" tabular>
-            {record.plateNo}
+            {ticket.plate}
           </Text>
           <Text variant="caption" tone="secondary" tabular className="mt-0.5">
-            磅单号：{record.ticketNo}
+            磅单号：{ticket.ticketNo}
           </Text>
         </View>
         <StatusBadge
-          label={record.status === 'valid' ? '有效磅单' : record.status === 'reopened' ? '重开有效' : '已作废'}
-          tone={record.status === 'valid' ? 'success' : record.status === 'reopened' ? 'info' : 'danger'}
+          label={isVoid ? '已作废' : isReopened ? '重开有效' : '有效磅单'}
+          tone={isVoid ? 'danger' : isReopened ? 'info' : 'success'}
         />
       </View>
+
+      {isVoid && item.voidReason ? (
+        <View className="mt-3 rounded-xl border border-danger-border bg-danger-subtle px-3 py-2">
+          <Text variant="caption" tone="danger">
+            作废原因：{item.voidReason}
+            {item.voidedBy ? ` · 操作人 ${item.voidedBy}` : ''}
+          </Text>
+        </View>
+      ) : null}
 
       <Separator className="my-3.5" />
 
       <View className="gap-2.5">
-        <View className="flex-row justify-between">
-          <Text variant="body-sm" tone="secondary">
-            物料 / 方向
-          </Text>
-          <Text variant="body-sm" className="font-medium">
-            {record.materialName} · {record.direction === 'in' ? '入厂' : '出厂'}
-          </Text>
-        </View>
-        <View className="flex-row justify-between">
-          <Text variant="body-sm" tone="secondary">
-            往来主体
-          </Text>
-          <Text variant="body-sm" className="font-medium">
-            {record.counterpartyName}
-          </Text>
-        </View>
-        <View className="flex-row justify-between">
-          <Text variant="body-sm" tone="secondary">
-            过磅厂区 / 时间
-          </Text>
-          <Text variant="body-sm" tabular>
-            {record.factoryName} · {record.weighedAt}
-          </Text>
-        </View>
+        <DetailRow
+          label="物料 / 方向"
+          value={`${ticket.materialName || ticket.materialCode}${ticket.materialSpec ? `(${ticket.materialSpec})` : ''} · ${ticket.direction === 'outbound' ? '出厂' : '入厂'}`}
+        />
+        <DetailRow label="往来主体" value={ticket.partyName || '散户 / 临时主体'} />
+        <DetailRow label="过磅厂区" value={item.siteCode} />
+        <DetailRow label="开单时间" value={fmtDateTime(ticket.issuedAt || ticket.secondConfirmedAt)} tabular />
+        <DetailRow
+          label="首磅 / 回磅"
+          value={`${fmtDateTime(ticket.firstConfirmedAt)} / ${fmtDateTime(ticket.secondConfirmedAt)}`}
+          tabular
+        />
+        {ticket.previousTicketNo ? (
+          <DetailRow label="重开原单号" value={ticket.previousTicketNo} tabular />
+        ) : null}
+        {ticket.driver || ticket.driverPhone ? (
+          <DetailRow label="司机 / 电话" value={`${ticket.driver || '-'} ${ticket.driverPhone || ''}`.trim()} />
+        ) : null}
+        {ticket.issuerName ? <DetailRow label="司磅员" value={ticket.issuerName} /> : null}
+        {ticket.adjustmentRemark ? <DetailRow label="调整备注" value={ticket.adjustmentRemark} /> : null}
       </View>
 
       <Separator className="my-3.5" />
 
       <View className="flex-row justify-between rounded-lg bg-surface-secondary px-3 py-2.5">
         <View>
-          <Text variant="caption" tone="secondary">
-            毛重
-          </Text>
-          <Text variant="body-strong" tabular className="mt-0.5">
-            {record.grossTons} 吨
-          </Text>
+          <Text variant="caption" tone="secondary">毛重</Text>
+          <Text variant="body-strong" tabular className="mt-0.5">{ticket.finalGross} 吨</Text>
         </View>
         <View>
-          <Text variant="caption" tone="secondary">
-            皮重
-          </Text>
-          <Text variant="body-strong" tabular className="mt-0.5">
-            {record.tareTons} 吨
-          </Text>
+          <Text variant="caption" tone="secondary">皮重</Text>
+          <Text variant="body-strong" tabular className="mt-0.5">{ticket.finalTare} 吨</Text>
         </View>
         <View>
-          <Text variant="caption" tone="secondary">
-            扣重
-          </Text>
-          <Text variant="body-strong" tabular className="mt-0.5">
-            {record.deductTons} 吨
-          </Text>
+          <Text variant="caption" tone="secondary">扣重</Text>
+          <Text variant="body-strong" tabular className="mt-0.5">{ticket.netAdjustment || '0.00'} 吨</Text>
         </View>
         <View className="items-end">
-          <Text variant="caption" tone="secondary">
-            扣后净重
-          </Text>
+          <Text variant="caption" tone="secondary">扣后净重</Text>
           <Text variant="body-strong" tone="brand" tabular className="mt-0.5 font-bold">
-            {record.netTons} 吨
+            {netTons} 吨
           </Text>
         </View>
       </View>
@@ -205,189 +135,509 @@ function RecordDetailCard({ record }: { record: WeighingRecord }) {
   );
 }
 
+function DetailRow({ label, value, tabular = false }: { label: string; value: string; tabular?: boolean }) {
+  return (
+    <View className="flex-row items-start justify-between gap-4">
+      <Text variant="body-sm" tone="secondary">{label}</Text>
+      <Text variant="body-sm" tabular={tabular} className="flex-1 text-right font-medium">{value}</Text>
+    </View>
+  );
+}
+
 export default function WeighbridgeRecordsScreen() {
   const router = useRouter();
+  const colors = useThemeColors();
   const { isExpanded } = useBreakpoint();
   const { isOffline } = useNetworkStatus();
 
+  const [periodMode, setPeriodMode] = useState<WeighbridgePeriodMode>('today');
+  const [customFrom, setCustomFrom] = useState(() => {
+    const d = new Date();
+    d.setDate(1);
+    return formatLocalDate(d);
+  });
+  const [customTo, setCustomTo] = useState(() => formatLocalDate());
+  const [datePickerTarget, setDatePickerTarget] = useState<'from' | 'to' | null>(null);
+
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [siteCode, setSiteCode] = useState<string | undefined>(undefined);
+  const [materialCode, setMaterialCode] = useState<string | undefined>(undefined);
+  const [partyCode, setPartyCode] = useState<string | undefined>(undefined);
+
   const [keyword, setKeyword] = useState('');
   const [filter, setFilter] = useState<FilterType>('all');
-  const [viewState, setViewState] = useState<DemoViewState>('ready');
-  const [selectedTicketNo, setSelectedTicketNo] = useState<string>(SAMPLE_RECORDS[0]!.ticketNo);
-  const [refreshing, setRefreshing] = useState(false);
+  const [page, setPage] = useState(1);
+  const [selectedTicketNo, setSelectedTicketNo] = useState<string | null>(null);
+  const [detailSheetOpen, setDetailSheetOpen] = useState(false);
 
-  const filteredRecords = useMemo(() => {
-    const q = keyword.trim().toLowerCase();
-    return SAMPLE_RECORDS.filter((item) => {
-      if (filter === 'in' && item.direction !== 'in') return false;
-      if (filter === 'out' && item.direction !== 'out') return false;
-      if (filter === 'exception' && item.status === 'valid') return false;
-
-      if (!q) return true;
-      return (
-        item.plateNo.toLowerCase().includes(q) ||
-        item.ticketNo.toLowerCase().includes(q) ||
-        item.materialName.toLowerCase().includes(q) ||
-        item.counterpartyName.toLowerCase().includes(q)
-      );
-    });
-  }, [keyword, filter]);
-
-  const activeRecord = useMemo(
-    () => filteredRecords.find((item) => item.ticketNo === selectedTicketNo) ?? filteredRecords[0] ?? null,
-    [filteredRecords, selectedTicketNo],
+  const dateRange = useMemo(
+    () => getPeriodDateRange(periodMode, customFrom, customTo),
+    [periodMode, customFrom, customTo],
   );
 
-  const handleRefresh = () => {
-    setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 450);
+  const sitesQuery = useQuery({
+    queryKey: ['app-wb-sites'],
+    queryFn: fetchWeighbridgeSites,
+    retry: false,
+  });
+  const materialsQuery = useQuery({
+    queryKey: ['app-wb-materials'],
+    queryFn: fetchWeighbridgeMaterials,
+    retry: false,
+  });
+  const partiesQuery = useQuery({
+    queryKey: ['app-wb-parties'],
+    queryFn: fetchWeighbridgeParties,
+    retry: false,
+  });
+
+  const sharedFilterParams = useMemo(
+    () => ({
+      keyword,
+      direction: filter === 'inbound' || filter === 'outbound' ? filter : undefined,
+      status: filter === 'void' ? ('void' as const) : undefined,
+      siteCode,
+      materialCode,
+      partyCode,
+      from: dateRange.from,
+      to: dateRange.to,
+    }),
+    [keyword, filter, siteCode, materialCode, partyCode, dateRange.from, dateRange.to],
+  );
+
+  const query = useQuery({
+    queryKey: ['app-wb-tickets', page, sharedFilterParams],
+    queryFn: () =>
+      fetchWeighbridgeTickets({
+        page,
+        pageSize: 20,
+        ...sharedFilterParams,
+      }),
+  });
+
+  const totalsQuery = useQuery({
+    queryKey: ['app-wb-totals', sharedFilterParams],
+    queryFn: () => fetchWeighbridgeTotals(sharedFilterParams),
+    retry: false,
+  });
+
+  const siteOptions = useMemo<SelectOption<string>[]>(
+    () =>
+      (sitesQuery.data ?? [])
+        .filter((s) => s.enabled !== false)
+        .map((s) => ({
+          value: s.code,
+          label: s.name || s.code,
+          subtitle: s.code,
+          keywords: [s.code, s.name],
+        })),
+    [sitesQuery.data],
+  );
+
+  const materialOptions = useMemo<SelectOption<string>[]>(
+    () =>
+      (materialsQuery.data ?? [])
+        .filter((m) => m.enabled !== false)
+        .map((m) => ({
+          value: m.code,
+          label: m.name,
+          subtitle: m.spec ? `${m.code} · ${m.spec}` : m.code,
+          keywords: [m.code, m.name, m.spec ?? ''],
+        })),
+    [materialsQuery.data],
+  );
+
+  const partyOptions = useMemo<SelectOption<string>[]>(
+    () =>
+      (partiesQuery.data ?? [])
+        .filter((p) => p.enabled !== false)
+        .map((p) => ({
+          value: p.code,
+          label: p.name,
+          subtitle: p.shortName ? `${p.code} · ${p.shortName}` : p.code,
+          keywords: [p.code, p.name, p.shortName ?? ''],
+        })),
+    [partiesQuery.data],
+  );
+
+  const totalsSummary = useMemo(() => {
+    let validCount = 0;
+    let inboundMilli = 0;
+    let outboundMilli = 0;
+    for (const row of totalsQuery.data ?? []) {
+      validCount += row.count;
+      if (row.direction === 'inbound') inboundMilli += row.netMilliTonne;
+      else if (row.direction === 'outbound') outboundMilli += row.netMilliTonne;
+    }
+    return {
+      validCount,
+      inboundTons: formatMilliTonne(inboundMilli),
+      outboundTons: formatMilliTonne(outboundMilli),
+    };
+  }, [totalsQuery.data]);
+
+  const rawItems = useMemo(() => query.data?.items ?? [], [query.data?.items]);
+  const total = query.data?.total ?? 0;
+
+  const activeItem = useMemo(
+    () =>
+      rawItems.find((item) => item.ticket.ticketNo === selectedTicketNo) ??
+      (isExpanded ? rawItems[0] ?? null : null),
+    [rawItems, selectedTicketNo, isExpanded],
+  );
+
+  const advancedFilterCount = (siteCode ? 1 : 0) + (materialCode ? 1 : 0) + (partyCode ? 1 : 0);
+
+  const handleSelectDate = (selected: string) => {
+    if (datePickerTarget === 'from') {
+      setCustomFrom(selected);
+      if (selected > customTo) setCustomTo(selected);
+      setPage(1);
+    } else if (datePickerTarget === 'to') {
+      setCustomTo(selected);
+      if (selected < customFrom) setCustomFrom(selected);
+      setPage(1);
+    }
+  };
+
+  const resetAllFilters = () => {
+    setKeyword('');
+    setFilter('all');
+    setSiteCode(undefined);
+    setMaterialCode(undefined);
+    setPartyCode(undefined);
+    setPage(1);
   };
 
   const renderListBody = () => {
-    if (viewState === 'loading') {
-      return <LoadingState message="正在查询地磅记录..." />;
+    if (query.isLoading) {
+      return <LoadingState message="正在查询云端过磅单..." />;
     }
-    if (viewState === 'error') {
+    if (query.isError) {
       return (
         <ErrorState
           title="磅单查询失败"
-          message="连接厂云同步服务超时（504），请确认网络后重试。"
-          onRetry={() => setViewState('ready')}
+          message={query.error instanceof Error ? query.error.message : '请确认网络后重试'}
+          onRetry={() => void query.refetch()}
         />
       );
     }
-    if (viewState === 'empty' || filteredRecords.length === 0) {
+    if (rawItems.length === 0) {
       return (
         <EmptyState
-          title={keyword || filter !== 'all' ? '没有匹配的过磅单' : '今天还没有过磅记录'}
+          title={keyword || filter !== 'all' || advancedFilterCount > 0 ? '没有匹配的过磅单' : '该时段暂无过磅记录'}
           description={
-            keyword || filter !== 'all'
-              ? '换个车牌号、单号或清空筛选条件试试。'
-              : '车辆完成二次过磅后会自动同步到这里。'
+            keyword || filter !== 'all' || advancedFilterCount > 0
+              ? '换个车牌号、调整筛选条件或切换时段试试。'
+              : '车辆完成二次过磅并同步云端后会显示在这里。'
           }
-          actionLabel={keyword || filter !== 'all' ? '清空筛选' : '重新加载'}
+          actionLabel={keyword || filter !== 'all' || advancedFilterCount > 0 ? '清空筛选' : '重新加载'}
           onAction={() => {
-            setKeyword('');
-            setFilter('all');
-            setViewState('ready');
+            if (keyword || filter !== 'all' || advancedFilterCount > 0) {
+              resetAllFilters();
+            } else {
+              void query.refetch();
+            }
           }}
         />
       );
     }
 
     return (
-      <View className="flex-1 overflow-hidden rounded-xl border border-border bg-surface">
-        <FlatList
-          data={filteredRecords}
-          keyExtractor={(item) => item.ticketNo}
-          ItemSeparatorComponent={Separator}
-          refreshing={refreshing}
-          onRefresh={handleRefresh}
-          renderItem={({ item }) => {
-            const isSelected = activeRecord?.ticketNo === item.ticketNo;
+      <View className="gap-4 pb-6">
+        <View className="overflow-hidden rounded-2xl border border-border bg-surface">
+          {rawItems.map((item, index) => {
+            const record = mapTicketToRecord(item);
+            const isSelected = activeItem?.ticket.ticketNo === record.ticketNo;
             return (
-              <View>
+              <React.Fragment key={`${item.siteCode}-${item.ticket.ticketNo || 'row'}-${index}`}>
+                {index > 0 ? <Separator /> : null}
                 <WeighingRecordItem
-                  record={item}
+                  record={record}
                   selected={isSelected}
-                  onPress={(rec) => setSelectedTicketNo(rec.ticketNo)}
+                  onPress={(rec) => {
+                    setSelectedTicketNo(rec.ticketNo);
+                    if (!isExpanded) {
+                      setDetailSheetOpen(true);
+                    }
+                  }}
                 />
-                {!isExpanded && isSelected ? (
-                  <View className="border-t border-border bg-surface-secondary px-4 py-3">
-                    <View className="flex-row justify-between">
-                      <Text variant="caption" tone="secondary" tabular>
-                        毛重 {item.grossTons}t · 皮重 {item.tareTons}t · 扣重 {item.deductTons}t
-                      </Text>
-                      <Text variant="caption" tone="brand" tabular className="font-semibold">
-                        扣后净重 {item.netTons} 吨
-                      </Text>
-                    </View>
-                  </View>
-                ) : null}
-              </View>
+              </React.Fragment>
             );
-          }}
-        />
+          })}
+        </View>
+
+        {total > 20 ? (
+          <View className="flex-row items-center justify-between">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={page <= 1}
+              onPress={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              上一页
+            </Button>
+            <Text variant="caption" tone="secondary" tabular>
+              第 {page} 页 · 共 {Math.max(1, Math.ceil(total / 20))} 页（{total} 单）
+            </Text>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={page * 20 >= total}
+              onPress={() => setPage((p) => p + 1)}
+            >
+              下一页
+            </Button>
+          </View>
+        ) : null}
       </View>
     );
   };
 
   return (
-    <ScreenScaffold maxWidth="workspace" banner={isOffline ? <OfflineBanner /> : null}>
+    <ScreenScaffold
+      scroll
+      maxWidth="workspace"
+      refreshing={query.isRefetching}
+      onRefresh={() => {
+        void query.refetch();
+        void totalsQuery.refetch();
+      }}
+      banner={isOffline ? <OfflineBanner /> : null}
+    >
       <PageHeader
         title="过磅单查询"
-        subtitle="支持按车牌、单号、物料或往来主体检索"
+        subtitle="支持按时段、厂区、物料、往来主体与方向精准检索"
         onBack={() => router.back()}
       />
 
-      <SearchBar
-        value={keyword}
-        onChangeText={setKeyword}
-        placeholder="搜车牌、单号、高粱、供货商..."
-      />
-
-      <View className="my-3 flex-row flex-wrap items-center justify-between gap-2">
-        <View className="flex-row flex-wrap gap-2">
-          {FILTERS.map((item) => {
-            const selected = filter === item.key;
-            return (
-              <Pressable
-                key={item.key}
-                onPress={() => setFilter(item.key)}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                className={cn(
-                  'min-h-[36px] items-center justify-center rounded-full border px-3.5 py-1.5',
-                  selected ? 'border-brand-text/40 bg-brand-subtle' : 'border-border bg-surface',
-                )}
+      {/* 时段切换 */}
+      <View className="mb-3 flex-row rounded-xl border border-border bg-surface p-1">
+        {PERIOD_MODES.map((item) => {
+          const active = periodMode === item.value;
+          return (
+            <Pressable
+              key={item.value}
+              onPress={() => {
+                setPeriodMode(item.value);
+                setPage(1);
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              className={cn(
+                'min-h-[40px] flex-1 items-center justify-center rounded-lg px-2',
+                active ? 'bg-brand' : 'active:bg-surface-secondary',
+              )}
+            >
+              <Text
+                variant="body-sm"
+                tone={active ? 'brand-foreground' : 'secondary'}
+                className={cn(active && 'font-semibold')}
               >
-                <Text
-                  variant="caption"
-                  maxFontSizeMultiplier={1.3}
-                  tone={selected ? 'brand' : 'secondary'}
-                  className={selected ? 'font-semibold' : 'font-normal'}
-                >
-                  {item.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* 自定义日期选择 */}
+      {periodMode === 'custom' ? (
+        <View className="mb-3 flex-row items-center overflow-hidden rounded-2xl border border-border bg-surface">
+          <Pressable
+            onPress={() => setDatePickerTarget('from')}
+            accessibilityRole="button"
+            className="min-h-[54px] flex-1 flex-row items-center justify-between px-4 py-2 active:bg-surface-secondary"
+          >
+            <View>
+              <Text variant="caption" tone="secondary">开始日期</Text>
+              <Text variant="body-sm" tabular className="mt-0.5 font-medium">
+                {formatShortDate(customFrom)}
+              </Text>
+            </View>
+            <Calendar size={16} color={colors.foregroundTertiary} />
+          </Pressable>
+          <View className="h-8 w-px bg-border" />
+          <Pressable
+            onPress={() => setDatePickerTarget('to')}
+            accessibilityRole="button"
+            className="min-h-[54px] flex-1 flex-row items-center justify-between px-4 py-2 active:bg-surface-secondary"
+          >
+            <View>
+              <Text variant="caption" tone="secondary">结束日期</Text>
+              <Text variant="body-sm" tabular className="mt-0.5 font-medium">
+                {formatShortDate(customTo)}
+              </Text>
+            </View>
+            <Calendar size={16} color={colors.foregroundTertiary} />
+          </Pressable>
         </View>
+      ) : null}
 
-        <View className="flex-row items-center gap-1 rounded-lg border border-border bg-surface-secondary p-0.5">
-          {DEMO_STATES.map((st) => {
-            const selected = viewState === st.key;
-            return (
-              <Pressable
-                key={st.key}
-                onPress={() => setViewState(st.key)}
-                accessibilityRole="button"
-                className={cn(
-                  'rounded-md px-2 py-1',
-                  selected ? 'bg-surface' : 'bg-transparent',
-                )}
+      {/* 搜索栏 + 高级筛选开关 */}
+      <View className="mb-3 flex-row items-center gap-2">
+        <View className="flex-1">
+          <SearchBar
+            value={keyword}
+            onChangeText={(text) => {
+              setKeyword(text);
+              setPage(1);
+            }}
+            placeholder="搜车牌号、磅单号..."
+          />
+        </View>
+        <Pressable
+          onPress={() => setFiltersOpen((v) => !v)}
+          accessibilityRole="button"
+          accessibilityLabel="高级筛选"
+          className={cn(
+            'min-h-[44px] flex-row items-center gap-1.5 rounded-xl border px-3',
+            filtersOpen || advancedFilterCount > 0
+              ? 'border-brand-text/40 bg-brand-subtle'
+              : 'border-border bg-surface',
+          )}
+        >
+          <SlidersHorizontal
+            size={16}
+            color={filtersOpen || advancedFilterCount > 0 ? colors.brandText : colors.foregroundSecondary}
+          />
+          <Text
+            variant="caption"
+            tone={filtersOpen || advancedFilterCount > 0 ? 'brand' : 'secondary'}
+            className="font-medium"
+          >
+            筛选{advancedFilterCount > 0 ? `(${advancedFilterCount})` : ''}
+          </Text>
+          {filtersOpen ? (
+            <ChevronUp size={14} color={colors.brandText} />
+          ) : (
+            <ChevronDown size={14} color={colors.foregroundTertiary} />
+          )}
+        </Pressable>
+      </View>
+
+      {/* 可展开多维筛选（厂区 / 物料 / 往来主体） */}
+      {filtersOpen ? (
+        <View className="mb-3 gap-2.5 rounded-2xl border border-border bg-surface p-3.5">
+          <SearchableSelect
+            title="选择过磅厂区"
+            placeholder="全部厂区"
+            searchPlaceholder="搜索厂区名称或编码..."
+            options={siteOptions}
+            value={siteCode}
+            loading={sitesQuery.isLoading}
+            clearable
+            onChange={(val) => {
+              setSiteCode(val);
+              setPage(1);
+            }}
+          />
+          <SearchableSelect
+            title="选择过磅物料"
+            placeholder="全部物料"
+            searchPlaceholder="搜索物料名称或编码..."
+            options={materialOptions}
+            value={materialCode}
+            loading={materialsQuery.isLoading}
+            clearable
+            onChange={(val) => {
+              setMaterialCode(val);
+              setPage(1);
+            }}
+          />
+          <SearchableSelect
+            title="选择往来主体"
+            placeholder="全部往来主体"
+            searchPlaceholder="搜索供货商或客户..."
+            options={partyOptions}
+            value={partyCode}
+            loading={partiesQuery.isLoading}
+            clearable
+            onChange={(val) => {
+              setPartyCode(val);
+              setPage(1);
+            }}
+          />
+          {advancedFilterCount > 0 ? (
+            <Pressable onPress={resetAllFilters} className="self-end py-1">
+              <Text variant="caption" tone="brand" className="font-medium">
+                清空所有筛选
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* 方向与状态过滤芯片 */}
+      <View className="mb-4 flex-row flex-wrap gap-2">
+        {FILTERS.map((item) => {
+          const selected = filter === item.key;
+          return (
+            <Pressable
+              key={item.key}
+              onPress={() => {
+                setFilter(item.key);
+                setPage(1);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              className={cn(
+                'min-h-[34px] items-center justify-center rounded-full border px-3.5 py-1',
+                selected ? 'border-brand-text/40 bg-brand-subtle' : 'border-border bg-surface',
+              )}
+            >
+              <Text
+                variant="caption"
+                maxFontSizeMultiplier={1.3}
+                tone={selected ? 'brand' : 'secondary'}
+                className={selected ? 'font-semibold' : 'font-normal'}
               >
-                <Text
-                  variant="caption"
-                  maxFontSizeMultiplier={1.3}
-                  tone={selected ? 'default' : 'tertiary'}
-                  className={selected ? 'font-medium' : 'font-normal'}
-                >
-                  {st.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {/* 统计汇总卡 */}
+      <View className="mb-4 rounded-2xl border border-border bg-surface p-4">
+        <View className="flex-row items-center justify-between">
+          <Text variant="caption" tone="secondary">
+            有效过磅汇总
+          </Text>
+          <Text variant="caption" tone="secondary">
+            {dateRange.label}
+          </Text>
+        </View>
+        <View className="mt-3 flex-row items-center justify-between">
+          <View className="flex-1">
+            <Text variant="caption" tone="secondary">有效车次</Text>
+            <Text variant="title-sm" tabular className="mt-0.5 font-bold">
+              {totalsSummary.validCount} 车
+            </Text>
+          </View>
+          <View className="flex-1 items-center border-x border-border">
+            <Text variant="caption" tone="secondary">入厂净重</Text>
+            <Text variant="title-sm" tabular tone="brand" className="mt-0.5 font-bold">
+              {totalsSummary.inboundTons} 吨
+            </Text>
+          </View>
+          <View className="flex-1 items-end">
+            <Text variant="caption" tone="secondary">出厂净重</Text>
+            <Text variant="title-sm" tabular className="mt-0.5 font-bold">
+              {totalsSummary.outboundTons} 吨
+            </Text>
+          </View>
         </View>
       </View>
 
       {isExpanded ? (
-        <View className="flex-1 flex-row gap-5">
+        <View className="flex-row gap-5">
           <View className="flex-1">{renderListBody()}</View>
           <View className="w-[380px]">
             <SectionHeader title="磅单明细" />
-            {activeRecord && viewState === 'ready' ? (
-              <RecordDetailCard record={activeRecord} />
+            {activeItem ? (
+              <RecordDetailCard item={activeItem} />
             ) : (
               <View className="rounded-xl border border-border bg-surface p-6">
                 <Text variant="body-sm" tone="secondary" className="text-center">
@@ -398,8 +648,25 @@ export default function WeighbridgeRecordsScreen() {
           </View>
         </View>
       ) : (
-        <View className="flex-1">{renderListBody()}</View>
+        renderListBody()
       )}
+
+      <BottomSheetModal
+        visible={!isExpanded && detailSheetOpen && Boolean(activeItem)}
+        title="过磅单明细"
+        onClose={() => setDetailSheetOpen(false)}
+      >
+        {activeItem ? <RecordDetailCard item={activeItem} /> : null}
+      </BottomSheetModal>
+
+      <DatePickerModal
+        visible={datePickerTarget !== null}
+        title={datePickerTarget === 'from' ? '选择开始日期' : '选择结束日期'}
+        value={datePickerTarget === 'from' ? customFrom : customTo}
+        maxDate={formatLocalDate()}
+        onClose={() => setDatePickerTarget(null)}
+        onSelect={handleSelectDate}
+      />
     </ScreenScaffold>
   );
 }

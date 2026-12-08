@@ -158,6 +158,14 @@ func (r *Repository) RolesExist(ctx context.Context, ids []int64) (bool, error) 
 	e := r.db.WithContext(ctx).Table("sys_role").Where("id IN ? AND deleted=0", ids).Count(&c).Error
 	return c == int64(len(ids)), e
 }
+func (r *Repository) RoleCodesByIDs(ctx context.Context, ids []int64) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var codes []string
+	err := r.db.WithContext(ctx).Table("sys_role").Where("id IN ? AND deleted=0", ids).Pluck("role_code", &codes).Error
+	return codes, err
+}
 func (r *Repository) Create(ctx context.Context, u User, e AuditEvent) (User, error) {
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&u).Error; err != nil {
