@@ -28,6 +28,9 @@ type DistillerGrainsRecord struct {
 	TicketNo      string    `json:"ticketNo"`
 	IssuedAt      time.Time `json:"issuedAt"`
 	Plate         string    `json:"plate"`
+	MaterialCode  string    `json:"materialCode,omitempty"`
+	MaterialName  string    `json:"materialName,omitempty"`
+	Direction     string    `json:"direction,omitempty"`
 	PartyCode     string    `json:"partyCode"`
 	PartyName     string    `json:"partyName"`
 	NetMilliTonne int64     `json:"netMilliTonne"`

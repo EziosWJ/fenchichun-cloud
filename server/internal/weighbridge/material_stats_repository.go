@@ -72,6 +72,9 @@ func (r *Repository) MaterialStats(ctx context.Context, q MaterialStatsQuery) (M
 			TicketNo      string
 			IssuedAt      time.Time
 			Plate         string
+			MaterialCode  string
+			MaterialName  string
+			Direction     string
 			PartyCode     string
 			PartyName     string
 			NetMilliTonne int64
@@ -79,6 +82,9 @@ func (r *Repository) MaterialStats(ctx context.Context, q MaterialStatsQuery) (M
 		recordQuery := `SELECT t.ticket_no,
 				t.issued_at,
 				t.plate,
+				t.material_code,
+				COALESCE(NULLIF(t.material_name, ''), t.material_code) AS material_name,
+				t.direction,
 				t.party_code,
 				COALESCE(t.party_name, '') AS party_name,
 				t.final_net_milli_tonne AS net_milli_tonne
@@ -92,6 +98,9 @@ func (r *Repository) MaterialStats(ctx context.Context, q MaterialStatsQuery) (M
 				TicketNo:      record.TicketNo,
 				IssuedAt:      record.IssuedAt,
 				Plate:         record.Plate,
+				MaterialCode:  record.MaterialCode,
+				MaterialName:  record.MaterialName,
+				Direction:     record.Direction,
 				PartyCode:     record.PartyCode,
 				PartyName:     record.PartyName,
 				NetMilliTonne: record.NetMilliTonne,
