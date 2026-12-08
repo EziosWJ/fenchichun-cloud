@@ -35,6 +35,7 @@ func (h *Handler) Register(router gin.IRouter) {
 	group.PATCH("/points/:id", h.updatePoint)
 	group.PATCH("/points/:id/tag", h.replaceTag)
 	group.DELETE("/points/:id", h.deletePoint)
+	group.GET("/sites", h.sites)
 	group.GET("/operators", h.operators)
 	group.GET("/plans", h.listPlans)
 	group.PATCH("/plans/:pointId", h.updatePlan)
@@ -64,6 +65,25 @@ func (h *Handler) nextCode(c *gin.Context) {
 		return
 	}
 	platformhttp.OK(c, gin.H{"code": code})
+}
+
+// sites godoc
+// @Summary 巡更厂区列表
+// @Description 返回启用中的厂区，供巡更点配置选择归属厂区。
+// @Tags 巡更
+// @Security BearerAuth
+// @Success 200 {object} map[string][]Site
+// @Router /api/v1/patrol/sites [get]
+func (h *Handler) sites(c *gin.Context) {
+	if _, ok := h.requireAdmin(c); !ok {
+		return
+	}
+	sites, err := h.repo.Sites(c.Request.Context())
+	if err != nil {
+		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "读取厂区列表失败", nil)
+		return
+	}
+	platformhttp.OK(c, gin.H{"sites": sites})
 }
 
 func (h *Handler) createPoint(c *gin.Context) {
@@ -102,6 +122,17 @@ func (h *Handler) createPoint(c *gin.Context) {
 		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, err.Error(), nil)
 		return
 	}
+	in.SiteCode = strings.TrimSpace(in.SiteCode)
+	if in.SiteCode != "" {
+		if _, err := h.repo.SiteExists(c.Request.Context(), in.SiteCode); err != nil {
+			if errors.Is(err, ErrInvalidSite) {
+				platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, ErrInvalidSite.Error(), nil)
+				return
+			}
+			platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "校验厂区失败", nil)
+			return
+		}
+	}
 	point, err := h.repo.CreatePoint(c.Request.Context(), in, principal.UserID)
 	if err != nil {
 		if errors.Is(err, ErrConflict) {
@@ -139,6 +170,20 @@ func (h *Handler) updatePoint(c *gin.Context) {
 	if err := validateLocation(in.Latitude, in.Longitude, in.Accuracy, false); err != nil {
 		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, err.Error(), nil)
 		return
+	}
+	if in.SiteCode != nil {
+		siteCode := strings.TrimSpace(*in.SiteCode)
+		if siteCode != "" {
+			if _, err := h.repo.SiteExists(c.Request.Context(), siteCode); err != nil {
+				if errors.Is(err, ErrInvalidSite) {
+					platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, ErrInvalidSite.Error(), nil)
+					return
+				}
+				platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "校验厂区失败", nil)
+				return
+			}
+		}
+		in.SiteCode = &siteCode
 	}
 	point, err := h.repo.UpdatePoint(c.Request.Context(), id, in)
 	if err != nil {
@@ -317,10 +362,15 @@ func (h *Handler) punch(c *gin.Context) {
 		userName = fmt.Sprintf("用户%d", principal.UserID)
 	}
 	now := time.Now()
+	siteCode := ""
+	if point.SiteCode != nil {
+		siteCode = *point.SiteCode
+	}
 	record := Record{
 		UserID: principal.UserID, UserName: userName,
 		PointID: point.ID, PointCode: point.Code, PointName: point.Name,
-		TagUID: point.TagUID, DeviceTime: in.DeviceTime, ServerTime: now,
+		TagUID: point.TagUID, SiteCode: siteCode, SiteName: point.SiteName,
+		DeviceTime: in.DeviceTime, ServerTime: now,
 		Latitude: in.Latitude, Longitude: in.Longitude, Accuracy: in.Accuracy,
 		ClientRequestID: in.ClientRequestID,
 	}

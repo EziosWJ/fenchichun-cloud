@@ -9,6 +9,8 @@ type Point struct {
 	Code        string    `json:"code"`
 	Name        string    `json:"name"`
 	TagUID      string    `json:"tagUid"`
+	SiteCode    *string   `json:"siteCode"`
+	SiteName    string    `json:"siteName" gorm:"->"`
 	Latitude    *float64  `json:"latitude,omitempty"`
 	Longitude   *float64  `json:"longitude,omitempty"`
 	Accuracy    *float64  `json:"accuracy,omitempty"`
@@ -31,6 +33,8 @@ type Record struct {
 	PointCode       string     `json:"pointCode"`
 	PointName       string     `json:"pointName"`
 	TagUID          string     `json:"tagUid"`
+	SiteCode        string     `json:"siteCode"`
+	SiteName        string     `json:"siteName"`
 	DeviceTime      *time.Time `json:"deviceTime,omitempty"`
 	ServerTime      time.Time  `json:"serverTime"`
 	Latitude        *float64   `json:"latitude,omitempty"`
@@ -46,6 +50,7 @@ type PointInput struct {
 	Code      string   `json:"code"`
 	Name      string   `json:"name"`
 	TagUID    string   `json:"tagUid"`
+	SiteCode  string   `json:"siteCode"`
 	Latitude  *float64 `json:"latitude"`
 	Longitude *float64 `json:"longitude"`
 	Accuracy  *float64 `json:"accuracy"`
@@ -54,6 +59,7 @@ type PointInput struct {
 type PointUpdate struct {
 	Name      *string  `json:"name"`
 	Enabled   *bool    `json:"enabled"`
+	SiteCode  *string  `json:"siteCode"`
 	Latitude  *float64 `json:"latitude"`
 	Longitude *float64 `json:"longitude"`
 	Accuracy  *float64 `json:"accuracy"`
@@ -87,12 +93,20 @@ type Operator struct {
 	Name string `json:"name"`
 }
 
+// Site is an enabled plant area from the shared weighbridge site dictionary.
+type Site struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
 // Plan is the non-scheduling patrol reminder rule of one point: whether the
 // point must be punched and how long silence may last before yellow/red alert.
 type Plan struct {
 	PointID        int64      `json:"pointId"`
 	Code           string     `json:"code"`
 	Name           string     `json:"name"`
+	SiteCode       string     `json:"siteCode"`
+	SiteName       string     `json:"siteName"`
 	PointEnabled   bool       `json:"pointEnabled"`
 	Required       bool       `json:"required"`
 	YellowHours    int        `json:"yellowHours"`

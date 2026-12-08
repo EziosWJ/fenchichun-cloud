@@ -18,6 +18,8 @@ var (
 	ErrNotFound = errors.New("巡更点不存在")
 	// ErrHasRecords blocks deleting a point that already has punch history.
 	ErrHasRecords = errors.New("该巡更点已有打卡记录，只能停用")
+	// ErrInvalidSite means the selected plant area is missing or disabled.
+	ErrInvalidSite = errors.New("厂区不存在或已停用")
 )
 
 const (
@@ -49,10 +51,37 @@ func (r *Repository) UserName(ctx context.Context, userID int64) (string, error)
 
 func (r *Repository) ListPoints(ctx context.Context) ([]Point, error) {
 	rows := make([]Point, 0)
-	err := r.db.WithContext(ctx).Model(&Point{}).
-		Select(`patrol_point.*, (SELECT COUNT(*) FROM patrol_record r WHERE r.point_id = patrol_point.id) AS record_count`).
+	err := r.db.WithContext(ctx).Table("patrol_point p").
+		Select(`p.*, COALESCE(s.name, '') AS site_name,
+			(SELECT COUNT(*) FROM patrol_record r WHERE r.point_id = p.id) AS record_count`).
+		Joins("LEFT JOIN wb_cloud_site s ON s.code = p.site_code").
+		Order("p.code ASC").Scan(&rows).Error
+	return rows, err
+}
+
+// Sites lists enabled plant areas from the shared weighbridge dictionary.
+func (r *Repository) Sites(ctx context.Context) ([]Site, error) {
+	rows := make([]Site, 0)
+	err := r.db.WithContext(ctx).Table("wb_cloud_site").
+		Select("code, name").
+		Where("enabled = TRUE").
 		Order("code ASC").Scan(&rows).Error
 	return rows, err
+}
+
+// SiteExists checks that a plant area is enabled and returns its display name.
+func (r *Repository) SiteExists(ctx context.Context, code string) (string, error) {
+	var name string
+	if err := r.db.WithContext(ctx).Table("wb_cloud_site").
+		Select("name").
+		Where("code = ? AND enabled = TRUE", code).
+		Scan(&name).Error; err != nil {
+		return "", err
+	}
+	if name == "" {
+		return "", ErrInvalidSite
+	}
+	return name, nil
 }
 
 // NextPointCode continues the NFC### sequence shared by every local admin.
@@ -72,18 +101,24 @@ func (r *Repository) CreatePoint(ctx context.Context, in PointInput, actor int64
 		Latitude: in.Latitude, Longitude: in.Longitude, Accuracy: in.Accuracy,
 		Enabled: true, CreatedBy: actor,
 	}
+	if siteCode := strings.TrimSpace(in.SiteCode); siteCode != "" {
+		point.SiteCode = &siteCode
+	}
 	if err := r.db.WithContext(ctx).Create(&point).Error; err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
 			return Point{}, ErrConflict
 		}
 		return Point{}, err
 	}
-	return point, nil
+	return r.PointByID(ctx, point.ID)
 }
 
 func (r *Repository) PointByID(ctx context.Context, id int64) (Point, error) {
 	var point Point
-	err := r.db.WithContext(ctx).Where("id = ?", id).Take(&point).Error
+	err := r.db.WithContext(ctx).Table("patrol_point p").
+		Select("p.*, COALESCE(s.name, '') AS site_name").
+		Joins("LEFT JOIN wb_cloud_site s ON s.code = p.site_code").
+		Where("p.id = ?", id).Take(&point).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Point{}, ErrNotFound
 	}
@@ -92,7 +127,10 @@ func (r *Repository) PointByID(ctx context.Context, id int64) (Point, error) {
 
 func (r *Repository) PointByCode(ctx context.Context, code string) (Point, error) {
 	var point Point
-	err := r.db.WithContext(ctx).Where("code = ?", code).Take(&point).Error
+	err := r.db.WithContext(ctx).Table("patrol_point p").
+		Select("p.*, COALESCE(s.name, '') AS site_name").
+		Joins("LEFT JOIN wb_cloud_site s ON s.code = p.site_code").
+		Where("p.code = ?", code).Take(&point).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Point{}, ErrNotFound
 	}
@@ -106,6 +144,14 @@ func (r *Repository) UpdatePoint(ctx context.Context, id int64, in PointUpdate) 
 	}
 	if in.Enabled != nil {
 		updates["enabled"] = *in.Enabled
+	}
+	if in.SiteCode != nil {
+		siteCode := strings.TrimSpace(*in.SiteCode)
+		if siteCode == "" {
+			updates["site_code"] = nil
+		} else {
+			updates["site_code"] = siteCode
+		}
 	}
 	if in.Latitude != nil {
 		updates["latitude"] = *in.Latitude
@@ -188,13 +234,16 @@ func (r *Repository) ListOperators(ctx context.Context) ([]Operator, error) {
 	return rows, err
 }
 
-const planSelect = `SELECT p.id AS point_id, p.code, p.name, p.enabled AS point_enabled,
+const planSelect = `SELECT p.id AS point_id, p.code, p.name,
+	COALESCE(p.site_code, '') AS site_code, COALESCE(s.name, '') AS site_name,
+	p.enabled AS point_enabled,
 	COALESCE(pl.required, FALSE) AS required,
 	COALESCE(pl.yellow_minutes, 120) AS yellow_minutes,
 	COALESCE(pl.red_minutes, 240) AS red_minutes,
 	COALESCE(pl.started_at, p.created_at) AS started_at,
 	(SELECT MAX(r.server_time) FROM patrol_record r WHERE r.point_id = p.id) AS last_punch_at
-	FROM patrol_point p LEFT JOIN patrol_plan pl ON pl.point_id = p.id`
+	FROM patrol_point p LEFT JOIN patrol_plan pl ON pl.point_id = p.id
+	LEFT JOIN wb_cloud_site s ON s.code = p.site_code`
 
 func (r *Repository) ListPlans(ctx context.Context) ([]Plan, error) {
 	rows := make([]Plan, 0)
