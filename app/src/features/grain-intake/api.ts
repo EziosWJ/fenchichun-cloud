@@ -6,6 +6,7 @@ import type {
   GrainTripDetail,
   GrainTripInput,
   GrainTripsQuery,
+  DeductionEvaluation,
   GranaryOption,
   LabInspection,
   TicketCandidate,
@@ -27,6 +28,17 @@ export function fetchGrainTrips(
 
 export function fetchGrainTripDetail(id: number): Promise<GrainTripDetail> {
   return get<GrainTripDetail>(`/grain-intake/trips/${id}`);
+}
+
+/** 化验录入时按物料和水分预览云端水分扣减规则。 */
+export function fetchDeductionPreview(
+  materialCode: string,
+  moisture: string,
+): Promise<DeductionEvaluation[]> {
+  return get<DeductionEvaluation[]>('/grain-intake/deduction-preview', {
+    materialCode,
+    moisture,
+  });
 }
 
 export function fetchGrainPermits(

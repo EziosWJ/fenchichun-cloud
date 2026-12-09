@@ -73,6 +73,20 @@ export interface LabInspection {
   createdAt?: string;
 }
 
+export interface DeductionEvaluation {
+  ruleId: number;
+  ruleCode: string;
+  ruleVersion: number;
+  categoryCode: string;
+  categoryName: string;
+  mode: 'amount' | 'percent';
+  basisField?: string;
+  basisValue?: string;
+  amountMilliTonne: number;
+  rateBp?: number | null;
+  explanation?: string;
+}
+
 export interface GranaryOption {
   id: number;
   name: string;
@@ -133,6 +147,7 @@ export interface GrainTripDetail {
   permit?: GrainPermit | null;
   ticket?: TicketResult | null;
   events: GrainTripEvent[];
+  deductions?: DeductionEvaluation[];
   ticketWarning: string;
 }
 

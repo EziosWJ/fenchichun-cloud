@@ -21,6 +21,7 @@ import {
   toast,
 } from '@/components/feedback';
 import { fmtDateTime } from '@/features/finance/format';
+import { DeductionItems, DeductionPreview } from '@/features/grain-intake/DeductionPreview';
 import {
   createInspection,
   fetchGranaries,
@@ -399,6 +400,17 @@ export default function GrainTripDetailScreen() {
             )}
           </View>
 
+          {detail.deductions && detail.deductions.length > 0 ? (
+            <View className="gap-2 rounded-2xl border border-border bg-surface p-4">
+              <View className="flex-row items-center justify-between gap-2">
+                <Text variant="body-strong">扣减提示</Text>
+                <Text variant="caption" tone="secondary">{detail.deductions.length} 项</Text>
+              </View>
+              <DeductionItems items={detail.deductions} />
+              <Text variant="caption" tone="tertiary">比例项按最终净重折算；杂质扣减在称重台回磅时录入。</Text>
+            </View>
+          ) : null}
+
           {/* 2. 卸粮确认 */}
           <View className="gap-2">
             <SectionHeader title="2. 现场卸粮仓位" />
@@ -769,6 +781,11 @@ export default function GrainTripDetailScreen() {
             value={labMoisture}
             error={labMetrics.moistureError}
             onChangeText={(t) => setLabMoisture(sanitizeDecimalInput(t))}
+          />
+          <DeductionPreview
+            materialCode={trip?.materialCode ?? ''}
+            moisture={labMoisture}
+            enabled={labConclusion === 'accept'}
           />
           <Input
             label="容量（g/L）*"
