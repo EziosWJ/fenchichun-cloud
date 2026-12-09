@@ -181,6 +181,7 @@ type ClaimResponse struct {
 	SiteCode               string     `json:"siteCode"`
 	ScaleCode              string     `json:"scaleCode"`
 	FactoryTaskNo          string     `json:"factoryTaskNo,omitempty"`
+	PreviousFactoryTaskNo  string     `json:"previousFactoryTaskNo,omitempty"`
 	FirstWeightMilliTonne  int64      `json:"firstWeightMilliTonne,omitempty"`
 	FirstAt                time.Time  `json:"firstAt,omitempty"`
 	SecondWeightMilliTonne int64      `json:"secondWeightMilliTonne,omitempty"`
