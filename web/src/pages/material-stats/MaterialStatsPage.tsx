@@ -325,15 +325,9 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
                     ) : null}
                     {record.plate}
                     {config.showMaterial && record.materialName ? (
-                      <small
-                        style={{
-                          marginLeft: 8,
-                          fontWeight: 400,
-                          color: 'var(--ant-color-text-secondary)',
-                        }}
-                      >
+                      <span className={styles.materialTag} title="粮食品类">
                         {record.materialName}
-                      </small>
+                      </span>
                     ) : null}
                   </span>
                   {showParty ? (

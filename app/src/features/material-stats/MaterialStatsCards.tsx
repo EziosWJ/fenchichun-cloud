@@ -4,11 +4,90 @@ import { FileText } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
 import { cn, Separator, Text } from '@/components/ui';
 import type {
+  MaterialDirection,
   MaterialStatsDayGroup,
   MaterialStatsDisplayRecord,
   MaterialStatsRecord,
 } from './types';
 import { formatMaterialTonnes } from './utils';
+
+function DirectionPill({ direction }: { direction?: MaterialDirection }) {
+  if (!direction) return null;
+  return (
+    <View className="rounded-full bg-surface-secondary px-2 py-0.5">
+      <Text variant="caption" tone="secondary" className="font-semibold">
+        {direction === 'inbound' ? '入库' : '出库'}
+      </Text>
+    </View>
+  );
+}
+
+export interface MaterialStatsFlowSummaryProps {
+  inbound: { count: number; tonnes: number };
+  outbound: { count: number; tonnes: number };
+  showInbound: boolean;
+  showOutbound: boolean;
+}
+
+function FlowRow({
+  label,
+  count,
+  tonnes,
+  emphasis,
+}: {
+  label: string;
+  count: number;
+  tonnes: number;
+  emphasis?: boolean;
+}) {
+  return (
+    <View className="flex-row items-center justify-between gap-3 px-4 py-3">
+      <View
+        className={cn(
+          'rounded-full px-2.5 py-1',
+          emphasis ? 'bg-brand-subtle' : 'bg-surface-secondary',
+        )}
+      >
+        <Text
+          variant="caption"
+          tone={emphasis ? 'brand' : 'secondary'}
+          className="font-semibold"
+        >
+          {label}
+        </Text>
+      </View>
+      <Text variant="body-strong" tabular>
+        {count} 车 · {formatMaterialTonnes(tonnes)} 吨
+      </Text>
+    </View>
+  );
+}
+
+/** 入库 / 出库分别展示车次和净重。 */
+export function MaterialStatsFlowSummary({
+  inbound,
+  outbound,
+  showInbound,
+  showOutbound,
+}: MaterialStatsFlowSummaryProps) {
+  if (!showInbound && !showOutbound) return null;
+  return (
+    <View className="mb-4 overflow-hidden rounded-xl border border-border bg-surface">
+      {showInbound ? (
+        <FlowRow
+          label="入库"
+          count={inbound.count}
+          tonnes={inbound.tonnes}
+          emphasis
+        />
+      ) : null}
+      {showInbound && showOutbound ? <Separator /> : null}
+      {showOutbound ? (
+        <FlowRow label="出库" count={outbound.count} tonnes={outbound.tonnes} />
+      ) : null}
+    </View>
+  );
+}
 
 export interface MaterialStatsCardSummaryProps {
   summaryLabel: string;
@@ -104,11 +183,13 @@ export function MaterialStatsCardSummary({
 export interface MaterialStatsClassicGroupsProps {
   groups: MaterialStatsDayGroup[];
   showParty: boolean;
+  direction?: MaterialDirection;
 }
 
 export function MaterialStatsClassicGroups({
   groups,
   showParty,
+  direction,
 }: MaterialStatsClassicGroupsProps) {
   return (
     <View className="gap-4">
@@ -123,41 +204,45 @@ export function MaterialStatsClassicGroups({
             </Text>
           </View>
           <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-            {group.records.map((record, index) => (
-              <React.Fragment key={record.ticketNo}>
-                {index > 0 ? <Separator /> : null}
-                <View className="flex-row items-center justify-between gap-3 px-4 py-3">
-                  <View className="flex-1">
-                    <View className="flex-row items-center gap-2.5">
-                      <Text variant="caption" tone="secondary" tabular>
-                        {record.time}
-                      </Text>
+            {group.records.map((record, index) => {
+              const recordDirection = record.direction ?? direction;
+              return (
+                <React.Fragment key={record.ticketNo}>
+                  {index > 0 ? <Separator /> : null}
+                  <View className="flex-row items-center justify-between gap-3 px-4 py-3">
+                    <View className="flex-1">
+                      <View className="flex-row items-center gap-2.5">
+                        <Text variant="caption" tone="secondary" tabular>
+                          {record.time}
+                        </Text>
+                        <DirectionPill direction={recordDirection} />
+                        <Text variant="body-strong" tabular>
+                          {record.plate}
+                        </Text>
+                      </View>
+                      {showParty ? (
+                        <Text
+                          variant="caption"
+                          tone="secondary"
+                          className="mt-0.5"
+                          numberOfLines={1}
+                        >
+                          {record.customer}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <View className="flex-row items-baseline gap-1">
                       <Text variant="body-strong" tabular>
-                        {record.plate}
+                        {record.weight}
+                      </Text>
+                      <Text variant="caption" tone="secondary">
+                        吨
                       </Text>
                     </View>
-                    {showParty ? (
-                      <Text
-                        variant="caption"
-                        tone="secondary"
-                        className="mt-0.5"
-                        numberOfLines={1}
-                      >
-                        {record.customer}
-                      </Text>
-                    ) : null}
                   </View>
-                  <View className="flex-row items-baseline gap-1">
-                    <Text variant="body-strong" tabular>
-                      {record.weight}
-                    </Text>
-                    <Text variant="caption" tone="secondary">
-                      吨
-                    </Text>
-                  </View>
-                </View>
-              </React.Fragment>
-            ))}
+                </React.Fragment>
+              );
+            })}
           </View>
         </View>
       ))}
@@ -169,6 +254,7 @@ export interface MaterialStatsDayCardsProps {
   groups: MaterialStatsDayGroup[];
   showParty: boolean;
   showMaterial?: boolean;
+  direction?: MaterialDirection;
   onOpenTicket?: (record: MaterialStatsDisplayRecord) => void;
 }
 
@@ -176,6 +262,7 @@ export function MaterialStatsDayCards({
   groups,
   showParty,
   showMaterial = false,
+  direction,
   onOpenTicket,
 }: MaterialStatsDayCardsProps) {
   const colors = useThemeColors();
@@ -197,6 +284,7 @@ export function MaterialStatsDayCards({
 
           {group.records.map((record, index) => {
             const secondary = showParty ? record.customer : '';
+            const recordDirection = record.direction ?? direction;
             return (
               <React.Fragment key={record.ticketNo}>
                 {index > 0 ? <Separator className="mx-4" /> : null}
@@ -225,9 +313,12 @@ export function MaterialStatsDayCards({
 
                   <View className="flex-1">
                     <View className="flex-row items-baseline justify-between gap-3">
-                      <Text variant="body-strong" tabular>
-                        {record.plate}
-                      </Text>
+                      <View className="flex-row items-center gap-2">
+                        <DirectionPill direction={recordDirection} />
+                        <Text variant="body-strong" tabular>
+                          {record.plate}
+                        </Text>
+                      </View>
                       <View className="flex-row items-baseline gap-1">
                         <Text variant="title-sm" tabular className="font-bold">
                           {record.weight}
@@ -244,9 +335,6 @@ export function MaterialStatsDayCards({
                           <View className="rounded bg-surface-secondary px-2 py-1">
                             <Text variant="caption" tone="secondary" numberOfLines={1}>
                               {record.materialName}
-                              {record.direction
-                                ? ` · ${record.direction === 'inbound' ? '入库' : '出库'}`
-                                : ''}
                             </Text>
                           </View>
                         ) : null}

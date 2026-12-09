@@ -641,7 +641,7 @@ export default function DistillerGrainsPage() {
               <span className={styles.dayTotal}>
                 <strong>{formatTonnes(row.netMilliTonne)}</strong> 吨
                 <span className={styles.dayDivider} aria-hidden="true">·</span>
-                {row.ticketCount} 车
+                出库 {row.ticketCount} 车
               </span>
             </div>
           );
@@ -658,6 +658,7 @@ export default function DistillerGrainsPage() {
       render: (_, row) => (
         row.kind === 'record' ? (
           <div className={styles.plateCell}>
+            <span className={`${styles.directionTag} ${styles.directionOut}`}>出库</span>
             <span className="plateBadge">{row.record.plate}</span>
             {narrow && showCustomer && (
               <span className={styles.mobileCustomer}>{row.record.partyName || '—'}</span>
@@ -771,7 +772,7 @@ export default function DistillerGrainsPage() {
           </div>
           <div className={styles.recordsMeta}>
             <span><strong>{groups.length}</strong> 个出库日</span>
-            <span><strong>{ticketCount}</strong> 车</span>
+            <span>出库 <strong>{ticketCount}</strong> 车</span>
           </div>
         </header>
         <Table<StatsRow>
