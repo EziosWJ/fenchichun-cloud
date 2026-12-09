@@ -99,7 +99,7 @@ describe('features/material-stats/utils', () => {
 
     expect(groups.length).toBe(1);
     expect(groups[0]?.date).toBe('2026-12-07');
-    expect(groups[0]?.records.map((record) => record.time)).toEqual(['09:10', '02:30']);
+    expect(groups[0]?.records.map((record) => record.time)).toEqual(['02:30', '09:10']);
   });
 
   it('filters records outside the requested business range and recomputes the summary', () => {

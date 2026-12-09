@@ -157,8 +157,8 @@ export function groupRecords(
   records: MaterialStatsRecord[],
   dateMode: MaterialDateMode = 'business',
 ): MaterialStatsDayGroup[] {
-  // 最新日期、当天最新单据排在最前，与网页端保持一致。
-  const sorted = [...records].sort((left, right) => right.issuedAt.localeCompare(left.issuedAt));
+  // 日期分组最新在前，组内按当天时间正序；凌晨记录从 00:xx 开始排。
+  const sorted = [...records].sort((left, right) => left.issuedAt.localeCompare(right.issuedAt));
   const map = new Map<string, MaterialStatsRecord[]>();
   for (const record of sorted) {
     const key = dateMode === 'business' ? businessDateOf(record.issuedAt) : calendarDateOf(record.issuedAt);

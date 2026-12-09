@@ -117,7 +117,7 @@ function groupRecords(records: MaterialStatsRecord[]): RecordGroup[] {
     .sort(([left], [right]) => (left < right ? 1 : -1))
     .map(([date, list]) => ({
       date,
-      records: [...list].sort((left, right) => right.issuedAt.localeCompare(left.issuedAt)),
+      records: [...list].sort((left, right) => left.issuedAt.localeCompare(right.issuedAt)),
     }));
 }
 

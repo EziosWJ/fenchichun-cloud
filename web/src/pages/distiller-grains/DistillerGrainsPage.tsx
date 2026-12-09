@@ -130,7 +130,7 @@ function groupRecords(records: DistillerGrainsRecord[], dateMode: DateMode = 'bu
     .sort(([left], [right]) => (left < right ? 1 : -1))
     .map(([date, list]) => ({
       date,
-      records: [...list].sort((left, right) => right.issuedAt.localeCompare(left.issuedAt)),
+      records: [...list].sort((left, right) => left.issuedAt.localeCompare(right.issuedAt)),
     }));
 }
 
@@ -193,7 +193,7 @@ function DetailContent({
             {multiDay && (
               <div className={styles.groupHead}>
                 <span>{dayText(group.date)}</span>
-                <span>{formatTonnes(groupTotal(group.records))} 吨</span>
+                <span>{group.records.length} 车 · {formatTonnes(groupTotal(group.records))} 吨</span>
               </div>
             )}
             <RecordRows records={group.records} showCustomer={showCustomer} groupDate={group.date} />
@@ -347,7 +347,7 @@ export default function DistillerGrainsPage() {
           <section key={group.date}>
             <div className={styles.groupHead}>
               <span>{dayText(group.date)}</span>
-              <span>{formatTonnes(groupTotal(group.records))} 吨</span>
+              <span>{group.records.length} 车 · {formatTonnes(groupTotal(group.records))} 吨</span>
             </div>
             <RecordRows records={group.records} showCustomer={showCustomer} groupDate={group.date} />
           </section>
@@ -362,7 +362,7 @@ export default function DistillerGrainsPage() {
             {mode === 'detail' && (
               <div className={styles.groupHead}>
                 <span>{dayText(group.date)}</span>
-                <span>{formatTonnes(groupTotal(group.records))} 吨</span>
+                <span>{group.records.length} 车 · {formatTonnes(groupTotal(group.records))} 吨</span>
               </div>
             )}
             <RecordRows records={group.records} showCustomer={showCustomer} groupDate={group.date} />
