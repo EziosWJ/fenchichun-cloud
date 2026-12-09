@@ -32,12 +32,32 @@ CROSS JOIN (VALUES
 ) AS period(menu_name, period_code, icon, sort_order)
 ON CONFLICT (permission_code) DO NOTHING;
 
+-- 菜单权限与酒糟统计保持一致：拥有酒糟统计目录的角色，同样授予三个物料统计目录；
+-- 拥有某个酒糟统计周期的角色，授予三个物料统计中同名周期。
 INSERT INTO sys_role_menu (role_id, menu_id)
-SELECT r.id, m.id FROM sys_role r CROSS JOIN sys_menu m
-WHERE r.deleted = 0
-  AND m.deleted = 0
-  AND r.role_code IN ('ADMIN', 'FINANCE', 'STORE')
-  AND m.permission_code LIKE 'material-stats%'
+SELECT DISTINCT drm.role_id, dir.id
+FROM sys_role_menu drm
+JOIN sys_menu dm ON dm.id = drm.menu_id AND dm.deleted = 0 AND dm.status = 1
+CROSS JOIN sys_menu dir
+WHERE dm.permission_code LIKE 'distiller-grains%'
+  AND dir.permission_code IN (
+    'material-stats:wood-chips', 'material-stats:other', 'material-stats:koji'
+  )
+  AND dir.deleted = 0 AND dir.status = 1
+ON CONFLICT (role_id, menu_id) DO NOTHING;
+
+INSERT INTO sys_role_menu (role_id, menu_id)
+SELECT DISTINCT drm.role_id, m.id
+FROM sys_role_menu drm
+JOIN sys_menu dm ON dm.id = drm.menu_id AND dm.deleted = 0 AND dm.status = 1
+JOIN sys_menu m ON m.deleted = 0 AND m.status = 1
+JOIN sys_menu section ON section.id = m.parent_id
+WHERE section.permission_code IN (
+    'material-stats:wood-chips', 'material-stats:other', 'material-stats:koji'
+  )
+  AND dm.permission_code LIKE 'distiller-grains:%'
+  AND m.permission_code = section.permission_code
+    || substring(dm.permission_code FROM position(':' IN dm.permission_code))
 ON CONFLICT (role_id, menu_id) DO NOTHING;
 
 -- +goose Down
