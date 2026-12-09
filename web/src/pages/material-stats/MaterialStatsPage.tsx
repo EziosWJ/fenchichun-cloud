@@ -1,9 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Alert, Button, DatePicker, Segmented, Select, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { PackageOpen } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
+import { paths } from '../../config/paths';
 import { getApiErrorMessage } from '../../lib/api/errors';
 import {
   materialStats,
@@ -60,6 +62,11 @@ export const KOJI_STATS_CONFIG: MaterialStatsConfig = {
 };
 
 const modeOrder: Mode[] = ['today', 'week', 'month', 'detail'];
+const materialStatsTabs = [
+  { value: 'wood-chips', label: '木片统计', path: paths.materialStatsWoodChips },
+  { value: 'other', label: '粮食统计', path: paths.materialStatsOther },
+  { value: 'koji', label: '酒曲统计', path: paths.materialStatsKoji },
+];
 const modeTitles: Record<Mode, string> = {
   today: '本日',
   week: '本周',
@@ -130,6 +137,8 @@ function resolveRange(mode: Mode, range: [Dayjs, Dayjs]): { from: string; to: st
 }
 
 export default function MaterialStatsPage({ config }: { config: MaterialStatsConfig }) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
   const [mode, setMode] = useState<Mode>('today');
   const [party, setParty] = useState('');
   const [range, setRange] = useState<[Dayjs, Dayjs]>(() => {
@@ -161,6 +170,8 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
     () => groupRecords(data?.records ?? []),
     [data?.records],
   );
+  const activeTab =
+    materialStatsTabs.find((tab) => tab.path === pathname)?.value ?? materialStatsTabs[0].value;
   const showParty = !party;
   const partyName = data?.parties.find((item) => item.code === party)?.name;
 
@@ -253,6 +264,17 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
     <>
       <PageHeader title={config.title} />
       <div className={styles.page}>
+        <Segmented
+          block
+          size="large"
+          className={styles.tabs}
+          value={activeTab}
+          options={materialStatsTabs.map(({ value, label }) => ({ value, label }))}
+          onChange={(value) => {
+            const tab = materialStatsTabs.find((item) => item.value === value);
+            if (tab) navigate(tab.path);
+          }}
+        />
         <Segmented
           block
           size="large"
