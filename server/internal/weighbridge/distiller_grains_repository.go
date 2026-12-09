@@ -50,6 +50,7 @@ func (r *Repository) DistillerGrainsStats(ctx context.Context, q DistillerGrains
 	if q.IncludeRecords {
 		var records []struct {
 			TicketNo      string
+			SiteCode      string
 			IssuedAt      time.Time
 			Plate         string
 			PartyCode     string
@@ -57,6 +58,7 @@ func (r *Repository) DistillerGrainsStats(ctx context.Context, q DistillerGrains
 			NetMilliTonne int64
 		}
 		recordQuery := `SELECT t.ticket_no,
+				t.issued_site_code AS site_code,
 				t.issued_at,
 				t.plate,
 				t.party_code,
@@ -70,6 +72,7 @@ func (r *Repository) DistillerGrainsStats(ctx context.Context, q DistillerGrains
 		for _, record := range records {
 			result.Records = append(result.Records, DistillerGrainsRecord{
 				TicketNo:      record.TicketNo,
+				SiteCode:      record.SiteCode,
 				IssuedAt:      record.IssuedAt,
 				Plate:         record.Plate,
 				PartyCode:     record.PartyCode,

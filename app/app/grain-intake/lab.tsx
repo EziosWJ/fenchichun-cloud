@@ -15,6 +15,7 @@ import {
 } from '@/components/shared';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner, toast } from '@/components/feedback';
 import { fmtDateTime } from '@/features/finance/format';
+import { DeductionPreview } from '@/features/grain-intake/DeductionPreview';
 import {
   createInspection,
   fetchGrainTrips,
@@ -470,6 +471,11 @@ export default function GrainLabWorkbenchScreen() {
             value={moisture}
             error={metricValidation.moistureError}
             onChangeText={(text) => setMoisture(sanitizeDecimalInput(text))}
+          />
+          <DeductionPreview
+            materialCode={targetTrip?.materialCode ?? materialCode}
+            moisture={moisture}
+            enabled={conclusion === 'accept'}
           />
           <Input
             label="容量（g/L）*"

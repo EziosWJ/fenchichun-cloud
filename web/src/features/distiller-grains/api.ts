@@ -8,6 +8,7 @@ export interface DistillerGrainsDay {
 
 export interface DistillerGrainsRecord {
   ticketNo: string;
+  siteCode?: string;
   issuedAt: string;
   plate: string;
   partyCode: string;

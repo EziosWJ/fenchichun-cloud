@@ -337,6 +337,10 @@ export default function OutboundWeighScreen() {
           setNoticeBanner('厂端已出单');
         } else if (next.status === 'terminated') {
           setNoticeBanner('首磅任务已被厂端终止');
+        } else if (next.status === 'expired') {
+          setNoticeBanner(
+            next.message || '首磅已超过回磅有效期，请联系厂端处理；当前已恢复首磅流程',
+          );
         }
       }
     },
@@ -756,6 +760,7 @@ export default function OutboundWeighScreen() {
 
   const hasPendingQr = Boolean(qr && !qrExpired);
   const hasActiveWeighing = Boolean(current && !TERMINAL_STATUSES.has(current.status));
+  const noticeWarning = noticeBanner.includes('过期') || noticeBanner.includes('终止');
 
   return (
     <ScreenScaffold
@@ -819,12 +824,16 @@ export default function OutboundWeighScreen() {
           </View>
 
           {noticeBanner ? (
-            <View className="flex-row items-center justify-between gap-2 rounded-xl border border-info-border bg-info-subtle px-3.5 py-2.5">
-              <Text variant="body-sm" tone="info" className="flex-1">
+            <View
+              className={noticeWarning
+                ? 'flex-row items-center justify-between gap-2 rounded-xl border border-warning-border bg-warning-subtle px-3.5 py-2.5'
+                : 'flex-row items-center justify-between gap-2 rounded-xl border border-info-border bg-info-subtle px-3.5 py-2.5'}
+            >
+              <Text variant="body-sm" tone={noticeWarning ? 'warning' : 'info'} className="flex-1">
                 {noticeBanner}
               </Text>
               <Pressable onPress={() => setNoticeBanner('')} hitSlop={8}>
-                <Text variant="caption" tone="info">
+                <Text variant="caption" tone={noticeWarning ? 'warning' : 'info'}>
                   知道了
                 </Text>
               </Pressable>
@@ -1110,6 +1119,11 @@ export default function OutboundWeighScreen() {
               <Text variant="body-sm" tone="secondary">
                 已扫码 · 请装货后回磅，上方显示当前地磅读数。
               </Text>
+              {current.expiresAt ? (
+                <Text variant="caption" tone="secondary">
+                  回磅有效期至 {formatFullTime(current.expiresAt)}
+                </Text>
+              ) : null}
               <Button label="回磅" loading={busy} onPress={handleRequestSecond} />
             </View>
           ) : current &&

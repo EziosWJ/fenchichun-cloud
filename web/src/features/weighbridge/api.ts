@@ -8,6 +8,9 @@ export interface Party { identityNumber?: string; hasIdentityNumber?: boolean; c
 export interface NetAdjustmentItem { mode: string; amount: string; rateBp: number | null; category: string; categoryName: string; remark: string }
 export interface Ticket { entryType?: string; firstWeighedAt?: string; secondWeighedAt?: string; ticketNo: string; previousTicketNo?: string | null; title: string; plate: string; direction: string; materialCode: string; materialName: string; materialSpec: string; partyCode: string; partyName: string; firstConfirmedAt: string; secondConfirmedAt: string; originalGross: string; originalTare: string; finalGross: string; finalTare: string; finalNet?: string; netAdjustment?: string; netAdjustmentMode?: string; netAdjustmentRateBp?: number | null; netAdjustmentCategory?: string; netAdjustmentCategoryName?: string; netAdjustments?: NetAdjustmentItem[] | null; previousFinalGross: string | null; previousFinalTare: string | null; previousFinalNet?: string | null; previousNetAdjustment?: string | null; grossSource: string; tareSource: string; adjustmentRemark: string; adjustedBy: string | null; adjustedAt: string | null; driver: string; driverPhone: string; contactName: string; contactPhone: string; issuedAt: string; issuerName: string }
 export interface TicketRecord { siteCode: string; status: string; ticket: Ticket; voidReason: string | null; voidedBy?: string | null; voidedAt: string | null }
+export interface TicketPrintField { label: string; value: string }
+/** 云端按厂端最终单据版式生成的只读打印结构。 */
+export interface TicketPrintSheet { template: string; widthMm: number; heightMm: number; layers: number; title: string; marks: string[]; rows: TicketPrintField[][] }
 export interface DirectionTotal { direction: string; materialCode: string; partyCode: string; count: number; netMilliTonne: number }
 export interface SiteInput { code: string; name: string }
 export interface Site extends SiteInput { enabled: boolean }
@@ -43,6 +46,12 @@ export const createSite = (input: SiteInput) => post<Site>(`${base}/sites`, inpu
 export const updateSite = (site: SiteInput, original: Site) => put<void>(`${base}/sites/${encodeURIComponent(original.code)}`, site);
 export const sites = () => get<Site[]>(`${base}/sites`);
 export const tickets = (params: Record<string, unknown>): Promise<PaginatedResult<TicketRecord>> => getPage<TicketRecord>(`${base}/tickets`, params);
+/** 单车过磅单完整快照，含重量、称重时间、司机与净重调整。 */
+export const ticketDetail = (siteCode: string, ticketNo: string) =>
+  get<TicketRecord>(`${base}/tickets/${encodeURIComponent(siteCode)}/${encodeURIComponent(ticketNo)}`);
+/** 云端按厂端最终单据版式生成的只读打印结构。 */
+export const ticketPrintSheet = (siteCode: string, ticketNo: string) =>
+  get<TicketPrintSheet>(`${base}/tickets/${encodeURIComponent(siteCode)}/${encodeURIComponent(ticketNo)}/print-sheet`);
 export const totals = (params: Record<string, unknown>) => get<DirectionTotal[]>(`${base}/ticket-totals`, params);
 export const syncSiteReceipts = () => get<SyncSiteReceipt[]>(`${base}/sync/receipts/sites`);
 export const syncTicketReceipt = (siteCode: string, ticketNo: string) => get<SyncTicketReceipt>(`${base}/sync/receipts/ticket`, { siteCode, ticketNo });

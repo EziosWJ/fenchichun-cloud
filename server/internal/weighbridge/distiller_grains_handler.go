@@ -48,13 +48,14 @@ func distillerGrainsQuery(c *gin.Context) (DistillerGrainsQuery, error) {
 		return query, ErrInvalid
 	}
 	query.From, query.To = from, to
-	query.IncludeRecords = period == "today" || period == "yesterday"
+	// 每个周期都返回逐车记录，页面直接按业务日展开，不再二次查询弹窗。
+	query.IncludeRecords = true
 	return query, nil
 }
 
 // distillerGrainsStats godoc
 // @Summary 酒糟出库统计
-// @Description 按客户筛选酒糟出厂净重，支持本日、昨日、本周、上周、本月、上月与任意业务日期段；业务日期以每天 03:00 为界。
+// @Description 按客户筛选酒糟出厂净重，支持本日、昨日、本周、上周、本月、上月与任意业务日期段；业务日期以每天 03:00 为界，并返回逐车记录供页面按日展开。
 // @Tags 酒糟统计
 // @Security BearerAuth
 // @Param period query string true "today/yesterday/week/last-week/month/last-month/range"

@@ -24,7 +24,7 @@ var (
 	ErrActive       = errors.New("已有进行中的酒糟过磅，请先完成当前车辆")
 	ErrNoFirst      = errors.New("请先完成首磅")
 	ErrWeight       = errors.New("回磅重量必须大于首磅重量")
-	ErrExpired      = errors.New("首磅已超过6小时，请联系厂端终止后再重新首磅")
+	ErrExpired      = errors.New("首磅已超过回磅有效期，请联系厂端处理；当前已恢复首磅流程")
 	ErrHandoff      = errors.New("二维码已失效，请重新生成")
 	ErrTerminated   = errors.New("首磅任务已终止，请重新首磅")
 	ErrLockedWeight = errors.New("厂端回传重量与手机锁定值不一致")
@@ -63,10 +63,13 @@ func formatRemaining(d time.Duration) string {
 }
 
 const (
-	outboundRoleCode = "GRAIN_OUT"
-	distillerCode    = "C-M-0006"
-	businessZone     = "Asia/Shanghai"
-	sessionTTL       = 6 * time.Hour
+	outboundRoleCode     = "GRAIN_OUT"
+	distillerCode        = "C-M-0006"
+	businessZone         = "Asia/Shanghai"
+	sessionTTLConfigKey  = "grain.outbound-session-ttl-minutes"
+	sessionTTLDefault    = 6 * time.Hour
+	sessionTTLMinMinutes = 30
+	sessionTTLMaxMinutes = 7 * 24 * 60
 
 	holdTTLConfigKey = "grain.outbound-hold-ttl-minutes"
 	holdTTLDefault   = 10 * time.Minute
@@ -320,6 +323,28 @@ func (r *Repository) HoldTTL(ctx context.Context) time.Duration {
 	return time.Duration(minutes) * time.Minute
 }
 
+// SessionTTL reads 配置管理 → 酒糟首磅回磅有效期. It controls how long a
+// confirmed first weigh may stay open before the mobile client returns to a
+// fresh first weigh. Invalid or missing values fall back to six hours.
+func (r *Repository) SessionTTL(ctx context.Context) time.Duration {
+	var raw string
+	err := r.db.WithContext(ctx).Table("sys_config").Select("config_value").
+		Where("config_key = ? AND deleted = 0 AND status = 1", sessionTTLConfigKey).
+		Scan(&raw).Error
+	if err != nil {
+		return sessionTTLDefault
+	}
+	return parseSessionTTL(raw)
+}
+
+func parseSessionTTL(raw string) time.Duration {
+	minutes, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || minutes < sessionTTLMinMinutes || minutes > sessionTTLMaxMinutes {
+		return sessionTTLDefault
+	}
+	return time.Duration(minutes) * time.Minute
+}
+
 // ForceReleaseHold is the supervisor escape hatch. An unscanned hold can be
 // released immediately; a claimed hold may only be released after the factory
 // claim timeout. It only releases the scale lease: an existing factory
@@ -408,6 +433,9 @@ func (r *Repository) Current(ctx context.Context, account Account) (*Weighing, e
 		return nil, err
 	}
 	if err := r.expireUnscannedFirst(ctx, r.db, account.UserID, now); err != nil {
+		return nil, err
+	}
+	if err := r.expireTimedOutFirst(ctx, r.db, account.UserID, now); err != nil {
 		return nil, err
 	}
 	var row Weighing
@@ -580,6 +608,9 @@ func (r *Repository) CreateFirstQR(ctx context.Context, account Account, weight 
 		// A first_qr_ready row without a hold can only be legacy data. Expire it
 		// before creating the new exclusive hold.
 		if err := r.expireUnscannedFirst(ctx, tx, account.UserID, at); err != nil {
+			return err
+		}
+		if err := r.expireTimedOutFirst(ctx, tx, account.UserID, at); err != nil {
 			return err
 		}
 		existing, err := r.activeTx(ctx, tx, account.UserID)
@@ -893,13 +924,26 @@ func (r *Repository) Claim(ctx context.Context, token, siteCode, scaleCode strin
 		if hold != nil {
 			expiresAt = hold.ExpiresAt
 		}
+		previousFactoryTaskNo := ""
+		if handoff.Action == "first" {
+			userID := weighing.UserID
+			if userID == 0 {
+				userID = weighingUserID(tx, weighing.ID)
+			}
+			_ = tx.Table("grain_outbound_weighing").
+				Select("COALESCE(factory_task_no, '')").
+				Where("user_id = ? AND plate = ? AND status = ? AND factory_task_no <> '' AND id <> ?",
+					userID, weighing.Plate, statusExpired, weighing.ID).
+				Order("id DESC").Limit(1).Scan(&previousFactoryTaskNo).Error
+		}
 		result = ClaimResponse{
 			HandoffID: handoff.ID, WeighingID: weighing.ID, Action: handoff.Action,
 			Status: claimStatus, Plate: weighing.Plate, PartyCode: weighing.PartyCode,
 			PartyName: weighing.PartyName, MaterialCode: distillerCode, MobileAccount: account,
 			SiteCode: weighing.SiteCode, ScaleCode: weighing.ScaleCode,
-			FactoryTaskNo: weighing.FactoryTaskNo, FirstWeightMilliTonne: weighing.FirstWeightMilliTonne,
-			FirstAt: weighing.FirstAt, SecondWeightMilliTonne: weighing.SecondWeightMilliTonne,
+			FactoryTaskNo: weighing.FactoryTaskNo, PreviousFactoryTaskNo: previousFactoryTaskNo,
+			FirstWeightMilliTonne: weighing.FirstWeightMilliTonne,
+			FirstAt:               weighing.FirstAt, SecondWeightMilliTonne: weighing.SecondWeightMilliTonne,
 			SecondAt: weighing.SecondAt, ExpiresAt: expiresAt,
 		}
 		return nil
@@ -908,6 +952,7 @@ func (r *Repository) Claim(ctx context.Context, token, siteCode, scaleCode strin
 }
 
 func (r *Repository) Result(ctx context.Context, in ResultRequest) error {
+	sessionTTL := r.SessionTTL(ctx)
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		now := time.Now()
 		var handoff handoffRow
@@ -1342,6 +1387,20 @@ func (r *Repository) expireUnscannedFirst(ctx context.Context, db *gorm.DB, user
 	return db.WithContext(ctx).Table("grain_outbound_handoff").
 		Where("weighing_id IN ? AND status IN ?", ids, []string{handoffIssued, handoffFailed}).
 		Updates(map[string]any{"status": handoffExpired, "updated_at": now}).Error
+}
+
+// expireTimedOutFirst releases a confirmed first weigh whose return window
+// elapsed. The app then shows the configured expiry message and falls back to
+// the first-weigh flow; the stale factory task is handled by the operator.
+func (r *Repository) expireTimedOutFirst(ctx context.Context, db *gorm.DB, userID int64, now time.Time) error {
+	return db.WithContext(ctx).Table("grain_outbound_weighing").
+		Where("user_id = ? AND status = ? AND expires_at IS NOT NULL AND expires_at < ?", userID, statusFirstRecorded, now).
+		Updates(map[string]any{
+			"status":     statusExpired,
+			"expires_at": nil,
+			"message":    ErrExpired.Error(),
+			"updated_at": now,
+		}).Error
 }
 
 func (r *Repository) activeTx(ctx context.Context, tx *gorm.DB, userID int64) (*Weighing, error) {

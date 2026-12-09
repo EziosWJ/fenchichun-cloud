@@ -283,9 +283,15 @@ func valid(v Input) error {
 	if strings.TrimSpace(v.ConfigName) == "" || len(v.ConfigName) > 100 || strings.TrimSpace(v.ConfigKey) == "" || len(v.ConfigKey) > 100 || len(v.ConfigValue) > 500 || (v.Status != nil && (*v.Status < 0 || *v.Status > 1)) {
 		return ErrInvalid
 	}
-	if strings.TrimSpace(v.ConfigKey) == "grain.outbound-hold-ttl-minutes" {
+	switch strings.TrimSpace(v.ConfigKey) {
+	case "grain.outbound-hold-ttl-minutes":
 		minutes, err := strconv.Atoi(strings.TrimSpace(v.ConfigValue))
 		if err != nil || minutes < 1 || minutes > 60 {
+			return ErrInvalid
+		}
+	case "grain.outbound-session-ttl-minutes":
+		minutes, err := strconv.Atoi(strings.TrimSpace(v.ConfigValue))
+		if err != nil || minutes < 30 || minutes > 10080 {
 			return ErrInvalid
 		}
 	}
