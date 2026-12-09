@@ -113,7 +113,7 @@ export const APP_MODULES: AppModuleDefinition[] = [
   },
   {
     id: 'finance-distiller-grains',
-    domain: 'business',
+    domain: 'finance',
     title: '酒糟统计',
     subtitle: '查看酒糟出库量、按客户与时段查明细',
     iconName: 'BarChart3',

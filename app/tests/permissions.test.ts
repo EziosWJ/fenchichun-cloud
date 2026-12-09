@@ -71,8 +71,8 @@ describe('services/permissions & workspace modules', () => {
     const financeGroups = getGroupedAccessibleModules(finance, []);
     const businessGroup = financeGroups.find((group) => group.key === 'business');
     const financeGroup = financeGroups.find((group) => group.key === 'finance');
-    expect(businessGroup?.modules.map((m) => m.id)).toContain('finance-distiller-grains');
-    expect(financeGroup?.modules.map((m) => m.id)).not.toContain('finance-distiller-grains');
+    expect(financeGroup?.modules.map((m) => m.id)).toContain('finance-distiller-grains');
+    expect(businessGroup?.modules.map((m) => m.id)).not.toContain('finance-distiller-grains');
   });
 
   it('keeps workspace featured cards contiguous by business domain', () => {
@@ -85,6 +85,10 @@ describe('services/permissions & workspace modules', () => {
     );
     const businessStart = domains.indexOf('business');
     expect(featured.slice(businessStart).every((m) => m.domain === 'business')).toBe(true);
-    expect(featured.slice(businessStart).map((m) => m.id)).toContain('finance-distiller-grains');
+    const financeBlock = featured.filter((m) => m.domain === 'finance');
+    expect(financeBlock.map((m) => m.id)).toContain('finance-distiller-grains');
+    expect(featured.filter((m) => m.domain === 'business').map((m) => m.id)).not.toContain(
+      'finance-distiller-grains',
+    );
   });
 });
