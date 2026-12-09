@@ -19,7 +19,6 @@ import {
 } from '@/components/feedback';
 import { fetchMaterialStats } from '@/features/material-stats/api';
 import {
-  MaterialStatsCardSummary,
   MaterialStatsClassicGroups,
   MaterialStatsDayCards,
 } from '@/features/material-stats/MaterialStatsCards';
@@ -38,13 +37,9 @@ import {
   businessToday,
   EMPTY_PREFIXES,
   filterRecordsByBusinessRange,
-  formatMaterialTonnes,
   groupRecords,
-  inclusiveDays,
   MATERIAL_MODES,
-  MODE_LABELS,
   mondayOf,
-  rangeText,
   shortDate,
   summarizeRecords,
 } from '@/features/material-stats/utils';
@@ -199,17 +194,6 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
   );
   const showParty = !selectedParty;
 
-  const dateText = useMemo(() => {
-    if (!stats) return '';
-    return mode === 'today' ? shortDate(stats.from) : rangeText(stats.from, stats.to);
-  }, [stats, mode]);
-
-  const summaryLabel = useMemo(() => {
-    if (mode === 'detail') return '所选时段合计';
-    const suffix = config.summaryPrefix ? `${config.summaryPrefix}合计` : '合计';
-    return `${MODE_LABELS[mode]}${suffix}`;
-  }, [mode, config.summaryPrefix]);
-
   const emptyTitle = useMemo(
     () => `${EMPTY_PREFIXES[mode]}还没有${config.emptySubject}${config.emptyAction}`,
     [mode, config.emptySubject, config.emptyAction],
@@ -222,10 +206,6 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
 
   const isCards = config.variant === 'cards';
   const showRecordMaterial = !config.materialCodes || config.materialCodes.length !== 1;
-  const rangeDays = useMemo(
-    () => (stats ? inclusiveDays(stats.from, stats.to) : 1),
-    [stats],
-  );
 
   const toggleDateMode = useCallback(() => {
     setDateMode((prev) => (prev === 'business' ? 'calendar' : 'business'));
@@ -351,42 +331,6 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
         <ErrorState message={error} onRetry={() => void handleRefresh()} />
       ) : stats ? (
         <>
-          {/* 汇总卡片 */}
-          {isCards ? (
-            <MaterialStatsCardSummary
-              summaryLabel={summaryLabel}
-              dateText={dateText}
-              partyName={selectedParty?.name}
-              totalNetMilliTonne={stats.totalNetMilliTonne}
-              ticketCount={stats.ticketCount}
-              days={rangeDays}
-              records={stats.records}
-            />
-          ) : (
-            <View className="mb-5 rounded-2xl border border-border bg-surface p-5">
-              <View className="flex-row items-center justify-between gap-2">
-                <Text variant="body-sm" tone="secondary">
-                  {summaryLabel}
-                </Text>
-                <Text variant="caption" tone="secondary" numberOfLines={1}>
-                  {dateText}
-                  {selectedParty ? ` · ${selectedParty.name}` : ''}
-                </Text>
-              </View>
-              <View className="mt-3 flex-row items-baseline gap-1.5">
-                <Text variant="display" tabular className="font-bold text-brand-text">
-                  {formatMaterialTonnes(stats.totalNetMilliTonne)}
-                </Text>
-                <Text variant="body" tone="secondary">
-                  吨
-                </Text>
-              </View>
-              <Text variant="caption" tone="secondary" tabular className="mt-1">
-                共 {stats.ticketCount} 车
-              </Text>
-            </View>
-          )}
-
           {stats.ticketCount === 0 ? (
             <EmptyState
               title={emptyTitle}

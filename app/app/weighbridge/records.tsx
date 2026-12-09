@@ -21,9 +21,7 @@ import {
   fetchWeighbridgeParties,
   fetchWeighbridgeSites,
   fetchWeighbridgeTickets,
-  fetchWeighbridgeTotals,
   formatLocalDate,
-  formatMilliTonne,
   formatShortDate,
   getPeriodDateRange,
   type WeighbridgePeriodMode,
@@ -33,7 +31,6 @@ import {
   type WeighSlipDayGroup,
 } from '@/features/weighbridge/display';
 import { WeighSlipRow } from '@/features/weighbridge/WeighSlipRow';
-import { WeighSlipSummary } from '@/features/weighbridge/WeighSlipSummary';
 import {
   WeighbridgeFilterSheet,
   type WeighbridgeFilterValues,
@@ -55,19 +52,6 @@ const FILTER_LABELS: Record<WeighbridgeFilterValues['filter'], string> = {
   outbound: '出厂',
   void: '已作废',
 };
-
-function summaryLabel(mode: WeighbridgePeriodMode): string {
-  switch (mode) {
-    case 'today':
-      return '今天总重量';
-    case 'week':
-      return '本周总重量';
-    case 'month':
-      return '本月总重量';
-    default:
-      return '所选时段总重量';
-  }
-}
 
 function RecordDetailCard({ item }: { item: TicketResult }) {
   const { ticket } = item;
@@ -349,31 +333,6 @@ export default function WeighbridgeRecordsScreen() {
     },
   });
 
-  const totalsQuery = useQuery({
-    queryKey: ['app-wb-totals', sharedFilterParams],
-    queryFn: () => fetchWeighbridgeTotals(sharedFilterParams),
-    retry: false,
-  });
-
-  const totalsSummary = useMemo(() => {
-    let validCount = 0;
-    let totalMilli = 0;
-    let inboundMilli = 0;
-    let outboundMilli = 0;
-    for (const row of totalsQuery.data ?? []) {
-      validCount += row.count;
-      totalMilli += row.netMilliTonne;
-      if (row.direction === 'inbound') inboundMilli += row.netMilliTonne;
-      else if (row.direction === 'outbound') outboundMilli += row.netMilliTonne;
-    }
-    return {
-      validCount,
-      totalTons: formatMilliTonne(totalMilli),
-      inboundTons: formatMilliTonne(inboundMilli),
-      outboundTons: formatMilliTonne(outboundMilli),
-    };
-  }, [totalsQuery.data]);
-
   const rawItems = useMemo(
     () => ticketsData?.pages.flatMap((page) => page.items) ?? [],
     [ticketsData?.pages],
@@ -533,10 +492,7 @@ export default function WeighbridgeRecordsScreen() {
       scroll
       maxWidth="content"
       refreshing={ticketsRefetching}
-      onRefresh={() => {
-        void refetchTickets();
-        void totalsQuery.refetch();
-      }}
+      onRefresh={() => void refetchTickets()}
       banner={isOffline ? <OfflineBanner /> : null}
     >
       <PageHeader title="过磅单查询" onBack={() => router.back()} />
@@ -631,15 +587,6 @@ export default function WeighbridgeRecordsScreen() {
           </Pressable>
         </View>
       ) : null}
-
-      <WeighSlipSummary
-        label={summaryLabel(periodMode)}
-        totalTons={totalsSummary.totalTons}
-        validCount={totalsSummary.validCount}
-        inboundTons={totalsSummary.inboundTons}
-        outboundTons={totalsSummary.outboundTons}
-        loading={totalsQuery.isLoading}
-      />
 
       {renderListBody()}
 

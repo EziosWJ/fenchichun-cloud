@@ -25,15 +25,15 @@ export const WOOD_CHIPS_CONFIG: MaterialStatsConfig = {
   emptyAction: '入库',
 };
 
-/** 收粮：不限方向，排除木片、酒曲、酒糟后的其他物料综合统计。 */
+/** 粮食：不限方向，排除木片、酒曲、酒糟后的粮食综合统计。 */
 export const OTHER_MATERIALS_CONFIG: MaterialStatsConfig = {
-  title: '其他物料',
+  title: '粮食',
   variant: 'cards',
   ticketPreview: true,
   excludeMaterialCodes: ['C-M-0002', 'C-M-0006', 'C-M-0008'],
   partyLabel: '供收方',
   summaryPrefix: '',
-  emptySubject: '其他物料',
+  emptySubject: '粮食',
   emptyAction: '数据',
 };
 

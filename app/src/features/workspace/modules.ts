@@ -190,8 +190,8 @@ export const APP_MODULES: AppModuleDefinition[] = [
   {
     id: 'material-stats-other',
     domain: 'business',
-    title: '其他物料',
-    subtitle: '木片、酒曲、酒糟以外的物料综合统计',
+    title: '粮食',
+    subtitle: '粮食出入库量与明细',
     iconName: 'Wheat',
     status: 'ready',
     route: '/business/other-materials' as Href,
