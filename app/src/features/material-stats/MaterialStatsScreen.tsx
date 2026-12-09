@@ -36,8 +36,11 @@ import {
   addDays,
   businessMonthStart,
   businessToday,
+  calendarMonthStart,
+  calendarToday,
   EMPTY_PREFIXES,
   filterRecordsByBusinessRange,
+  filterRecordsByCalendarRange,
   formatMaterialTonnes,
   groupRecords,
   inclusiveDays,
@@ -56,9 +59,15 @@ interface BusinessRange {
   to: string;
 }
 
-/** 统一按业务日区间过滤并重算汇总，兼容旧后端按自然日窗口返回的多余记录。 */
-function applyBusinessRange(data: MaterialStatsData, range: BusinessRange): MaterialStatsData {
-  const records = filterRecordsByBusinessRange(data.records, range.from, range.to);
+/** 按页面口径过滤并重算汇总，兼容旧后端按自然日窗口返回的多余记录。 */
+function applyRange(
+  data: MaterialStatsData,
+  range: BusinessRange,
+  businessDate: boolean,
+): MaterialStatsData {
+  const records = businessDate
+    ? filterRecordsByBusinessRange(data.records, range.from, range.to)
+    : filterRecordsByCalendarRange(data.records, range.from, range.to);
   const summary = summarizeRecords(records);
   return {
     ...data,
@@ -75,11 +84,12 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
   const colors = useThemeColors();
   const { isOffline } = useNetworkStatus();
 
+  const usesBusinessDate = config.businessDate === true;
   const [mode, setMode] = useState<MaterialStatsMode>('today');
-  const [dateMode, setDateMode] = useState<MaterialDateMode>('business');
+  const [dateMode, setDateMode] = useState<MaterialDateMode>(usesBusinessDate ? 'business' : 'calendar');
   const [partyCode, setPartyCode] = useState('');
-  const [from, setFrom] = useState(() => businessMonthStart());
-  const [to, setTo] = useState(() => businessToday());
+  const [from, setFrom] = useState(() => (usesBusinessDate ? businessMonthStart() : calendarMonthStart()));
+  const [to, setTo] = useState(() => (usesBusinessDate ? businessToday() : calendarToday()));
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -93,15 +103,16 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
   const requestIdRef = useRef(0);
 
   const resolveRange = useCallback((): BusinessRange => {
-    const today = businessToday();
+    const today = usesBusinessDate ? businessToday() : calendarToday();
+    const monthStart = usesBusinessDate ? businessMonthStart() : calendarMonthStart();
     return mode === 'today'
       ? { from: today, to: today }
       : mode === 'week'
         ? { from: mondayOf(today), to: today }
         : mode === 'month'
-          ? { from: `${today.slice(0, 8)}01`, to: today }
+          ? { from: monthStart, to: today }
           : { from, to };
-  }, [mode, from, to]);
+  }, [mode, from, to, usesBusinessDate]);
 
   const buildQuery = useCallback((): MaterialStatsQuery => {
     const range = resolveRange();
@@ -138,7 +149,7 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
     fetchMaterialStats(buildQuery())
       .then((data) => {
         if (reqId !== requestIdRef.current) return;
-        setStats(applyBusinessRange(data, range));
+        setStats(applyRange(data, range, usesBusinessDate));
         setError('');
       })
       .catch((err) => {
@@ -151,7 +162,7 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
           setRefreshing(false);
         }
       });
-  }, [buildQuery, resolveRange]);
+  }, [buildQuery, resolveRange, usesBusinessDate]);
 
   const handleRefresh = useCallback(async () => {
     const reqId = ++requestIdRef.current;
@@ -161,7 +172,7 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
     try {
       const data = await fetchMaterialStats(buildQuery());
       if (reqId !== requestIdRef.current) return;
-      setStats(applyBusinessRange(data, range));
+      setStats(applyRange(data, range, usesBusinessDate));
     } catch (err) {
       if (reqId !== requestIdRef.current) return;
       setError(normalizeApiError(err).message);
@@ -171,7 +182,7 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
         setLoading(false);
       }
     }
-  }, [buildQuery, resolveRange]);
+  }, [buildQuery, resolveRange, usesBusinessDate]);
 
   const handleModeChange = useCallback(
     (next: MaterialStatsMode) => {
@@ -217,8 +228,8 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
 
   const groups = useMemo(() => {
     if (!stats) return [];
-    return groupRecords(stats.records, dateMode);
-  }, [stats, dateMode]);
+    return groupRecords(stats.records, usesBusinessDate ? dateMode : 'calendar');
+  }, [stats, dateMode, usesBusinessDate]);
 
   const isCards = config.variant === 'cards';
   const showRecordMaterial = !config.materialCodes || config.materialCodes.length !== 1;
@@ -300,6 +311,38 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
             <ChevronDown size={16} color={colors.foregroundTertiary} />
           </View>
         </Pressable>
+
+        {usesBusinessDate ? (
+          <>
+            <Separator />
+
+            {/* 日期口径与数据量无关，空数据时也要可切换。 */}
+            <View className="min-h-[52px] flex-row items-center justify-between px-4 py-3">
+              <Text variant="body-sm" tone="secondary">
+                日期口径
+              </Text>
+              <Pressable
+                onPress={toggleDateMode}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  dateMode === 'business'
+                    ? '当前按业务日期显示，点击切换为自然日期'
+                    : '当前按自然日期显示，点击切换为业务日期'
+                }
+                className="min-h-[36px] flex-row items-center gap-1.5 rounded-full border border-border bg-surface-secondary px-3 active:bg-surface"
+              >
+                {dateMode === 'business' ? (
+                  <CalendarClock size={16} color={colors.foregroundSecondary} />
+                ) : (
+                  <CalendarDays size={16} color={colors.foregroundSecondary} />
+                )}
+                <Text variant="caption" tone="secondary" className="font-medium">
+                  {dateMode === 'business' ? '业务日期' : '自然日期'}
+                </Text>
+              </Pressable>
+            </View>
+          </>
+        ) : null}
 
         {mode === 'detail' ? (
           <>
@@ -394,29 +437,7 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
             />
           ) : (
             <View>
-              {isCards ? null : (
-                <SectionHeader
-                  title="单据明细"
-                  action={
-                    <Pressable
-                      onPress={toggleDateMode}
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        dateMode === 'business'
-                          ? '当前按业务日期显示，点击切换为自然日期'
-                          : '当前按自然日期显示，点击切换为业务日期'
-                      }
-                      className="h-11 w-11 items-center justify-center rounded-full border border-border bg-surface active:bg-surface-secondary"
-                    >
-                      {dateMode === 'business' ? (
-                        <CalendarClock size={20} color={colors.foregroundSecondary} />
-                      ) : (
-                        <CalendarDays size={20} color={colors.foregroundSecondary} />
-                      )}
-                    </Pressable>
-                  }
-                />
-              )}
+              <SectionHeader title="单据明细" />
               {isCards ? (
                 <MaterialStatsDayCards
                   groups={groups}

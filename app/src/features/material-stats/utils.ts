@@ -45,6 +45,17 @@ export function businessMonthStart(now: Date = new Date()): string {
   return `${businessToday(now).slice(0, 8)}01`;
 }
 
+/** 自然日期按北京时间（UTC+8）计算，不应用凌晨 03:00 的切分。 */
+export function calendarToday(now: Date = new Date()): string {
+  const shifted = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
+}
+
+/** 自然日期下的本月第一天。 */
+export function calendarMonthStart(now: Date = new Date()): string {
+  return `${calendarToday(now).slice(0, 8)}01`;
+}
+
 export function addDays(date: string, days: number): string {
   const [year = 1970, month = 1, day = 1] = date.split('-').map(Number);
   const value = new Date(Date.UTC(year, month - 1, day + days));
@@ -120,6 +131,18 @@ export function filterRecordsByBusinessRange(
   });
 }
 
+/** 按自然日期区间过滤记录。 */
+export function filterRecordsByCalendarRange(
+  records: MaterialStatsRecord[],
+  from: string,
+  to: string,
+): MaterialStatsRecord[] {
+  return records.filter((record) => {
+    const date = calendarDateOf(record.issuedAt);
+    return date >= from && date <= to;
+  });
+}
+
 export function summarizeRecords(records: MaterialStatsRecord[]): {
   ticketCount: number;
   totalNetMilliTonne: number;
@@ -134,7 +157,8 @@ export function groupRecords(
   records: MaterialStatsRecord[],
   dateMode: MaterialDateMode = 'business',
 ): MaterialStatsDayGroup[] {
-  const sorted = [...records].sort((left, right) => left.issuedAt.localeCompare(right.issuedAt));
+  // 最新日期、当天最新单据排在最前，与网页端保持一致。
+  const sorted = [...records].sort((left, right) => right.issuedAt.localeCompare(left.issuedAt));
   const map = new Map<string, MaterialStatsRecord[]>();
   for (const record of sorted) {
     const key = dateMode === 'business' ? businessDateOf(record.issuedAt) : calendarDateOf(record.issuedAt);
@@ -143,7 +167,7 @@ export function groupRecords(
     map.set(key, list);
   }
   return [...map.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => right.localeCompare(left))
     .map(([date, list]) => ({
       date,
       label: dayLabel(date),

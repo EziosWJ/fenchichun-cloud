@@ -11,6 +11,7 @@ export const DISTILLER_GRAINS_CONFIG: MaterialStatsConfig = {
   summaryPrefix: '出库',
   emptySubject: '酒糟',
   emptyAction: '出厂',
+  businessDate: true,
 };
 
 export const WOOD_CHIPS_CONFIG: MaterialStatsConfig = {

@@ -48,7 +48,7 @@ describe('features/material-stats/utils', () => {
     expect(inclusiveDays('2026-12-01', '2026-12-08')).toBe(8);
   });
 
-  it('groups by business date ascending and keeps the real date on cross-day records', () => {
+  it('groups by business date descending and keeps the real date on cross-day records', () => {
     const groups = groupRecords([
       {
         ticketNo: 'T2',
@@ -68,10 +68,10 @@ describe('features/material-stats/utils', () => {
       },
     ]);
 
-    expect(groups.map((group) => group.date)).toEqual(['2026-12-05', '2026-12-06']);
-    expect(groups[1]?.total).toBe('15.50');
-    expect(groups[1]?.records[0]?.time).toBe('12月7日 02:30');
-    expect(groups[1]?.records[0]?.customer).toBe('—');
+    expect(groups.map((group) => group.date)).toEqual(['2026-12-06', '2026-12-05']);
+    expect(groups[0]?.total).toBe('15.50');
+    expect(groups[0]?.records[0]?.time).toBe('12月7日 02:30');
+    expect(groups[0]?.records[0]?.customer).toBe('—');
   });
 
   it('groups by calendar date when requested', () => {
@@ -99,7 +99,7 @@ describe('features/material-stats/utils', () => {
 
     expect(groups.length).toBe(1);
     expect(groups[0]?.date).toBe('2026-12-07');
-    expect(groups[0]?.records.map((record) => record.time)).toEqual(['02:30', '09:10']);
+    expect(groups[0]?.records.map((record) => record.time)).toEqual(['09:10', '02:30']);
   });
 
   it('filters records outside the requested business range and recomputes the summary', () => {

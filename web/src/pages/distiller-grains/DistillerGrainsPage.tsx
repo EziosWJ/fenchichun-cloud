@@ -3,13 +3,12 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Alert, App, Button, DatePicker, Modal, Segmented, Select, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
-import { ChevronRight, PackageOpen } from 'lucide-react';
+import { CalendarClock, CalendarDays, ChevronRight, PackageOpen } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { paths } from '../../config/paths';
 import {
   distillerGrainsStats,
   exportDistillerGrains,
-  type DistillerGrainsDay,
   type DistillerGrainsRecord,
   type DistillerGrainsStats,
 } from '../../features/distiller-grains/api';
@@ -19,6 +18,7 @@ import styles from './DistillerGrainsPage.module.css';
 
 type Mode = 'today' | 'yesterday' | 'week' | 'last-week' | 'month' | 'last-month' | 'detail';
 type Unit = 'day' | 'week' | 'month';
+type DateMode = 'business' | 'calendar';
 
 interface DetailRange {
   from: string;
@@ -29,14 +29,6 @@ interface DetailRange {
 interface RecordGroup {
   date: string;
   records: DistillerGrainsRecord[];
-}
-
-interface WeekRow {
-  key: string;
-  start: string;
-  end: string;
-  ticketCount: number;
-  netMilliTonne: number;
 }
 
 const modeOrder: Mode[] = ['today', 'yesterday', 'week', 'last-week', 'month', 'last-month', 'detail'];
@@ -84,6 +76,10 @@ function businessDateOf(value: string | Dayjs) {
   return dayjs(value).subtract(businessCutoverHours, 'hour').format('YYYY-MM-DD');
 }
 
+function calendarDateOf(value: string | Dayjs) {
+  return dayjs(value).format('YYYY-MM-DD');
+}
+
 function businessToday() {
   return businessDateOf(dayjs());
 }
@@ -122,62 +118,47 @@ function periodText(mode: Mode, from: string, to: string) {
   return mode === 'today' || mode === 'yesterday' ? shortDate(from) : rangeText(from, to);
 }
 
-function groupRecords(records: DistillerGrainsRecord[]): RecordGroup[] {
+function groupRecords(records: DistillerGrainsRecord[], dateMode: DateMode = 'business'): RecordGroup[] {
   const map = new Map<string, DistillerGrainsRecord[]>();
   records.forEach((record) => {
-    const key = businessDateOf(record.issuedAt);
+    const key = dateMode === 'business' ? businessDateOf(record.issuedAt) : calendarDateOf(record.issuedAt);
     const list = map.get(key);
     if (list) list.push(record);
     else map.set(key, [record]);
   });
   return [...map.entries()]
     .sort(([left], [right]) => (left < right ? 1 : -1))
-    .map(([date, list]) => ({ date, records: list }));
+    .map(([date, list]) => ({
+      date,
+      records: [...list].sort((left, right) => right.issuedAt.localeCompare(left.issuedAt)),
+    }));
 }
 
 function groupTotal(records: DistillerGrainsRecord[]) {
   return records.reduce((sum, record) => sum + record.netMilliTonne, 0);
 }
 
-function buildWeekRows(days: DistillerGrainsDay[], from: string, to: string): WeekRow[] {
-  const fromDate = dayjs(from);
-  const toDate = dayjs(to);
-  const rows = new Map<string, WeekRow>();
-  days.forEach((day) => {
-    const date = dayjs(day.date);
-    const weekday = date.day() === 0 ? 7 : date.day();
-    let start = date.subtract(weekday - 1, 'day');
-    let end = start.add(6, 'day');
-    if (start.isBefore(fromDate)) start = fromDate;
-    if (end.isAfter(toDate)) end = toDate;
-    const key = start.format('YYYY-MM-DD');
-    const row = rows.get(key) ?? {
-      key,
-      start: key,
-      end: end.format('YYYY-MM-DD'),
-      ticketCount: 0,
-      netMilliTonne: 0,
-    };
-    row.ticketCount += day.ticketCount;
-    row.netMilliTonne += day.netMilliTonne;
-    rows.set(key, row);
-  });
-  return [...rows.values()].sort((left, right) => left.start.localeCompare(right.start));
-}
-
-function recordTimeText(record: DistillerGrainsRecord) {
+function recordTimeText(record: DistillerGrainsRecord, groupDate: string) {
   const actualDate = dayjs(record.issuedAt).format('YYYY-MM-DD');
   const time = dayjs(record.issuedAt).format('HH:mm');
-  // 凌晨 03:00 前的记录归属前一天，仍显示实际日期避免误解。
-  return actualDate === businessDateOf(record.issuedAt) ? time : `${shortDate(actualDate)} ${time}`;
+  // 跨日期分组时保留实际日期，避免凌晨记录只剩时间。
+  return actualDate === groupDate ? time : `${shortDate(actualDate)} ${time}`;
 }
 
-function RecordRows({ records, showCustomer }: { records: DistillerGrainsRecord[]; showCustomer: boolean }) {
+function RecordRows({
+  records,
+  showCustomer,
+  groupDate,
+}: {
+  records: DistillerGrainsRecord[];
+  showCustomer: boolean;
+  groupDate: string;
+}) {
   return (
     <>
       {records.map((record) => (
         <div key={record.ticketNo} className={`${styles.recordRow} ${showCustomer ? '' : styles.recordRowNoCustomer}`}>
-          <span className={styles.recordTime}>{recordTimeText(record)}</span>
+          <span className={styles.recordTime}>{recordTimeText(record, groupDate)}</span>
           <span className={styles.recordPlate}>{record.plate}</span>
           {showCustomer && <span className={styles.recordCustomer}>{record.partyName || '—'}</span>}
           <span className={styles.recordWeight}>
@@ -189,8 +170,16 @@ function RecordRows({ records, showCustomer }: { records: DistillerGrainsRecord[
   );
 }
 
-function DetailContent({ data, showCustomer }: { data: DistillerGrainsStats; showCustomer: boolean }) {
-  const groups = groupRecords(data.records);
+function DetailContent({
+  data,
+  showCustomer,
+  dateMode,
+}: {
+  data: DistillerGrainsStats;
+  showCustomer: boolean;
+  dateMode: DateMode;
+}) {
+  const groups = groupRecords(data.records, dateMode);
   const multiDay = data.from !== data.to;
   return (
     <div className={styles.modalBody}>
@@ -207,7 +196,7 @@ function DetailContent({ data, showCustomer }: { data: DistillerGrainsStats; sho
                 <span>{formatTonnes(groupTotal(group.records))} 吨</span>
               </div>
             )}
-            <RecordRows records={group.records} showCustomer={showCustomer} />
+            <RecordRows records={group.records} showCustomer={showCustomer} groupDate={group.date} />
           </section>
         ))}
       </div>
@@ -222,6 +211,7 @@ export default function DistillerGrainsPage() {
   const mode = modeFromPath(pathname);
   const unit = modeUnits[mode];
   const [customer, setCustomer] = useState('');
+  const [dateMode, setDateMode] = useState<DateMode>('business');
   const [range, setRange] = useState<[Dayjs, Dayjs]>(() => [dayjs(businessMonthStart()), dayjs(businessToday())]);
   const [detail, setDetail] = useState<DetailRange | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -248,12 +238,23 @@ export default function DistillerGrainsPage() {
     }),
     enabled: detail !== null,
   });
+  // 月度接口只返回按天汇总，明细需再按当月区间查询一次，用于按天自动展开。
+  const monthQuery = useQuery({
+    queryKey: ['distiller-grains', 'month-records', query.data?.from, query.data?.to, customer],
+    queryFn: () => distillerGrainsStats({
+      period: 'range',
+      from: query.data?.from,
+      to: query.data?.to,
+      ...(customer ? { customerCode: customer } : {}),
+    }),
+    enabled: unit === 'month' && !!query.data,
+    refetchInterval: 60_000,
+  });
 
   const data = query.data;
-  const groups = useMemo(() => groupRecords(data?.records ?? []), [data?.records]);
-  const weekRows = useMemo(
-    () => (unit === 'month' && data ? buildWeekRows(data.days, data.from, data.to) : []),
-    [unit, data],
+  const groups = useMemo(
+    () => groupRecords((unit === 'month' ? monthQuery.data?.records : data?.records) ?? [], dateMode),
+    [unit, monthQuery.data?.records, data?.records, dateMode],
   );
   const customerName = data?.customers.find((item) => item.code === customer)?.name;
   const title = modeTitles[mode];
@@ -312,7 +313,9 @@ export default function DistillerGrainsPage() {
   } else if (unit === 'week') {
     content = (
       <ul className={styles.list}>
-        {(data?.days ?? []).map((day) => (
+        {[...(data?.days ?? [])]
+          .sort((left, right) => right.date.localeCompare(left.date))
+          .map((day) => (
           <li key={day.date}>
             <button
               type="button"
@@ -329,23 +332,27 @@ export default function DistillerGrainsPage() {
       </ul>
     );
   } else if (unit === 'month') {
-    content = (
-      <ul className={styles.list}>
-        {weekRows.map((row) => (
-          <li key={row.key}>
-            <button
-              type="button"
-              className={styles.dayRow}
-              onClick={() => openRange(row.start, row.end, rangeText(row.start, row.end))}
-            >
-              <span className={styles.dayName}>{rangeText(row.start, row.end)}</span>
-              <span className={styles.dayCount}>{row.ticketCount} 车</span>
-              <span className={styles.dayWeight}>{formatTonnes(row.netMilliTonne)}<small>吨</small></span>
-              <ChevronRight size={22} className={styles.rowArrow} aria-hidden />
-            </button>
-          </li>
+    content = monthQuery.isLoading ? (
+      <Skeleton active paragraph={{ rows: 4 }} />
+    ) : monthQuery.isError ? (
+      <Alert
+        type="error"
+        showIcon
+        title={`明细加载失败：${getApiErrorMessage(monthQuery.error)}`}
+        action={<Button onClick={() => void monthQuery.refetch()}>重试</Button>}
+      />
+    ) : (
+      <div className={styles.list}>
+        {groups.map((group) => (
+          <section key={group.date}>
+            <div className={styles.groupHead}>
+              <span>{dayText(group.date)}</span>
+              <span>{formatTonnes(groupTotal(group.records))} 吨</span>
+            </div>
+            <RecordRows records={group.records} showCustomer={showCustomer} groupDate={group.date} />
+          </section>
         ))}
-      </ul>
+      </div>
     );
   } else {
     content = (
@@ -358,20 +365,31 @@ export default function DistillerGrainsPage() {
                 <span>{formatTonnes(groupTotal(group.records))} 吨</span>
               </div>
             )}
-            <RecordRows records={group.records} showCustomer={showCustomer} />
+            <RecordRows records={group.records} showCustomer={showCustomer} groupDate={group.date} />
           </section>
         ))}
       </div>
     );
   }
 
-  const clickHint = unit === 'week' ? '点某一天，查看每车明细' : unit === 'month' ? '点某一周，查看每车明细' : '';
+  const clickHint = unit === 'week' ? '点某一天，查看每车明细' : '';
 
   return (
     <>
       <PageHeader
         title="酒糟统计"
-        extra={<Button size="large" onClick={() => void exportExcel()} loading={exporting} disabled={!data}>导出 Excel</Button>}
+        extra={
+          <div style={{ display: 'flex', gap: 12 }}>
+            <Button
+              size="large"
+              icon={dateMode === 'business' ? <CalendarClock size={18} /> : <CalendarDays size={18} />}
+              onClick={() => setDateMode((prev) => (prev === 'business' ? 'calendar' : 'business'))}
+            >
+              {dateMode === 'business' ? '业务日期' : '自然日期'}
+            </Button>
+            <Button size="large" onClick={() => void exportExcel()} loading={exporting} disabled={!data}>导出 Excel</Button>
+          </div>
+        }
       />
       <div className={styles.page}>
         <Segmented
@@ -460,7 +478,7 @@ export default function DistillerGrainsPage() {
             action={<Button onClick={() => void detailQuery.refetch()}>重试</Button>}
           />
         ) : detailQuery.data ? (
-          <DetailContent data={detailQuery.data} showCustomer={showCustomer} />
+          <DetailContent data={detailQuery.data} showCustomer={showCustomer} dateMode={dateMode} />
         ) : null}
       </Modal>
     </>

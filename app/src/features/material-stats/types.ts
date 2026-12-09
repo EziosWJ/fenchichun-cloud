@@ -58,6 +58,8 @@ export interface MaterialStatsConfig {
   direction?: MaterialDirection;
   materialCodes?: string[];
   excludeMaterialCodes?: string[];
+  /** 是否支持业务日期口径；仅酒糟统计使用，其他页面固定按自然日期。 */
+  businessDate?: boolean;
   /** 供收方筛选行的标签：客户 / 供货商 */
   partyLabel: string;
   /** 汇总标题中的动作：出库 / 入库 / 收粮 */
