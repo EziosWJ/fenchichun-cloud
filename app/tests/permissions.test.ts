@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { CurrentUser } from '@/features/auth/types';
-import { getAccessibleModules, getGroupedAccessibleModules } from '@/features/workspace/modules';
+import {
+  getAccessibleModules,
+  getFeaturedWorkspaceModules,
+  getGroupedAccessibleModules,
+} from '@/features/workspace/modules';
 import { canAccessModule, hasPermission, hasRole, isOutboundOnlyUser } from '@/services/permissions';
 
 function makeUser(roleCodes: string[]): CurrentUser {
@@ -63,5 +67,24 @@ describe('services/permissions & workspace modules', () => {
     const financeModuleIds = getAccessibleModules(finance, []).map((m) => m.id);
     expect(financeModuleIds).toContain('finance-distiller-grains');
     expect(financeModuleIds).not.toContain('grain-outbound-weigh');
+
+    const financeGroups = getGroupedAccessibleModules(finance, []);
+    const businessGroup = financeGroups.find((group) => group.key === 'business');
+    const financeGroup = financeGroups.find((group) => group.key === 'finance');
+    expect(businessGroup?.modules.map((m) => m.id)).toContain('finance-distiller-grains');
+    expect(financeGroup?.modules.map((m) => m.id)).not.toContain('finance-distiller-grains');
+  });
+
+  it('keeps workspace featured cards contiguous by business domain', () => {
+    const admin = makeUser(['ADMIN']);
+    const featured = getFeaturedWorkspaceModules(admin, []);
+    const domainOrder = ['finance', 'grain-intake', 'business'];
+    const domains = featured.map((m) => m.domain);
+    expect(domains).toEqual(
+      [...domains].sort((a, b) => domainOrder.indexOf(a) - domainOrder.indexOf(b)),
+    );
+    const businessStart = domains.indexOf('business');
+    expect(featured.slice(businessStart).every((m) => m.domain === 'business')).toBe(true);
+    expect(featured.slice(businessStart).map((m) => m.id)).toContain('finance-distiller-grains');
   });
 });

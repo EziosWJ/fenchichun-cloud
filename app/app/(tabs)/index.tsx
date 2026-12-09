@@ -17,7 +17,7 @@ import { fetchGrainTrips, formatGrainStageLabel } from '@/features/grain-intake/
 import { fetchWeighbridgeTickets, formatLocalDate } from '@/features/weighbridge/api';
 import { ModuleIcon } from '@/features/workspace/ModuleIcon';
 import {
-  getAccessibleModules,
+  getFeaturedWorkspaceModules,
   getModuleDomainVisual,
   type AppModuleDefinition,
 } from '@/features/workspace/modules';
@@ -99,7 +99,7 @@ export default function WorkspaceScreen() {
   });
 
   const featuredModules = useMemo(
-    () => getAccessibleModules(user, permissions).filter((item) => item.featuredOnWorkspace),
+    () => getFeaturedWorkspaceModules(user, permissions),
     [user, permissions],
   );
 
