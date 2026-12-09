@@ -11,10 +11,11 @@ import {
   Space,
   Switch,
   Tag,
+  Tooltip,
   TreeSelect,
   Typography,
 } from 'antd';
-import { Plus } from 'lucide-react';
+import { Info, Plus } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../components/PageHeader';
 import { DataTable } from '../../components/DataTable';
@@ -160,6 +161,11 @@ export default function MenusPage() {
         <Space size={6}>
           <span>{value}</span>
           {record.isBuiltin === 1 && <Tag color="blue">内置</Tag>}
+          {record.remark && (
+            <Tooltip title={record.remark}>
+              <Info size={14} aria-label={`菜单备注：${record.remark}`} style={{ color: 'var(--ant-color-text-secondary)' }} />
+            </Tooltip>
+          )}
         </Space>
       ),
     },
@@ -249,6 +255,13 @@ export default function MenusPage() {
         showIcon
         title="前端本地注册的组件标识"
         description="system/user/index、system/role/index、system/menu/index、system/dept/index、system/dict/index、system/config/index、system/file/index、system/login-log/index、system/oper-log/index、monitor/server/index。"
+      />
+
+      <Alert
+        type="info"
+        showIcon
+        title="统计菜单权限联动"
+        description="木片统计、粮食统计、酒曲统计的菜单权限跟随酒糟统计：角色保存菜单权限时，系统按酒糟统计的目录和周期自动同步对应菜单，无需单独配置。"
       />
 
       <Space wrap align="end">

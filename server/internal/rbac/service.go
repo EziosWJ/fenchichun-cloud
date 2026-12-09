@@ -130,7 +130,11 @@ func (s *Service) AssignRoleMenus(ctx context.Context, m AuditMetadata, id int64
 	if _, e := s.store.FindRole(ctx, id); e != nil {
 		return e
 	}
-	if e := s.store.ReplaceRoleMenus(ctx, id, unique(ids), event(m, "role.menus", "role", id, "分配角色菜单")); e != nil {
+	menus, e := s.store.ListMenus(ctx)
+	if e != nil {
+		return e
+	}
+	if e := s.store.ReplaceRoleMenus(ctx, id, syncMaterialStatsMenus(menus, unique(ids)), event(m, "role.menus", "role", id, "分配角色菜单")); e != nil {
 		return e
 	}
 	return nil
@@ -316,6 +320,70 @@ func unique(ids []int64) []int64 {
 		}
 	}
 	return out
+}
+
+const (
+	distillerGrainsCode         = "distiller-grains"
+	distillerGrainsPeriodPrefix = "distiller-grains:"
+	materialStatsPrefix         = "material-stats:"
+)
+
+// syncMaterialStatsMenus 保持物料统计的菜单权限与酒糟统计一致：
+// 角色拥有酒糟统计目录或周期时，自动同步三个物料统计目录与同名周期。
+func syncMaterialStatsMenus(menus []Menu, ids []int64) []int64 {
+	selected := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		selected[id] = struct{}{}
+	}
+
+	distillerMenusExist := false
+	hasDistiller := false
+	distillerPeriods := map[string]struct{}{}
+	materialIDs := map[int64]struct{}{}
+	materialDirs := []int64{}
+	materialPeriods := map[string][]int64{}
+
+	for _, menu := range menus {
+		code := deref(menu.PermissionCode)
+		switch {
+		case code == distillerGrainsCode:
+			distillerMenusExist = true
+			if _, ok := selected[menu.ID]; ok {
+				hasDistiller = true
+			}
+		case strings.HasPrefix(code, distillerGrainsPeriodPrefix):
+			distillerMenusExist = true
+			if _, ok := selected[menu.ID]; ok {
+				hasDistiller = true
+				distillerPeriods[strings.TrimPrefix(code, distillerGrainsPeriodPrefix)] = struct{}{}
+			}
+		case code == "material-stats:wood-chips", code == "material-stats:other", code == "material-stats:koji":
+			materialDirs = append(materialDirs, menu.ID)
+			materialIDs[menu.ID] = struct{}{}
+		case strings.HasPrefix(code, materialStatsPrefix):
+			period := code[strings.LastIndex(code, ":")+1:]
+			materialPeriods[period] = append(materialPeriods[period], menu.ID)
+			materialIDs[menu.ID] = struct{}{}
+		}
+	}
+	if !distillerMenusExist {
+		return ids
+	}
+
+	linked := make([]int64, 0, len(ids)+len(materialIDs))
+	for _, id := range ids {
+		if _, ok := materialIDs[id]; !ok {
+			linked = append(linked, id)
+		}
+	}
+	if hasDistiller {
+		linked = append(linked, materialDirs...)
+		for period := range distillerPeriods {
+			linked = append(linked, materialPeriods[period]...)
+		}
+	}
+	sort.Slice(linked, func(i, j int) bool { return linked[i] < linked[j] })
+	return unique(linked)
 }
 func deref(v *string) string {
 	if v == nil {

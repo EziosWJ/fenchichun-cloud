@@ -3,6 +3,7 @@ package rbac
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -243,5 +244,43 @@ func TestBatchDeleteWritesOneAuditEvent(t *testing.T) {
 	}
 	if _, ok := store.roles[3]; ok {
 		t.Fatal("role 3 must be deleted")
+	}
+}
+func TestAssignRoleMenusSyncsMaterialStatsPermissions(t *testing.T) {
+	store := newMemoryStore()
+	store.roles[1] = Role{ID: 1, RoleName: "运营", RoleCode: "OPS", Status: 1}
+	code := func(v string) *string { return &v }
+	menus := []Menu{
+		{ID: 1, MenuType: "DIR", PermissionCode: code(distillerGrainsCode)},
+		{ID: 2, MenuType: "MENU", PermissionCode: code("distiller-grains:today")},
+		{ID: 3, MenuType: "MENU", PermissionCode: code("distiller-grains:week")},
+		{ID: 10, MenuType: "DIR", PermissionCode: code("material-stats:wood-chips")},
+		{ID: 11, MenuType: "DIR", PermissionCode: code("material-stats:other")},
+		{ID: 12, MenuType: "DIR", PermissionCode: code("material-stats:koji")},
+		{ID: 20, MenuType: "MENU", PermissionCode: code("material-stats:wood-chips:today")},
+		{ID: 21, MenuType: "MENU", PermissionCode: code("material-stats:other:today")},
+		{ID: 22, MenuType: "MENU", PermissionCode: code("material-stats:koji:today")},
+		{ID: 23, MenuType: "MENU", PermissionCode: code("material-stats:wood-chips:week")},
+		{ID: 24, MenuType: "MENU", PermissionCode: code("material-stats:other:week")},
+		{ID: 25, MenuType: "MENU", PermissionCode: code("material-stats:koji:week")},
+	}
+	for _, menu := range menus {
+		store.menus[menu.ID] = menu
+	}
+	s, _ := NewService(store)
+
+	if err := s.AssignRoleMenus(context.Background(), AuditMetadata{}, 1, []int64{1, 2, 23}); err != nil {
+		t.Fatalf("assign menus=%v", err)
+	}
+	want := []int64{1, 2, 10, 11, 12, 20, 21, 22}
+	if got := store.roleMenus[1]; !slices.Equal(got, want) {
+		t.Fatalf("material stats menus=%v want=%v", got, want)
+	}
+
+	if err := s.AssignRoleMenus(context.Background(), AuditMetadata{}, 1, []int64{20, 23}); err != nil {
+		t.Fatalf("assign material only=%v", err)
+	}
+	if got := store.roleMenus[1]; len(got) != 0 {
+		t.Fatalf("material menus must follow distiller grants, got=%v", got)
 	}
 }

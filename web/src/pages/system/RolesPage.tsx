@@ -341,6 +341,13 @@ export default function RolesPage() {
           style={{ marginBottom: 12 }}
           title="取消勾选后，对应用户重新登录或菜单刷新后不再看到该入口。"
         />
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          title="统计菜单权限联动"
+          description="木片统计、粮食统计、酒曲统计的菜单权限跟随酒糟统计：保存时按酒糟统计的目录和周期自动同步，无需单独勾选。"
+        />
         <Tree
           checkable
           defaultExpandAll
