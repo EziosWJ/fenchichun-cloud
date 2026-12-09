@@ -17,6 +17,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: 'wang.ezio.fcc.app',
+    versionCode: 2,
     permissions: ['INTERNET', 'ACCESS_NETWORK_STATE'],
   },
   web: {
@@ -28,6 +29,7 @@ const config: ExpoConfig = {
     'expo-dev-client',
     'expo-secure-store',
     'expo-sqlite',
+    ['expo-camera', { recordAudioAndroid: false, cameraPermission: false, microphonePermission: false }],
   ],
   experiments: {
     typedRoutes: true,

@@ -235,9 +235,11 @@ stateDiagram-v2
    - 索引 `[1]` 发票种类代码：`01`/`02`/`03` 映射为 `VAT_SPECIAL`（专票）；`04`/`10`/`11` 映射为 `VAT_NORMAL`（普票）；`31` 映射为 `VAT_DIGITAL_SPECIAL`；`32` 映射为 `VAT_DIGITAL_NORMAL`（数电普票）。
    - 索引 `[2]` 发票代码：非空则填入 `invoiceCode`；数电票通常为空串 `""`。
    - 索引 `[3]` 发票号码：填入 `invoiceNo`（8 位或 20 位数字）。
-   - 索引 `[4]` 金额（不含税金额）：填入 `amountExclTax`（作为参考，用户补充或确认价税合计 `totalAmount`）。
+   - 索引 `[4]` 金额（不含税金额）：填入 `amountExclTax`，价税合计 `totalAmount` 由用户按票面填写。
    - 索引 `[5]` 开票日期：`YYYYMMDD` 格式化为 `YYYY-MM-DD` 填入 `invoiceDate`。
 2. 解析失败或非标准格式时降级提示“未识别标准发票二维码，请手动录入并拍照上传附件”，绝不阻塞业务录入。
+
+摄像头、HID 与粘贴的录入交互、换票规则及验收见 [App 发票二维码摄像头扫码规格](invoice-camera-scan-spec.md)。
 
 ---
 
