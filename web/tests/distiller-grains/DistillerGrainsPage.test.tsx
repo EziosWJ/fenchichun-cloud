@@ -102,7 +102,6 @@ describe('酒糟统计', () => {
     renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/today' });
     expect((await screen.findAllByText('73.40')).length).toBeGreaterThan(0);
     expect(screen.getByText('出库车次')).toBeInTheDocument();
-    expect(screen.getByText('覆盖 1 个出库业务日')).toBeInTheDocument();
     expect(screen.getAllByText('晋A8K201').length).toBeGreaterThan(0);
     expect(screen.getAllByText('张帅').length).toBeGreaterThan(0);
     expect(api.distillerGrainsStats).toHaveBeenCalledWith(expect.objectContaining({ period: 'today' }));
@@ -167,34 +166,26 @@ describe('酒糟统计', () => {
     expect(api.distillerGrainsStats).toHaveBeenCalledWith(expect.objectContaining({ period: 'range', from: expect.any(String), to: expect.any(String) }));
   });
 
-  it('逐车详情在行下方直接展开，磅单使用独立弹窗', async () => {
+  it('逐车详情使用弹窗，磅单弹窗只展示单据', async () => {
     const user = userEvent.setup();
     renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/today' });
     await screen.findAllByText('73.40');
     await user.click(screen.getAllByRole('button', { name: '详情' })[0]);
-    expect(await screen.findByText('出库详情')).toBeInTheDocument();
+    expect(await screen.findByText('出库详情 · T1')).toBeInTheDocument();
     expect(tickets.ticketDetail).toHaveBeenCalledWith('F001', 'T1');
     expect(await screen.findByText('李师傅 / 13800000000')).toBeInTheDocument();
     expect((await screen.findAllByText('王操作')).length).toBeGreaterThan(0);
-    expect(document.querySelector('.ant-modal')).toBeNull();
+    expect(document.querySelector('.ant-modal')).not.toBeNull();
+    await user.click(screen.getAllByRole('button', { name: '关闭' })[0]);
 
     await user.click(screen.getAllByRole('button', { name: '磅单' })[0]);
-    expect(await screen.findByText('过磅单 · T1')).toBeInTheDocument();
-    expect(tickets.ticketPrintSheet).toHaveBeenCalledWith('F001', 'T1');
     expect((await screen.findAllByText('酒厂过磅单')).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('毛重（吨）').length).toBeGreaterThan(0);
-  });
-
-  it('打印过磅单调用浏览器打印', async () => {
-    const user = userEvent.setup();
-    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
-    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/today' });
-    await screen.findAllByText('73.40');
-    await user.click(screen.getAllByRole('button', { name: '磅单' })[0]);
-    expect(await screen.findByText('过磅单 · T1')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: '打印过磅单' })).toBeEnabled());
-    await user.click(screen.getByRole('button', { name: '打印过磅单' }));
-    expect(print).toHaveBeenCalledTimes(1);
-    print.mockRestore();
+    expect(tickets.ticketPrintSheet).toHaveBeenCalledWith('F001', 'T1');
+    expect(screen.getAllByText(/毛重（吨）/).length).toBeGreaterThan(0);
+    expect(screen.queryByText('过磅单 · T1')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '打印过磅单' })).not.toBeInTheDocument();
+    expect(screen.queryByText('24.50 吨')).not.toBeInTheDocument();
+    expect(screen.queryByText(/电子预览/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/按 A4 横向打印/)).not.toBeInTheDocument();
   });
 });
