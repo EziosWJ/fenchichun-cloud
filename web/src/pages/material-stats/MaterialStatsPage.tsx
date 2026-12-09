@@ -22,7 +22,6 @@ interface MaterialStatsConfig {
   materialCodes?: string[];
   excludeMaterialCodes?: string[];
   partyLabel: string;
-  summaryPrefix: string;
   emptySubject: string;
   emptyAction: string;
   showMaterial?: boolean;
@@ -39,7 +38,6 @@ export const WOOD_CHIPS_STATS_CONFIG: MaterialStatsConfig = {
   direction: 'inbound',
   materialCodes: ['C-M-0008'],
   partyLabel: '供货商',
-  summaryPrefix: '入库',
   emptySubject: '木片',
   emptyAction: '入库',
 };
@@ -49,7 +47,6 @@ export const OTHER_MATERIALS_STATS_CONFIG: MaterialStatsConfig = {
   title: '粮食统计',
   excludeMaterialCodes: ['C-M-0002', 'C-M-0006', 'C-M-0008'],
   partyLabel: '供收方',
-  summaryPrefix: '',
   emptySubject: '粮食',
   emptyAction: '数据',
   showMaterial: true,
@@ -60,7 +57,6 @@ export const KOJI_STATS_CONFIG: MaterialStatsConfig = {
   title: '酒曲统计',
   materialCodes: ['C-M-0002'],
   partyLabel: '供收方',
-  summaryPrefix: '',
   emptySubject: '酒曲',
   emptyAction: '数据',
 };
@@ -152,6 +148,12 @@ function modeFromPath(pathname: string): Mode {
   return modeOrder.includes(value as Mode) ? (value as Mode) : 'today';
 }
 
+function flowLabelOf(direction?: 'inbound' | 'outbound') {
+  if (direction === 'inbound') return '入库';
+  if (direction === 'outbound') return '出库';
+  return '出入库';
+}
+
 function resolveRange(mode: Mode, range: [Dayjs, Dayjs]): { from: string; to: string } {
   const today = calendarToday();
   if (mode === 'today') return { from: today, to: today };
@@ -189,11 +191,10 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
   });
 
   const { from, to } = resolveRange(mode, range);
-  const params: Record<string, unknown> = {
+  const baseParams: Record<string, unknown> = {
     period: 'range',
     from,
     to,
-    ...(config.direction ? { direction: config.direction } : {}),
     ...(config.materialCodes?.length ? { materialCodes: config.materialCodes.join(',') } : {}),
     ...(config.excludeMaterialCodes?.length
       ? { excludeMaterialCodes: config.excludeMaterialCodes.join(',') }
@@ -201,19 +202,65 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
     ...(party ? { partyCode: party } : {}),
   };
 
-  const query = useQuery({
-    queryKey: ['material-stats', config.title, params],
-    queryFn: () => materialStats(params),
+  // 出入库分别查询：既得到分方向的汇总，也能给每条记录标明方向。
+  const flowLabel = flowLabelOf(config.direction);
+  const showInbound = config.direction !== 'outbound';
+  const showOutbound = config.direction !== 'inbound';
+  const inboundQuery = useQuery({
+    queryKey: ['material-stats', config.title, 'inbound', baseParams],
+    queryFn: () => materialStats({ ...baseParams, direction: 'inbound' }),
+    enabled: showInbound,
+    refetchInterval: 60_000,
+  });
+  const outboundQuery = useQuery({
+    queryKey: ['material-stats', config.title, 'outbound', baseParams],
+    queryFn: () => materialStats({ ...baseParams, direction: 'outbound' }),
+    enabled: showOutbound,
     refetchInterval: 60_000,
   });
 
-  const data = query.data;
-  const groups = useMemo(
-    () => groupRecords(data?.records ?? []),
-    [data?.records],
+  const inboundData = showInbound ? inboundQuery.data : undefined;
+  const outboundData = showOutbound ? outboundQuery.data : undefined;
+  const isLoading = (showInbound && inboundQuery.isLoading) || (showOutbound && outboundQuery.isLoading);
+  const failedQuery = showInbound && inboundQuery.isError
+    ? inboundQuery
+    : showOutbound && outboundQuery.isError
+      ? outboundQuery
+      : null;
+  const refetch = () => {
+    if (showInbound) void inboundQuery.refetch();
+    if (showOutbound) void outboundQuery.refetch();
+  };
+  const flow = {
+    inbound: {
+      count: inboundData?.ticketCount ?? 0,
+      tonnes: inboundData?.totalNetMilliTonne ?? 0,
+    },
+    outbound: {
+      count: outboundData?.ticketCount ?? 0,
+      tonnes: outboundData?.totalNetMilliTonne ?? 0,
+    },
+  };
+  const ticketCount = flow.inbound.count + flow.outbound.count;
+  const totalNetMilliTonne = flow.inbound.tonnes + flow.outbound.tonnes;
+  const parties = useMemo(() => {
+    const merged = new Map<string, { code: string; name: string }>();
+    for (const item of [...(inboundData?.parties ?? []), ...(outboundData?.parties ?? [])]) {
+      merged.set(item.code, item);
+    }
+    return [...merged.values()];
+  }, [inboundData?.parties, outboundData?.parties]);
+  const records = useMemo(
+    () => [
+      ...(inboundData?.records ?? []).map((record) => ({ ...record, direction: 'inbound' as const })),
+      ...(outboundData?.records ?? []).map((record) => ({ ...record, direction: 'outbound' as const })),
+    ],
+    [inboundData?.records, outboundData?.records],
   );
+  const groups = useMemo(() => groupRecords(records), [records]);
+  const tabLabel = (value: Mode) => (value === 'detail' ? '详细查询' : `${modeTitles[value]}${flowLabel}`);
   const showParty = !party;
-  const partyName = data?.parties.find((item) => item.code === party)?.name;
+  const partyName = parties.find((item) => item.code === party)?.name;
 
   const changeStart = (value: Dayjs | null) => {
     if (!value) return;
@@ -225,18 +272,18 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
   };
 
   let content: ReactNode = null;
-  if (query.isLoading) {
+  if (isLoading) {
     content = <Skeleton active paragraph={{ rows: 6 }} />;
-  } else if (query.isError) {
+  } else if (failedQuery) {
     content = (
       <Alert
         type="error"
         showIcon
-        title={`数据加载失败：${getApiErrorMessage(query.error)}`}
-        action={<Button onClick={() => void query.refetch()}>重试</Button>}
+        title={`数据加载失败：${getApiErrorMessage(failedQuery.error)}`}
+        action={<Button onClick={refetch}>重试</Button>}
       />
     );
-  } else if ((data?.ticketCount ?? 0) === 0) {
+  } else if (ticketCount === 0) {
     content = (
       <div className={styles.empty}>
         <PackageOpen size={60} strokeWidth={1.2} aria-hidden />
@@ -258,36 +305,47 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
                 {formatTonnes(group.records.reduce((sum, record) => sum + record.netMilliTonne, 0))} 吨
               </span>
             </div>
-            {group.records.map((record) => (
-              <div
-                key={record.ticketNo}
-                className={`${styles.recordRow} ${showParty ? '' : styles.recordRowNoCustomer}`}
-              >
-                <span className={styles.recordTime}>{recordTimeText(record, group.date)}</span>
-                <span className={styles.recordPlate}>
-                  {record.plate}
-                  {config.showMaterial && record.materialName ? (
-                    <small
-                      style={{
-                        marginLeft: 8,
-                        fontWeight: 400,
-                        color: 'var(--ant-color-text-secondary)',
-                      }}
-                    >
-                      {record.materialName}
-                      {record.direction ? ` · ${record.direction === 'inbound' ? '入库' : '出库'}` : ''}
-                    </small>
+            {group.records.map((record) => {
+              const direction = record.direction ?? config.direction;
+              return (
+                <div
+                  key={record.ticketNo}
+                  className={`${styles.recordRow} ${showParty ? '' : styles.recordRowNoCustomer}`}
+                >
+                  <span className={styles.recordTime}>{recordTimeText(record, group.date)}</span>
+                  <span className={styles.recordPlate}>
+                    {direction ? (
+                      <span
+                        className={`${styles.directionTag} ${
+                          direction === 'outbound' ? styles.directionOut : styles.directionIn
+                        }`}
+                      >
+                        {direction === 'outbound' ? '出库' : '入库'}
+                      </span>
+                    ) : null}
+                    {record.plate}
+                    {config.showMaterial && record.materialName ? (
+                      <small
+                        style={{
+                          marginLeft: 8,
+                          fontWeight: 400,
+                          color: 'var(--ant-color-text-secondary)',
+                        }}
+                      >
+                        {record.materialName}
+                      </small>
+                    ) : null}
+                  </span>
+                  {showParty ? (
+                    <span className={styles.recordCustomer}>{record.partyName || '—'}</span>
                   ) : null}
-                </span>
-                {showParty ? (
-                  <span className={styles.recordCustomer}>{record.partyName || '—'}</span>
-                ) : null}
-                <span className={styles.recordWeight}>
-                  {formatTonnes(record.netMilliTonne)}
-                  <small>吨</small>
-                </span>
-              </div>
-            ))}
+                  <span className={styles.recordWeight}>
+                    {formatTonnes(record.netMilliTonne)}
+                    <small>吨</small>
+                  </span>
+                </div>
+              );
+            })}
           </section>
         ))}
       </div>
@@ -303,7 +361,7 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
           size="large"
           className={styles.tabs}
           value={mode}
-          options={modeOrder.map((item) => ({ value: item, label: modeTitles[item] }))}
+          options={modeOrder.map((item) => ({ value: item, label: tabLabel(item) }))}
           onChange={(value) => navigate(paths.materialStats(config.key, value as Mode))}
         />
         <div className={styles.filters}>
@@ -316,7 +374,7 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
               value={party}
               options={[
                 { value: '', label: `全部${config.partyLabel}` },
-                ...(data?.parties ?? []).map((item) => ({ value: item.code, label: item.name })),
+                ...parties.map((item) => ({ value: item.code, label: item.name })),
               ]}
               onChange={setParty}
             />
@@ -352,17 +410,30 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
         </div>
         <section className={styles.summary}>
           <div className={styles.summaryLabel}>
-            {`${modeTitles[mode]}${config.summaryPrefix ? `${config.summaryPrefix}合计` : '合计'}`}
+            {mode === 'detail' ? `${flowLabel}合计` : `${tabLabel(mode)}合计`}
           </div>
           <div className={styles.summaryDate}>
             {rangeText(from, to)}
             {partyName ? ` · ${partyName}` : ''}
           </div>
           <div className={styles.summaryValue}>
-            {formatTonnes(data?.totalNetMilliTonne ?? 0)}
+            {formatTonnes(totalNetMilliTonne)}
             <span className={styles.summaryUnit}>吨</span>
           </div>
-          <div className={styles.summaryMeta}>共 {data?.ticketCount ?? 0} 车</div>
+          <div className={styles.summaryFlows}>
+            {showInbound ? (
+              <span className={styles.summaryFlow}>
+                <span className={`${styles.directionTag} ${styles.directionIn}`}>入库</span>
+                {flow.inbound.count} 车 · {formatTonnes(flow.inbound.tonnes)} 吨
+              </span>
+            ) : null}
+            {showOutbound ? (
+              <span className={styles.summaryFlow}>
+                <span className={`${styles.directionTag} ${styles.directionOut}`}>出库</span>
+                {flow.outbound.count} 车 · {formatTonnes(flow.outbound.tonnes)} 吨
+              </span>
+            ) : null}
+          </div>
         </section>
         {content}
       </div>

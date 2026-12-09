@@ -36,7 +36,7 @@ describe('酒糟统计', () => {
   it('本日出库展示合计吨数、车次与逐车记录', async () => {
     renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/today' });
     expect(await screen.findByText('73.40')).toBeInTheDocument();
-    expect(screen.getByText('共 3 车')).toBeInTheDocument();
+    expect(screen.getByText('出库 3 车 · 73.40 吨')).toBeInTheDocument();
     expect(screen.getByText('晋A8K201')).toBeInTheDocument();
     expect(screen.getAllByText('张帅').length).toBeGreaterThan(0);
     expect(api.distillerGrainsStats).toHaveBeenCalledWith(expect.objectContaining({ period: 'today' }));

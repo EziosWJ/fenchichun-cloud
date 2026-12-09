@@ -22,7 +22,11 @@ ON CONFLICT (permission_code) DO NOTHING;
 INSERT INTO sys_menu (parent_id, menu_name, menu_type, path, component, icon, permission_code, sort_order, visible, status, is_builtin, remark)
 SELECT
   parent.id,
-  period.menu_name,
+  CASE
+    WHEN period.period_code = 'detail' THEN '详细查询'
+    WHEN section.section_code = 'wood-chips' THEN period.menu_name || '入库'
+    ELSE period.menu_name || '出入库'
+  END,
   'MENU',
   '/material-stats/' || section.section_code || '/' || period.period_code,
   'material-stats/' || section.section_code || '/' || period.period_code || '/index',

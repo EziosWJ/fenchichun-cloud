@@ -159,7 +159,10 @@ function RecordRows({
       {records.map((record) => (
         <div key={record.ticketNo} className={`${styles.recordRow} ${showCustomer ? '' : styles.recordRowNoCustomer}`}>
           <span className={styles.recordTime}>{recordTimeText(record, groupDate)}</span>
-          <span className={styles.recordPlate}>{record.plate}</span>
+          <span className={styles.recordPlate}>
+            <span className={`${styles.directionTag} ${styles.directionOut}`}>出库</span>
+            {record.plate}
+          </span>
           {showCustomer && <span className={styles.recordCustomer}>{record.partyName || '—'}</span>}
           <span className={styles.recordWeight}>
             {formatTonnes(record.netMilliTonne)}<small>吨</small>
@@ -185,7 +188,7 @@ function DetailContent({
     <div className={styles.modalBody}>
       <div className={styles.modalSummary}>
         <strong>{formatTonnes(data.totalNetMilliTonne)} 吨</strong>
-        <span>共 {data.ticketCount} 车</span>
+        <span>出库 {data.ticketCount} 车</span>
       </div>
       <div className={styles.modalList}>
         {groups.map((group) => (
@@ -193,7 +196,7 @@ function DetailContent({
             {multiDay && (
               <div className={styles.groupHead}>
                 <span>{dayText(group.date)}</span>
-                <span>{group.records.length} 车 · {formatTonnes(groupTotal(group.records))} 吨</span>
+                <span>出库 {group.records.length} 车 · {formatTonnes(groupTotal(group.records))} 吨</span>
               </div>
             )}
             <RecordRows records={group.records} showCustomer={showCustomer} groupDate={group.date} />
@@ -323,7 +326,7 @@ export default function DistillerGrainsPage() {
               onClick={() => openRange(day.date, day.date, shortDate(day.date))}
             >
               <span className={styles.dayName}>{dayText(day.date)}</span>
-              <span className={styles.dayCount}>{day.ticketCount} 车</span>
+              <span className={styles.dayCount}>出库 {day.ticketCount} 车</span>
               <span className={styles.dayWeight}>{formatTonnes(day.netMilliTonne)}<small>吨</small></span>
               <ChevronRight size={22} className={styles.rowArrow} aria-hidden />
             </button>
@@ -347,7 +350,7 @@ export default function DistillerGrainsPage() {
           <section key={group.date}>
             <div className={styles.groupHead}>
               <span>{dayText(group.date)}</span>
-              <span>{group.records.length} 车 · {formatTonnes(groupTotal(group.records))} 吨</span>
+              <span>出库 {group.records.length} 车 · {formatTonnes(groupTotal(group.records))} 吨</span>
             </div>
             <RecordRows records={group.records} showCustomer={showCustomer} groupDate={group.date} />
           </section>
@@ -362,7 +365,7 @@ export default function DistillerGrainsPage() {
             {mode === 'detail' && (
               <div className={styles.groupHead}>
                 <span>{dayText(group.date)}</span>
-                <span>{group.records.length} 车 · {formatTonnes(groupTotal(group.records))} 吨</span>
+                <span>出库 {group.records.length} 车 · {formatTonnes(groupTotal(group.records))} 吨</span>
               </div>
             )}
             <RecordRows records={group.records} showCustomer={showCustomer} groupDate={group.date} />
@@ -455,7 +458,9 @@ export default function DistillerGrainsPage() {
             {formatTonnes(data?.totalNetMilliTonne ?? 0)}
             <span className={styles.summaryUnit}>吨</span>
           </div>
-          <div className={styles.summaryMeta}>共 {data?.ticketCount ?? 0} 车</div>
+          <div className={styles.summaryMeta}>
+            出库 {data?.ticketCount ?? 0} 车 · {formatTonnes(data?.totalNetMilliTonne ?? 0)} 吨
+          </div>
         </section>
         {clickHint && (data?.ticketCount ?? 0) > 0 && <div className={styles.clickHint}>{clickHint}</div>}
         {content}
