@@ -17,7 +17,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import { useQuery } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
-import { CalendarDays, Download, FileSearch, PackageOpen, Printer } from 'lucide-react';
+import { CalendarClock, CalendarDays, Download, FileSearch, PackageOpen, Printer } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { paths } from '../../config/paths';
 import {
@@ -37,6 +37,7 @@ import { getApiErrorMessage } from '../../lib/api/errors';
 import styles from './DistillerGrainsPage.module.css';
 
 type Mode = 'today' | 'yesterday' | 'week' | 'last-week' | 'month' | 'last-month' | 'detail';
+type DateMode = 'business' | 'calendar';
 
 interface RecordGroup {
   date: string;
@@ -98,6 +99,10 @@ function businessDateOf(issuedAt: string) {
   return hour < businessCutoverHours ? dayjs(date).subtract(1, 'day').format('YYYY-MM-DD') : date;
 }
 
+function calendarDateOf(issuedAt: string) {
+  return timestampParts(issuedAt).date;
+}
+
 function businessToday() {
   const shifted = new Date(Date.now() + (8 - businessCutoverHours) * 60 * 60 * 1000);
   return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
@@ -140,8 +145,8 @@ function shortDate(date: string) {
   return `${value.month() + 1}月${value.date()}日`;
 }
 
-function relativeDayLabel(date: string) {
-  const today = businessToday();
+function relativeDayLabel(date: string, dateMode: DateMode) {
+  const today = dateMode === 'business' ? businessToday() : dayjs().format('YYYY-MM-DD');
   if (date === today) return '今天';
   if (date === dayjs(today).subtract(1, 'day').format('YYYY-MM-DD')) return '昨天';
   return '';
@@ -151,10 +156,10 @@ function inclusiveDays(from: string, to: string) {
   return Math.max(1, dayjs(to).diff(dayjs(from), 'day') + 1);
 }
 
-function groupRecords(records: DistillerGrainsRecord[]): RecordGroup[] {
+function groupRecords(records: DistillerGrainsRecord[], dateMode: DateMode): RecordGroup[] {
   const map = new Map<string, DistillerGrainsRecord[]>();
   records.forEach((record) => {
-    const key = businessDateOf(record.issuedAt);
+    const key = dateMode === 'business' ? businessDateOf(record.issuedAt) : calendarDateOf(record.issuedAt);
     const list = map.get(key);
     if (list) list.push(record);
     else map.set(key, [record]);
@@ -169,10 +174,11 @@ function groupRecords(records: DistillerGrainsRecord[]): RecordGroup[] {
     }));
 }
 
-function recordTimeText(record: DistillerGrainsRecord) {
+function recordTimeText(record: DistillerGrainsRecord, dateMode: DateMode) {
   const { date: actualDate, clock } = timestampParts(record.issuedAt);
-  // 凌晨 03:00 前的记录归属前一天，仍显示实际日期避免误解。
-  return actualDate === businessDateOf(record.issuedAt) ? clock : `${shortDate(actualDate)} ${clock}`;
+  // 业务日期跨自然日时保留实际日期，避免凌晨记录只剩时间。
+  const groupDate = dateMode === 'business' ? businessDateOf(record.issuedAt) : actualDate;
+  return actualDate === groupDate ? clock : `${shortDate(actualDate)} ${clock}`;
 }
 
 function weightText(value: string | null | undefined) {
@@ -433,6 +439,7 @@ export default function DistillerGrainsPage() {
   const mode = modeFromPath(pathname);
   const narrow = useNarrowViewport();
   const [customer, setCustomer] = useState('');
+  const [dateMode, setDateMode] = useState<DateMode>('business');
   const [range, setRange] = useState<[Dayjs, Dayjs]>(() => [dayjs(businessMonthStart()), dayjs(businessToday())]);
   const [detailTicket, setDetailTicket] = useState<DistillerGrainsRecord | null>(null);
   const [sheetTicket, setSheetTicket] = useState<DistillerGrainsRecord | null>(null);
@@ -470,7 +477,7 @@ export default function DistillerGrainsPage() {
   });
 
   const groups = useMemo(() => {
-    const grouped = groupRecords(data?.records ?? []);
+    const grouped = groupRecords(data?.records ?? [], dateMode);
     if (grouped.length > 0) return grouped;
     // 兼容旧版接口只返回日汇总、不返回逐车记录的情况。
     return [...(data?.days ?? [])]
@@ -481,7 +488,7 @@ export default function DistillerGrainsPage() {
         ticketCount: day.ticketCount,
         netMilliTonne: day.netMilliTonne,
       }));
-  }, [data?.records, data?.days]);
+  }, [data?.records, data?.days, dateMode]);
   const rows = useMemo<StatsRow[]>(
     () => groups.flatMap((group) => [
       {
@@ -548,7 +555,7 @@ export default function DistillerGrainsPage() {
       onCell: (row) => (row.kind === 'day' ? { colSpan: columnCount } : {}),
       render: (_, row) => {
         if (row.kind === 'day') {
-          const badge = relativeDayLabel(row.date);
+          const badge = relativeDayLabel(row.date, dateMode);
           return (
             <div className={styles.dayHeader}>
               <span className={styles.dayTitle}>
@@ -564,7 +571,7 @@ export default function DistillerGrainsPage() {
             </div>
           );
         }
-        return <span className={styles.timeCell}>{recordTimeText(row.record)}</span>;
+        return <span className={styles.timeCell}>{recordTimeText(row.record, dateMode)}</span>;
       },
     },
     {
@@ -710,17 +717,25 @@ export default function DistillerGrainsPage() {
     <>
       <PageHeader
         title="酒糟统计"
-        description="按业务日（每日 03:00 切日）查看酒糟出厂车次、净重与逐车过磅单。"
+        description="查看酒糟出厂车次、净重与逐车过磅单，可按业务日（每日 03:00 切日）或自然日分组。"
         extra={(
-          <Button
-            type="primary"
-            icon={<Download size={16} aria-hidden="true" />}
-            onClick={() => void exportExcel()}
-            loading={exporting}
-            disabled={!data || ticketCount === 0}
-          >
-            导出 Excel
-          </Button>
+          <div style={{ display: 'flex', gap: 12 }}>
+            <Button
+              icon={dateMode === 'business' ? <CalendarClock size={16} /> : <CalendarDays size={16} />}
+              onClick={() => setDateMode((prev) => (prev === 'business' ? 'calendar' : 'business'))}
+            >
+              {dateMode === 'business' ? '业务日期' : '自然日期'}
+            </Button>
+            <Button
+              type="primary"
+              icon={<Download size={16} aria-hidden="true" />}
+              onClick={() => void exportExcel()}
+              loading={exporting}
+              disabled={!data || ticketCount === 0}
+            >
+              导出 Excel
+            </Button>
+          </div>
         )}
       />
       <div className={styles.page}>

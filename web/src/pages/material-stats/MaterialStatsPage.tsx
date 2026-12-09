@@ -11,7 +11,7 @@ import {
   materialStats,
   type MaterialStatsRecord,
 } from '../../features/material-stats/api';
-import styles from '../distiller-grains/DistillerGrainsPage.module.css';
+import styles from './MaterialStatsPage.module.css';
 
 type Mode = 'today' | 'yesterday' | 'week' | 'last-week' | 'month' | 'last-month' | 'detail';
 
@@ -351,8 +351,6 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
       <PageHeader title={config.title} />
       <div className={styles.page}>
         <Segmented
-          block
-          size="large"
           className={styles.tabs}
           value={mode}
           options={modeOrder.map((item) => ({ value: item, label: tabLabel(item) }))}
@@ -363,7 +361,6 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
             <span className={styles.fieldLabel}>{config.partyLabel}</span>
             <Select
               aria-label={config.partyLabel}
-              size="large"
               className={styles.customer}
               value={party}
               options={[
@@ -379,7 +376,6 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
                 <span className={styles.fieldLabel}>开始日期</span>
                 <DatePicker
                   aria-label="开始日期"
-                  size="large"
                   className={styles.datePicker}
                   value={range[0]}
                   allowClear={false}
@@ -391,7 +387,6 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
                 <span className={styles.fieldLabel}>结束日期</span>
                 <DatePicker
                   aria-label="结束日期"
-                  size="large"
                   className={styles.datePicker}
                   value={range[1]}
                   allowClear={false}
