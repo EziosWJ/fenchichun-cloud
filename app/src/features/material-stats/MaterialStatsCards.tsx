@@ -13,12 +13,51 @@ import { formatMaterialTonnes } from './utils';
 
 function DirectionPill({ direction }: { direction?: MaterialDirection }) {
   if (!direction) return null;
+  const inbound = direction === 'inbound';
   return (
-    <View className="rounded-full bg-surface-secondary px-2 py-0.5">
-      <Text variant="caption" tone="secondary" className="font-semibold">
-        {direction === 'inbound' ? '入库' : '出库'}
+    <View
+      className={cn(
+        'rounded-full px-2 py-0.5',
+        inbound ? 'bg-success-subtle' : 'bg-warning-subtle',
+      )}
+    >
+      <Text
+        variant="caption"
+        tone={inbound ? 'success' : 'warning'}
+        className="font-semibold"
+      >
+        {inbound ? '入库' : '出库'}
       </Text>
     </View>
+  );
+}
+
+/** 每日分组表头按方向分别展示车次与吨数。 */
+function DayFlowSummary({
+  group,
+  showInbound,
+  showOutbound,
+}: {
+  group: MaterialStatsDayGroup;
+  showInbound: boolean;
+  showOutbound: boolean;
+}) {
+  const parts: string[] = [];
+  if (showInbound) {
+    parts.push(
+      `入库 ${group.inbound.count} 车 · ${formatMaterialTonnes(group.inbound.tonnes)} 吨`,
+    );
+  }
+  if (showOutbound) {
+    parts.push(
+      `出库 ${group.outbound.count} 车 · ${formatMaterialTonnes(group.outbound.tonnes)} 吨`,
+    );
+  }
+  if (parts.length === 0) return null;
+  return (
+    <Text variant="caption" tone="secondary" tabular className="flex-1 text-right">
+      {parts.join(' | ')}
+    </Text>
   );
 }
 
@@ -183,25 +222,31 @@ export function MaterialStatsCardSummary({
 export interface MaterialStatsClassicGroupsProps {
   groups: MaterialStatsDayGroup[];
   showParty: boolean;
+  showInbound: boolean;
+  showOutbound: boolean;
   direction?: MaterialDirection;
 }
 
 export function MaterialStatsClassicGroups({
   groups,
   showParty,
+  showInbound,
+  showOutbound,
   direction,
 }: MaterialStatsClassicGroupsProps) {
   return (
     <View className="gap-4">
       {groups.map((group) => (
         <View key={group.date}>
-          <View className="mb-2 flex-row items-center justify-between px-1">
+          <View className="mb-2 flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
             <Text variant="caption" tone="secondary" className="font-medium">
               {group.label}
             </Text>
-            <Text variant="caption" tone="secondary" tabular>
-              {group.total} 吨
-            </Text>
+            <DayFlowSummary
+              group={group}
+              showInbound={showInbound}
+              showOutbound={showOutbound}
+            />
           </View>
           <View className="overflow-hidden rounded-2xl border border-border bg-surface">
             {group.records.map((record, index) => {
@@ -254,6 +299,8 @@ export interface MaterialStatsDayCardsProps {
   groups: MaterialStatsDayGroup[];
   showParty: boolean;
   showMaterial?: boolean;
+  showInbound: boolean;
+  showOutbound: boolean;
   direction?: MaterialDirection;
   onOpenTicket?: (record: MaterialStatsDisplayRecord) => void;
 }
@@ -262,6 +309,8 @@ export function MaterialStatsDayCards({
   groups,
   showParty,
   showMaterial = false,
+  showInbound,
+  showOutbound,
   direction,
   onOpenTicket,
 }: MaterialStatsDayCardsProps) {
@@ -273,13 +322,15 @@ export function MaterialStatsDayCards({
           key={group.date}
           className="overflow-hidden rounded-xl border border-border bg-surface"
         >
-          <View className="flex-row items-center justify-between gap-3 bg-surface-secondary px-4 py-3">
+          <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-surface-secondary px-4 py-3">
             <Text variant="body-sm" className="font-semibold">
               {group.label}
             </Text>
-            <Text variant="caption" tone="secondary" tabular>
-              {group.records.length} 车 · {group.total} 吨
-            </Text>
+            <DayFlowSummary
+              group={group}
+              showInbound={showInbound}
+              showOutbound={showOutbound}
+            />
           </View>
 
           {group.records.map((record, index) => {

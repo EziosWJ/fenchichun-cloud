@@ -15,7 +15,7 @@ export const DISTILLER_GRAINS_CONFIG: MaterialStatsConfig = {
 };
 
 export const WOOD_CHIPS_CONFIG: MaterialStatsConfig = {
-  title: '木片入库',
+  title: '木片统计',
   variant: 'cards',
   ticketPreview: true,
   direction: 'inbound',
@@ -28,7 +28,7 @@ export const WOOD_CHIPS_CONFIG: MaterialStatsConfig = {
 
 /** 粮食：不限方向，排除木片、酒曲、酒糟后的粮食综合统计。 */
 export const OTHER_MATERIALS_CONFIG: MaterialStatsConfig = {
-  title: '粮食',
+  title: '粮食统计',
   variant: 'cards',
   ticketPreview: true,
   excludeMaterialCodes: ['C-M-0002', 'C-M-0006', 'C-M-0008'],
@@ -39,7 +39,7 @@ export const OTHER_MATERIALS_CONFIG: MaterialStatsConfig = {
 };
 
 export const KOJI_CONFIG: MaterialStatsConfig = {
-  title: '酒曲情况',
+  title: '酒曲统计',
   variant: 'cards',
   ticketPreview: true,
   materialCodes: ['C-M-0002'],
