@@ -132,7 +132,6 @@ export default function GuardExitCheckScreen() {
     >
       <PageHeader
         title="出厂核验"
-        subtitle="核对云端有效磅单、出门证或拒收依据后确认放行"
         onBack={() => router.back()}
       />
 

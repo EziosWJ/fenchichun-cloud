@@ -250,7 +250,6 @@ export default function GrainLabWorkbenchScreen() {
     >
       <PageHeader
         title="原粮化验"
-        subtitle="支持按流转单录入，也支持不等待流转单独立建单"
         onBack={() => router.back()}
         rightSlot={
           <Button size="sm" variant="primary" disabled={isOffline} onPress={openStandalone}>
@@ -295,7 +294,16 @@ export default function GrainLabWorkbenchScreen() {
           />
         ) : (
           <View className="gap-3 pb-6">
-            <SectionHeader title="流转单（待化验优先）" description={`共 ${tripItems.length} 车`} />
+            <SectionHeader
+              title="待化验流转单"
+              action={
+                <View className="rounded-full bg-warning-subtle px-2 py-0.5">
+                  <Text variant="caption" tone="warning" tabular>
+                    共 {tripItems.length} 车
+                  </Text>
+                </View>
+              }
+            />
             <View className="overflow-hidden rounded-2xl border border-border bg-surface">
               {tripItems.map((trip, idx) => {
                 const hasInsp = Boolean(trip.inspectionId || trip.effectiveInspectionId);
@@ -360,7 +368,16 @@ export default function GrainLabWorkbenchScreen() {
         />
       ) : (
         <View className="gap-3 pb-6">
-          <SectionHeader title="未绑定独立化验单" description={`共 ${unlinkedItems.length} 张`} />
+          <SectionHeader
+            title="未绑定独立化验单"
+            action={
+              <View className="rounded-full bg-surface-secondary px-2 py-0.5">
+                <Text variant="caption" tone="secondary" tabular>
+                  共 {unlinkedItems.length} 张
+                </Text>
+              </View>
+            }
+          />
           <View className="overflow-hidden rounded-2xl border border-border bg-surface">
             {unlinkedItems.map((ins, idx) => (
               <React.Fragment key={ins.id}>

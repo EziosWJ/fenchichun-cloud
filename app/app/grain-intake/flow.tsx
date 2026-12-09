@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ChevronRight, Plus } from 'lucide-react-native';
@@ -119,7 +119,6 @@ export default function GrainIntakeFlowScreen() {
     >
       <PageHeader
         title="原粮入厂流转"
-        subtitle="事实并行采集，出厂前全环节可留痕纠错"
         onBack={() => router.back()}
         rightSlot={
           canCreateTrip ? (
@@ -149,36 +148,29 @@ export default function GrainIntakeFlowScreen() {
         className="mb-3"
       />
 
-      <View className="mb-4">
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ flexGrow: 0 }}
-          contentContainerStyle={{ gap: 8, alignItems: 'center' }}
-        >
-          {QUICK_FILTERS.map((opt) => {
-            const active = stage === opt.value;
-            return (
-              <Pressable
-                key={opt.value || 'active'}
-                onPress={() => {
-                  setStage(opt.value);
-                  setPage(1);
-                }}
-                className={`self-start rounded-full border px-3.5 py-1.5 ${
-                  active ? 'border-brand bg-brand' : 'border-border bg-surface'
-                }`}
+      <View className="mb-4 flex-row flex-wrap gap-2">
+        {QUICK_FILTERS.map((opt) => {
+          const active = stage === opt.value;
+          return (
+            <Pressable
+              key={opt.value || 'active'}
+              onPress={() => {
+                setStage(opt.value);
+                setPage(1);
+              }}
+              className={`rounded-full border px-3 py-1.5 ${
+                active ? 'border-brand bg-brand' : 'border-border bg-surface'
+              }`}
+            >
+              <Text
+                variant="caption"
+                className={active ? 'font-semibold text-brand-foreground' : 'text-foreground'}
               >
-                <Text
-                  variant="caption"
-                  className={active ? 'font-semibold text-brand-foreground' : 'text-foreground'}
-                >
-                  {opt.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       {query.isLoading ? (
@@ -198,7 +190,20 @@ export default function GrainIntakeFlowScreen() {
         <View className="gap-4 pb-6">
           <SectionHeader
             title="流转单列表"
-            description={`本页 ${items.length} 车 · 总计 ${total} 趟`}
+            action={
+              <View className="flex-row items-center gap-1.5">
+                <View className="rounded-full bg-surface-secondary px-2 py-0.5">
+                  <Text variant="caption" tone="secondary" tabular>
+                    本页 {items.length} 车
+                  </Text>
+                </View>
+                <View className="rounded-full bg-brand-subtle px-2 py-0.5">
+                  <Text variant="caption" tone="brand" tabular>
+                    总计 {total} 趟
+                  </Text>
+                </View>
+              </View>
+            }
           />
           <View className="overflow-hidden rounded-2xl border border-border bg-surface">
             {items.map((trip, idx) => {
