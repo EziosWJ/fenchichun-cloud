@@ -2,6 +2,16 @@
 -- 木片 / 粮食（其他物料） / 酒曲统计从 APP 同步到网页后台。
 -- 与酒糟统计保持一致：每个一级菜单下按本日/昨日/本周/上周/本月/上月/详细拆分二级菜单。
 -- 权限说明：物料统计菜单的授权跟随酒糟统计，在菜单备注中标注，角色保存时由后端自动同步。
+-- 兼容旧版“物料统计”单目录结构：先清理旧内置节点，避免权限标识占用导致新目录无法建立。
+DELETE FROM sys_role_menu WHERE menu_id IN (
+  SELECT id FROM sys_menu
+  WHERE permission_code IN ('material-stats', 'material-stats:wood-chips', 'material-stats:other', 'material-stats:koji')
+    AND is_builtin = 1
+);
+DELETE FROM sys_menu
+WHERE permission_code IN ('material-stats', 'material-stats:wood-chips', 'material-stats:other', 'material-stats:koji')
+  AND is_builtin = 1;
+
 INSERT INTO sys_menu (parent_id, menu_name, menu_type, path, component, icon, permission_code, sort_order, visible, status, is_builtin, remark)
 VALUES
   (0, '木片统计', 'DIR', '/material-stats/wood-chips', NULL, 'layers', 'material-stats:wood-chips', 9, 1, 1, 1, '菜单权限跟随酒糟统计'),

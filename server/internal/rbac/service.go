@@ -357,7 +357,7 @@ func syncMaterialStatsMenus(menus []Menu, ids []int64) []int64 {
 				hasDistiller = true
 				distillerPeriods[strings.TrimPrefix(code, distillerGrainsPeriodPrefix)] = struct{}{}
 			}
-		case code == "material-stats:wood-chips", code == "material-stats:other", code == "material-stats:koji":
+		case strings.HasPrefix(code, materialStatsPrefix) && menu.MenuType == "DIR":
 			materialDirs = append(materialDirs, menu.ID)
 			materialIDs[menu.ID] = struct{}{}
 		case strings.HasPrefix(code, materialStatsPrefix):
