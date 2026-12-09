@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Alert,
@@ -18,7 +17,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import { useQuery } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
-import { CalendarDays, ChevronDown, ChevronUp, Download, PackageOpen, Printer } from 'lucide-react';
+import { CalendarDays, Download, FileSearch, PackageOpen, Printer } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { paths } from '../../config/paths';
 import {
@@ -48,8 +47,7 @@ interface RecordGroup {
 
 type StatsRow =
   | { key: string; kind: 'day'; date: string; ticketCount: number; netMilliTonne: number }
-  | { key: string; kind: 'record'; date: string; record: DistillerGrainsRecord }
-  | { key: string; kind: 'detail'; date: string; record: DistillerGrainsRecord };
+  | { key: string; kind: 'record'; date: string; record: DistillerGrainsRecord };
 
 const modeOrder: Mode[] = ['today', 'yesterday', 'week', 'last-week', 'month', 'last-month', 'detail'];
 const modeTitles: Record<Mode, string> = {
@@ -142,15 +140,6 @@ function shortDate(date: string) {
   return `${value.month() + 1}月${value.date()}日`;
 }
 
-function rangeText(from: string, to: string) {
-  return from === to ? shortDate(from) : `${shortDate(from)}—${shortDate(to)}`;
-}
-
-function periodText(mode: Mode, from: string, to: string) {
-  if (!from) return '';
-  return mode === 'today' || mode === 'yesterday' ? shortDate(from) : rangeText(from, to);
-}
-
 function relativeDayLabel(date: string) {
   const today = businessToday();
   if (date === today) return '今天';
@@ -178,10 +167,6 @@ function groupRecords(records: DistillerGrainsRecord[]): RecordGroup[] {
       ticketCount: list.length,
       netMilliTonne: list.reduce((sum, record) => sum + record.netMilliTonne, 0),
     }));
-}
-
-function recordRowKey(record: DistillerGrainsRecord) {
-  return `record:${record.siteCode ?? ''}:${record.ticketNo}`;
 }
 
 function recordTimeText(record: DistillerGrainsRecord) {
@@ -228,13 +213,11 @@ function MetricCard({
   label,
   value,
   unit,
-  hint,
   primary = false,
 }: {
   label: string;
   value: string;
   unit: string;
-  hint: ReactNode;
   primary?: boolean;
 }) {
   return (
@@ -244,7 +227,6 @@ function MetricCard({
         {value}
         <small>{unit}</small>
       </span>
-      <span className={styles.metricHint}>{hint}</span>
     </div>
   );
 }
@@ -265,17 +247,13 @@ function TicketPaper({ sheet }: { sheet: TicketPrintSheet }) {
             <div key={`row-${rowIndex}`} className={`${styles.paperRow} ${isWeights ? styles.paperWeights : ''}`.trim()}>
               {row.map((field, fieldIndex) => (
                 <div key={`${field.label}-${fieldIndex}`} className={styles.paperCell}>
-                  <span className={styles.paperLabel}>{field.label}</span>
+                  <span className={styles.paperLabel}>{field.label}：</span>
                   <span className={styles.paperValue}>{field.value}</span>
                 </div>
               ))}
             </div>
           );
         })}
-      </div>
-      <div className={styles.paperFoot}>
-        <span>电子预览 · 内容与厂端最终单据一致</span>
-        <span>1/1</span>
       </div>
     </article>
   );
@@ -456,7 +434,7 @@ export default function DistillerGrainsPage() {
   const narrow = useNarrowViewport();
   const [customer, setCustomer] = useState('');
   const [range, setRange] = useState<[Dayjs, Dayjs]>(() => [dayjs(businessMonthStart()), dayjs(businessToday())]);
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [detailTicket, setDetailTicket] = useState<DistillerGrainsRecord | null>(null);
   const [sheetTicket, setSheetTicket] = useState<DistillerGrainsRecord | null>(null);
   const [exporting, setExporting] = useState(false);
 
@@ -474,16 +452,12 @@ export default function DistillerGrainsPage() {
   });
 
   const data = query.data;
-  const expandedRecord = useMemo(
-    () => data?.records.find((record) => recordRowKey(record) === expandedKey) ?? null,
-    [data?.records, expandedKey],
-  );
-  const expandedSiteCode = expandedRecord?.siteCode ?? '';
-  const expandedTicketNo = expandedRecord?.ticketNo ?? '';
+  const detailSiteCode = detailTicket?.siteCode ?? '';
+  const detailTicketNo = detailTicket?.ticketNo ?? '';
   const detailQuery = useQuery({
-    queryKey: ['weighbridge', 'ticket-detail', expandedSiteCode, expandedTicketNo],
-    queryFn: () => ticketDetail(expandedSiteCode, expandedTicketNo),
-    enabled: Boolean(expandedRecord) && Boolean(expandedSiteCode) && Boolean(expandedTicketNo),
+    queryKey: ['weighbridge', 'ticket-detail', detailSiteCode, detailTicketNo],
+    queryFn: () => ticketDetail(detailSiteCode, detailTicketNo),
+    enabled: Boolean(detailTicket) && Boolean(detailSiteCode) && Boolean(detailTicketNo),
     staleTime: 60_000,
   });
   const sheetSiteCode = sheetTicket?.siteCode ?? '';
@@ -517,31 +491,17 @@ export default function DistillerGrainsPage() {
         ticketCount: group.ticketCount,
         netMilliTonne: group.netMilliTonne,
       },
-      ...group.records.flatMap((record): StatsRow[] => {
-        const key = recordRowKey(record);
-        const recordRow: StatsRow = {
-          key,
-          kind: 'record',
-          date: group.date,
-          record,
-        };
-        if (key !== expandedKey) return [recordRow];
-        return [
-          recordRow,
-          {
-            key: `detail:${key}`,
-            kind: 'detail',
-            date: group.date,
-            record,
-          },
-        ];
-      }),
+      ...group.records.map((record) => ({
+        key: `record:${record.siteCode ?? ''}:${record.ticketNo}`,
+        kind: 'record' as const,
+        date: group.date,
+        record,
+      })),
     ]),
-    [groups, expandedKey],
+    [groups],
   );
   const customerName = data?.customers.find((item) => item.code === customer)?.name;
   const title = modeTitles[mode];
-  const dateText = data ? periodText(mode, data.from, data.to) : '';
   const showCustomer = !customer;
   const showCustomerColumn = showCustomer && !narrow;
   const showTicketNoColumn = !narrow;
@@ -556,10 +516,8 @@ export default function DistillerGrainsPage() {
   const perDay = totalNet / rangeDays;
   const columnCount = 4 + (showCustomerColumn ? 1 : 0) + (showTicketNoColumn ? 1 : 0);
 
-  const toggleDetail = (record: DistillerGrainsRecord) => {
-    const key = recordRowKey(record);
-    setExpandedKey((current) => (current === key ? null : key));
-  };
+  const openDetail = (record: DistillerGrainsRecord) => setDetailTicket(record);
+  const closeDetail = () => setDetailTicket(null);
   const openSheet = (record: DistillerGrainsRecord) => setSheetTicket(record);
   const closeSheet = () => setSheetTicket(null);
 
@@ -581,53 +539,13 @@ export default function DistillerGrainsPage() {
     }
   };
 
-  const hideOnGroupRow = (row: StatsRow) => (row.kind === 'day' || row.kind === 'detail' ? { colSpan: 0 } : {});
-  const renderInlineDetail = (record: DistillerGrainsRecord) => {
-    const siteCode = record.siteCode ?? '';
-    return (
-      <div className={styles.inlineDetail}>
-        <div className={styles.inlineDetailHead}>
-          <div className={styles.inlineDetailIdentity}>
-            <span className={styles.inlineDetailTitle}>出库详情</span>
-            <span className={styles.inlineDetailMeta}>{record.plate} · {record.ticketNo}</span>
-          </div>
-          <Button
-            type="text"
-            size="small"
-            icon={<ChevronUp size={15} aria-hidden="true" />}
-            onClick={() => setExpandedKey(null)}
-          >
-            收起
-          </Button>
-        </div>
-        {!siteCode ? (
-          <Alert
-            type="warning"
-            showIcon
-            title="缺少出单厂区信息"
-            description="该记录没有厂区编码，暂时无法读取过磅单详情。请刷新列表后重试。"
-          />
-        ) : detailQuery.isLoading ? (
-          <Skeleton active paragraph={{ rows: 6 }} />
-        ) : detailQuery.isError ? (
-          <Alert
-            type="error"
-            showIcon
-            title={`详情加载失败：${getApiErrorMessage(detailQuery.error)}`}
-            action={<Button onClick={() => void detailQuery.refetch()}>重试</Button>}
-          />
-        ) : detailQuery.data ? (
-          <TicketDetailPanel data={detailQuery.data} />
-        ) : null}
-      </div>
-    );
-  };
+  const hideOnGroupRow = (row: StatsRow) => (row.kind === 'day' ? { colSpan: 0 } : {});
   const columns: ColumnsType<StatsRow> = [
     {
       title: '时间',
       key: 'time',
       width: narrow ? 96 : 156,
-      onCell: (row) => (row.kind === 'day' || row.kind === 'detail' ? { colSpan: columnCount } : {}),
+      onCell: (row) => (row.kind === 'day' ? { colSpan: columnCount } : {}),
       render: (_, row) => {
         if (row.kind === 'day') {
           const badge = relativeDayLabel(row.date);
@@ -646,7 +564,6 @@ export default function DistillerGrainsPage() {
             </div>
           );
         }
-        if (row.kind === 'detail') return renderInlineDetail(row.record);
         return <span className={styles.timeCell}>{recordTimeText(row.record)}</span>;
       },
     },
@@ -711,17 +628,16 @@ export default function DistillerGrainsPage() {
       onCell: hideOnGroupRow,
       render: (_, row) => {
         if (row.kind !== 'record') return null;
-        const expanded = row.key === expandedKey;
         return (
           <div className={styles.rowActions}>
             <Button
               type="link"
               size="small"
-              icon={narrow ? undefined : (expanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />)}
-              title={`${expanded ? '收起' : '展开'} ${row.record.plate} 详情`}
-              onClick={() => toggleDetail(row.record)}
+              icon={narrow ? undefined : <FileSearch size={14} aria-hidden="true" />}
+              title={`查看 ${row.record.plate} 详情`}
+              onClick={() => openDetail(row.record)}
             >
-              {expanded ? '收起' : '详情'}
+              详情
             </Button>
             <Button
               type="link"
@@ -768,7 +684,6 @@ export default function DistillerGrainsPage() {
         <header className={styles.recordsHeader}>
           <div>
             <h2 className={styles.recordsTitle}>每日出库单据</h2>
-            <p className={styles.recordsHint}>按业务日分组，直接展开每车记录；可查看详情或打印过磅单。</p>
           </div>
           <div className={styles.recordsMeta}>
             <span><strong>{groups.length}</strong> 个出库日</span>
@@ -782,7 +697,7 @@ export default function DistillerGrainsPage() {
           dataSource={rows}
           pagination={false}
           size="middle"
-          rowClassName={(row) => (row.kind === 'day' ? styles.dayRow : row.kind === 'detail' ? styles.detailRow : styles.recordRow)}
+          rowClassName={(row) => (row.kind === 'day' ? styles.dayRow : styles.recordRow)}
           scroll={{ x: narrow ? 424 : showCustomer ? 992 : 772 }}
         />
       </section>
@@ -854,30 +769,21 @@ export default function DistillerGrainsPage() {
             label={mode === 'detail' ? '所选时段出库净重' : `${title}净重`}
             value={formatTonnes(totalNet)}
             unit="吨"
-            hint={(
-              <>
-                {dateText}
-                {customerName ? ` · ${customerName}` : ''}
-              </>
-            )}
           />
           <MetricCard
             label="出库车次"
             value={String(ticketCount)}
             unit="车"
-            hint={`覆盖 ${groups.length} 个出库业务日`}
           />
           <MetricCard
             label={rangeDays > 1 ? '日均净重' : '最高单车'}
             value={rangeDays > 1 ? formatTonnes(perDay) : (maxRecord ? formatTonnes(maxRecord.netMilliTonne) : '—')}
             unit="吨"
-            hint={rangeDays > 1 ? `按 ${rangeDays} 个日历日计算` : (maxRecord ? `${maxRecord.plate} · ${maxRecord.partyName || '—'}` : '—')}
           />
           <MetricCard
             label="单均净重"
             value={formatTonnes(perTicket)}
             unit="吨"
-            hint={ticketCount > 0 ? `按 ${ticketCount} 车计算` : '暂无出库'}
           />
         </div>
 
@@ -885,26 +791,47 @@ export default function DistillerGrainsPage() {
       </div>
 
       <Modal
+        open={detailTicket !== null}
+        onCancel={closeDetail}
+        width={920}
+        destroyOnHidden
+        className={styles.ticketModal}
+        title={detailTicket ? `出库详情 · ${detailTicket.ticketNo}` : '出库详情'}
+        footer={<Button onClick={closeDetail}>关闭</Button>}
+      >
+        {detailTicket && !detailTicket.siteCode && (
+          <Alert
+            type="warning"
+            showIcon
+            title="缺少出单厂区信息"
+            description="该记录没有厂区编码，暂时无法读取过磅单详情。请刷新列表后重试。"
+          />
+        )}
+        {detailTicket && detailTicket.siteCode && (
+          detailQuery.isLoading ? (
+            <Skeleton active paragraph={{ rows: 6 }} />
+          ) : detailQuery.isError ? (
+            <Alert
+              type="error"
+              showIcon
+              title={`详情加载失败：${getApiErrorMessage(detailQuery.error)}`}
+              action={<Button onClick={() => void detailQuery.refetch()}>重试</Button>}
+            />
+          ) : detailQuery.data ? (
+            <div className={styles.detailModalBody}>
+              <TicketDetailPanel data={detailQuery.data} />
+            </div>
+          ) : null
+        )}
+      </Modal>
+
+      <Modal
         open={sheetTicket !== null}
         onCancel={closeSheet}
         width={920}
         destroyOnHidden
         className={styles.ticketModal}
-        title={sheetTicket ? `过磅单 · ${sheetTicket.ticketNo}` : '过磅单'}
-        footer={(
-          <div className={styles.modalFooter}>
-            <Button onClick={closeSheet}>关闭</Button>
-            <Button
-              type="primary"
-              icon={<Printer size={15} aria-hidden="true" />}
-              disabled={!sheet}
-              loading={sheetQuery.isLoading}
-              onClick={() => window.print()}
-            >
-              打印过磅单
-            </Button>
-          </div>
-        )}
+        footer={null}
       >
         {sheetTicket && !sheetTicket.siteCode && (
           <Alert
@@ -926,24 +853,12 @@ export default function DistillerGrainsPage() {
             />
           ) : sheet ? (
             <div className={styles.sheetPanel}>
-              <div className={styles.sheetMeta}>
-                <span>{sheetTicket.plate}</span>
-                <span>{sheetTicket.partyName || '—'}</span>
-                <span>{formatTonnes(sheetTicket.netMilliTonne)} 吨</span>
-              </div>
               <TicketPaper sheet={sheet} />
-              <p className={styles.sheetHint}>内容与厂端最终打印单据一致，点击“打印过磅单”按 A4 横向打印。</p>
             </div>
           ) : null
         )}
       </Modal>
 
-      {sheetTicket && sheet && createPortal(
-        <div className={styles.printLayer} aria-hidden="true">
-          <TicketPaper sheet={sheet} />
-        </div>,
-        document.body,
-      )}
     </>
   );
 }
