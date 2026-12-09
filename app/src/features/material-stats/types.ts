@@ -81,10 +81,17 @@ export interface MaterialStatsDisplayRecord {
   weight: string;
 }
 
+export interface MaterialStatsDirectionTotal {
+  count: number;
+  tonnes: number;
+}
+
 export interface MaterialStatsDayGroup {
   date: string;
   label: string;
   total: string;
+  inbound: MaterialStatsDirectionTotal;
+  outbound: MaterialStatsDirectionTotal;
   records: MaterialStatsDisplayRecord[];
 }
 

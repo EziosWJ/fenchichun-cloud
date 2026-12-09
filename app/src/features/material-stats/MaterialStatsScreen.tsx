@@ -45,6 +45,7 @@ import {
   MATERIAL_MODES,
   mondayOf,
   shortDate,
+  summarizeDirection,
   summarizeRecords,
 } from '@/features/material-stats/utils';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
@@ -133,6 +134,57 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
     return query;
   }, [resolveRange, config, partyCode]);
 
+  /**
+   * 单一方向页面直接查询；出入库综合页面分别查询再合并，
+   * 既保证旧后端也能得到方向，也能按方向分别汇总。
+   */
+  const loadReport = useCallback(async (): Promise<MaterialStatsData> => {
+    const range = resolveRange();
+    const query = buildQuery();
+    if (config.direction) {
+      return applyRange(
+        await fetchMaterialStats(query),
+        range,
+        usesBusinessDate,
+      );
+    }
+
+    const [inbound, outbound] = await Promise.all([
+      fetchMaterialStats({ ...query, direction: 'inbound' }),
+      fetchMaterialStats({ ...query, direction: 'outbound' }),
+    ]);
+    const partyMap = new Map<string, MaterialStatsData['parties'][number]>();
+    for (const party of [...inbound.parties, ...outbound.parties]) {
+      partyMap.set(party.code, party);
+    }
+    const dayMap = new Map<string, MaterialStatsData['days'][number]>();
+    for (const day of [...inbound.days, ...outbound.days]) {
+      const current = dayMap.get(day.date);
+      if (current) {
+        current.ticketCount += day.ticketCount;
+        current.netMilliTonne += day.netMilliTonne;
+      } else {
+        dayMap.set(day.date, { ...day });
+      }
+    }
+    return applyRange(
+      {
+        from: range.from,
+        to: range.to,
+        totalNetMilliTonne: inbound.totalNetMilliTonne + outbound.totalNetMilliTonne,
+        ticketCount: inbound.ticketCount + outbound.ticketCount,
+        days: [...dayMap.values()],
+        records: [
+          ...inbound.records.map((record) => ({ ...record, direction: 'inbound' as const })),
+          ...outbound.records.map((record) => ({ ...record, direction: 'outbound' as const })),
+        ],
+        parties: [...partyMap.values()],
+      },
+      range,
+      usesBusinessDate,
+    );
+  }, [buildQuery, resolveRange, usesBusinessDate, config.direction]);
+
   const beginLoad = useCallback(() => {
     setLoading(true);
     setError('');
@@ -141,11 +193,10 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
 
   useEffect(() => {
     const reqId = ++requestIdRef.current;
-    const range = resolveRange();
-    fetchMaterialStats(buildQuery())
+    loadReport()
       .then((data) => {
         if (reqId !== requestIdRef.current) return;
-        setStats(applyRange(data, range, usesBusinessDate));
+        setStats(data);
         setError('');
       })
       .catch((err) => {
@@ -158,17 +209,16 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
           setRefreshing(false);
         }
       });
-  }, [buildQuery, resolveRange, usesBusinessDate]);
+  }, [loadReport]);
 
   const handleRefresh = useCallback(async () => {
     const reqId = ++requestIdRef.current;
-    const range = resolveRange();
     setRefreshing(true);
     setError('');
     try {
-      const data = await fetchMaterialStats(buildQuery());
+      const data = await loadReport();
       if (reqId !== requestIdRef.current) return;
-      setStats(applyRange(data, range, usesBusinessDate));
+      setStats(data);
     } catch (err) {
       if (reqId !== requestIdRef.current) return;
       setError(normalizeApiError(err).message);
@@ -178,7 +228,7 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
         setLoading(false);
       }
     }
-  }, [buildQuery, resolveRange, usesBusinessDate]);
+  }, [loadReport]);
 
   const handleModeChange = useCallback(
     (next: MaterialStatsMode) => {
@@ -213,8 +263,12 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
 
   const groups = useMemo(() => {
     if (!stats) return [];
-    return groupRecords(stats.records, usesBusinessDate ? dateMode : 'calendar');
-  }, [stats, dateMode, usesBusinessDate]);
+    return groupRecords(
+      stats.records,
+      usesBusinessDate ? dateMode : 'calendar',
+      config.direction,
+    );
+  }, [stats, dateMode, usesBusinessDate, config.direction]);
 
   const flowLabel =
     config.direction === 'inbound'
@@ -224,21 +278,10 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
         : '出入库';
   const showInbound = config.direction !== 'outbound';
   const showOutbound = config.direction !== 'inbound';
-  const flow = useMemo(() => {
-    const inbound = { count: 0, tonnes: 0 };
-    const outbound = { count: 0, tonnes: 0 };
-    for (const record of stats?.records ?? []) {
-      const direction = record.direction ?? config.direction;
-      if (direction === 'inbound') {
-        inbound.count += 1;
-        inbound.tonnes += record.netMilliTonne;
-      } else if (direction === 'outbound') {
-        outbound.count += 1;
-        outbound.tonnes += record.netMilliTonne;
-      }
-    }
-    return { inbound, outbound };
-  }, [stats?.records, config.direction]);
+  const flow = useMemo(
+    () => summarizeDirection(stats?.records ?? [], config.direction),
+    [stats?.records, config.direction],
+  );
 
   const isCards = config.variant === 'cards';
   const showRecordMaterial = !config.materialCodes || config.materialCodes.length !== 1;
@@ -420,6 +463,8 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
                   groups={groups}
                   showParty={showParty}
                   showMaterial={showRecordMaterial}
+                  showInbound={showInbound}
+                  showOutbound={showOutbound}
                   direction={config.direction}
                   onOpenTicket={config.ticketPreview ? setPreviewTicket : undefined}
                 />
@@ -427,6 +472,8 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
                 <MaterialStatsClassicGroups
                   groups={groups}
                   showParty={showParty}
+                  showInbound={showInbound}
+                  showOutbound={showOutbound}
                   direction={config.direction}
                 />
               )}

@@ -1,6 +1,8 @@
 import type {
   MaterialDateMode,
+  MaterialDirection,
   MaterialStatsDayGroup,
+  MaterialStatsDirectionTotal,
   MaterialStatsMode,
   MaterialStatsRecord,
 } from './types';
@@ -153,9 +155,30 @@ export function summarizeRecords(records: MaterialStatsRecord[]): {
   };
 }
 
+/** 按方向汇总车次与净重；记录未带方向时回退到页面配置的单一方向。 */
+export function summarizeDirection(
+  records: MaterialStatsRecord[],
+  fallback?: MaterialDirection,
+): { inbound: MaterialStatsDirectionTotal; outbound: MaterialStatsDirectionTotal } {
+  const inbound: MaterialStatsDirectionTotal = { count: 0, tonnes: 0 };
+  const outbound: MaterialStatsDirectionTotal = { count: 0, tonnes: 0 };
+  for (const record of records) {
+    const direction = record.direction ?? fallback;
+    if (direction === 'inbound') {
+      inbound.count += 1;
+      inbound.tonnes += record.netMilliTonne;
+    } else if (direction === 'outbound') {
+      outbound.count += 1;
+      outbound.tonnes += record.netMilliTonne;
+    }
+  }
+  return { inbound, outbound };
+}
+
 export function groupRecords(
   records: MaterialStatsRecord[],
   dateMode: MaterialDateMode = 'business',
+  fallbackDirection?: MaterialDirection,
 ): MaterialStatsDayGroup[] {
   // 日期分组最新在前，组内按当天时间正序；凌晨记录从 00:xx 开始排。
   const sorted = [...records].sort((left, right) => left.issuedAt.localeCompare(right.issuedAt));
@@ -168,26 +191,31 @@ export function groupRecords(
   }
   return [...map.entries()]
     .sort(([left], [right]) => right.localeCompare(left))
-    .map(([date, list]) => ({
-      date,
-      label: dayLabel(date),
-      total: formatMaterialTonnes(
-        list.reduce((sum, record) => sum + record.netMilliTonne, 0),
-      ),
-      records: list.map((record) => {
-        const actualDate = calendarDateOf(record.issuedAt);
-        const clock = timestampParts(record.issuedAt).clock;
-        return {
-          ticketNo: record.ticketNo,
-          siteCode: record.siteCode,
-          // 业务日期跨自然日时保留实际日期，避免凌晨记录只剩时间。
-          time: actualDate === date ? clock : `${shortDate(actualDate)} ${clock}`,
-          plate: record.plate,
-          materialName: record.materialName,
-          direction: record.direction,
-          customer: record.partyName || '—',
-          weight: formatMaterialTonnes(record.netMilliTonne),
-        };
-      }),
-    }));
+    .map(([date, list]) => {
+      const flow = summarizeDirection(list, fallbackDirection);
+      return {
+        date,
+        label: dayLabel(date),
+        total: formatMaterialTonnes(
+          list.reduce((sum, record) => sum + record.netMilliTonne, 0),
+        ),
+        inbound: flow.inbound,
+        outbound: flow.outbound,
+        records: list.map((record) => {
+          const actualDate = calendarDateOf(record.issuedAt);
+          const clock = timestampParts(record.issuedAt).clock;
+          return {
+            ticketNo: record.ticketNo,
+            siteCode: record.siteCode,
+            // 业务日期跨自然日时保留实际日期，避免凌晨记录只剩时间。
+            time: actualDate === date ? clock : `${shortDate(actualDate)} ${clock}`,
+            plate: record.plate,
+            materialName: record.materialName,
+            direction: record.direction,
+            customer: record.partyName || '—',
+            weight: formatMaterialTonnes(record.netMilliTonne),
+          };
+        }),
+      };
+    });
 }

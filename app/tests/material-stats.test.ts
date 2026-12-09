@@ -145,4 +145,50 @@ describe('features/material-stats/utils', () => {
     const twoDays = filterRecordsByBusinessRange(records, '2026-12-06', '2026-12-07');
     expect(twoDays.map((record) => record.ticketNo)).toEqual(['T1', 'T2', 'T3']);
   });
+
+  it('splits per-day totals by direction and supports a fallback direction', () => {
+    const groups = groupRecords(
+      [
+        {
+          ticketNo: 'T1',
+          issuedAt: '2026-12-07T09:10:00+08:00',
+          plate: '晋J·11111',
+          direction: 'inbound',
+          partyCode: 'C1',
+          partyName: '供货商一',
+          netMilliTonne: 12000,
+        },
+        {
+          ticketNo: 'T2',
+          issuedAt: '2026-12-07T10:20:00+08:00',
+          plate: '晋J·22222',
+          direction: 'outbound',
+          partyCode: 'C2',
+          partyName: '客户二',
+          netMilliTonne: 3500,
+        },
+      ],
+      'calendar',
+    );
+
+    expect(groups[0]?.inbound).toEqual({ count: 1, tonnes: 12000 });
+    expect(groups[0]?.outbound).toEqual({ count: 1, tonnes: 3500 });
+
+    const fallbackGroups = groupRecords(
+      [
+        {
+          ticketNo: 'T3',
+          issuedAt: '2026-12-07T11:30:00+08:00',
+          plate: '晋J·33333',
+          partyCode: 'C3',
+          partyName: '',
+          netMilliTonne: 9800,
+        },
+      ],
+      'calendar',
+      'outbound',
+    );
+    expect(fallbackGroups[0]?.inbound).toEqual({ count: 0, tonnes: 0 });
+    expect(fallbackGroups[0]?.outbound).toEqual({ count: 1, tonnes: 9800 });
+  });
 });
