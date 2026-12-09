@@ -315,3 +315,116 @@ tasks:
     dir: app
     cmds:
       - npm run check
+
+  app:apk:
+    desc: 打包并签名 ARM64 内测 APK（内置业务 JS，可直接安装启动）
+    cmds:
+      - task: app:check
+      - task: app:apk:build
+        vars:
+          APK_VARIANT: release
+
+  app:apk:dev:
+    desc: 打包 ARM64 Expo 开发 APK（连接 task app:dev 使用）
+    cmds:
+      - task: app:apk:build
+        vars:
+          APK_VARIANT: debug
+
+  app:apk:build:
+    internal: true
+    dir: app
+    env:
+      FCC_APK_VARIANT: '{{.APK_VARIANT}}'
+      EXPO_NO_DOTENV: '1'
+      EXPO_PUBLIC_APP_ENV: staging
+      EXPO_PUBLIC_API_BASE_URL: ''
+    cmds:
+      - |
+        bash -euo pipefail <<'BASH'
+        die() { printf '%s\n' "$*" >&2; exit 1; }
+
+        # 环境变量优先，本机构建缓存可直接复用。
+        export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/tmp/fcc-android-sdk}}"
+        export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk-amd64}"
+        jdk17="${FCC_JDK17:-/tmp/fcc-jdk17}"
+        tools="$ANDROID_HOME/build-tools/${FCC_ANDROID_BUILD_TOOLS:-37.0.0}"
+        if [[ -z "${GRADLE_USER_HOME:-}" && -d /tmp/fcc-android-gradle ]]; then
+          export GRADLE_USER_HOME=/tmp/fcc-android-gradle
+        fi
+        [[ -x "$JAVA_HOME/bin/javac" && -x "$jdk17/bin/javac" ]] ||
+          die '请将 JAVA_HOME 和 FCC_JDK17 分别指向 JDK 21 和 JDK 17。'
+        [[ -x "$tools/aapt" && -x "$tools/apksigner" && -x "$tools/zipalign" ]] ||
+          die '请设置 ANDROID_HOME，并安装或通过 FCC_ANDROID_BUILD_TOOLS 指定 Android Build-Tools。'
+        [[ -x node_modules/.bin/expo ]] || die '请先从仓库根目录运行 task app:install。'
+
+        case "$FCC_APK_VARIANT" in
+          release)
+            gradle_task=assembleRelease
+            kind=internal
+            keystore=.fenchichun-internal.jks
+            password_file=.env.android-signing.local
+            [[ -r "$keystore" && -r "$password_file" ]] || die '缺少本机内测签名密钥或口令文件。'
+            ;;
+          debug)
+            gradle_task=assembleDebug
+            kind=development
+            ;;
+          *) die "未知 APK 构建类型 $FCC_APK_VARIANT" ;;
+        esac
+
+        mkdir -p dist
+        exec 9>dist/.android-apk.lock
+        flock -n 9 || die '另一个 Android 打包任务仍在运行。'
+        work_dir="$(mktemp -d dist/.android-apk.XXXXXX)"
+        trap 'rm -rf -- "$work_dir"' EXIT
+
+        node_modules/.bin/expo prebuild --platform android --no-install
+        if [[ "$FCC_APK_VARIANT" == release ]]; then
+          # Expo 模板默认用 Debug 密钥签 Release。只移除 Release 块里的该配置。
+          awk '
+            /^[[:space:]]*release[[:space:]]*\{/ { in_release = 1 }
+            in_release && /^[[:space:]]*signingConfig[[:space:]]+signingConfigs\.debug[[:space:]]*$/ { next }
+            /^        }/ { in_release = 0 }
+            { print }
+          ' android/app/build.gradle > "$work_dir/build.gradle"
+          cp "$work_dir/build.gradle" android/app/build.gradle
+        fi
+        (
+          cd android
+          ./gradlew ":app:$gradle_task" \
+            "-Porg.gradle.java.installations.paths=$jdk17" \
+            -PreactNativeArchitectures=arm64-v8a --max-workers=2
+        )
+
+        candidate="$work_dir/verified.apk"
+        if [[ "$FCC_APK_VARIANT" == release ]]; then
+          "$tools/zipalign" -P 16 -f 4 android/app/build/outputs/apk/release/app-release-unsigned.apk "$work_dir/aligned.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias fenchichun-internal \
+            --ks-pass "file:$password_file" --out "$candidate" "$work_dir/aligned.apk"
+          "$tools/zipalign" -c -P 16 4 "$candidate"
+          unzip -l "$candidate" assets/index.android.bundle > /dev/null || die '内测 APK 缺少业务 JS。'
+        else
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$candidate"
+        fi
+
+        "$tools/apksigner" verify "$candidate"
+        badging="$("$tools/aapt" dump badging "$candidate")"
+        [[ "$badging" == *"package: name='wang.ezio.fcc.app'"* ]] || die 'APK 包名不匹配。'
+        abi="$(sed -n '/^native-code:/p' <<< "$badging")"
+        [[ "$abi" == "native-code: 'arm64-v8a'" ]] || die "APK 架构不匹配：$abi"
+        case "$FCC_APK_VARIANT:$badging" in
+          release:*application-debuggable*) die '内测 APK 必须是 Release 构建。' ;;
+          debug:*application-debuggable*) ;;
+          debug:*) die '开发 APK 必须是 Debug 构建。' ;;
+        esac
+        package_info="$(sed -n '/^package:/p' <<< "$badging")"
+        version="$(sed -n "s/.* versionName='\([0-9A-Za-z._-]*\)'.*/\1/p" <<< "$package_info")"
+        version_code="$(sed -n "s/.* versionCode='\([0-9]*\)'.*/\1/p" <<< "$package_info")"
+        [[ -n "$version" && -n "$version_code" ]] || die '无法读取 APK 版本。'
+
+        output="$PWD/dist/fenchichun-$version-vc$version_code-android-$kind-arm64.apk"
+        mv -f -- "$candidate" "$output"
+        size="$(wc -c < "$output" | awk '{ printf "%.2f MiB", $1 / 1048576 }')"
+        printf 'APK %s\n体积 %s\n' "$output" "$size"
+        BASH
