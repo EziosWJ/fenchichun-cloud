@@ -13,9 +13,10 @@ import {
 } from '../../features/material-stats/api';
 import styles from '../distiller-grains/DistillerGrainsPage.module.css';
 
-type Mode = 'today' | 'week' | 'month' | 'detail';
+type Mode = 'today' | 'yesterday' | 'week' | 'last-week' | 'month' | 'last-month' | 'detail';
 
 interface MaterialStatsConfig {
+  key: 'wood-chips' | 'other' | 'koji';
   title: string;
   direction?: 'inbound' | 'outbound';
   materialCodes?: string[];
@@ -33,6 +34,7 @@ interface RecordGroup {
 }
 
 export const WOOD_CHIPS_STATS_CONFIG: MaterialStatsConfig = {
+  key: 'wood-chips',
   title: '木片统计',
   direction: 'inbound',
   materialCodes: ['C-M-0008'],
@@ -43,6 +45,7 @@ export const WOOD_CHIPS_STATS_CONFIG: MaterialStatsConfig = {
 };
 
 export const OTHER_MATERIALS_STATS_CONFIG: MaterialStatsConfig = {
+  key: 'other',
   title: '粮食统计',
   excludeMaterialCodes: ['C-M-0002', 'C-M-0006', 'C-M-0008'],
   partyLabel: '供收方',
@@ -53,6 +56,7 @@ export const OTHER_MATERIALS_STATS_CONFIG: MaterialStatsConfig = {
 };
 
 export const KOJI_STATS_CONFIG: MaterialStatsConfig = {
+  key: 'koji',
   title: '酒曲统计',
   materialCodes: ['C-M-0002'],
   partyLabel: '供收方',
@@ -61,17 +65,32 @@ export const KOJI_STATS_CONFIG: MaterialStatsConfig = {
   emptyAction: '数据',
 };
 
-const modeOrder: Mode[] = ['today', 'week', 'month', 'detail'];
-const materialStatsTabs = [
-  { value: 'wood-chips', label: '木片统计', path: paths.materialStatsWoodChips },
-  { value: 'other', label: '粮食统计', path: paths.materialStatsOther },
-  { value: 'koji', label: '酒曲统计', path: paths.materialStatsKoji },
+const modeOrder: Mode[] = [
+  'today',
+  'yesterday',
+  'week',
+  'last-week',
+  'month',
+  'last-month',
+  'detail',
 ];
 const modeTitles: Record<Mode, string> = {
   today: '本日',
+  yesterday: '昨日',
   week: '本周',
+  'last-week': '上周',
   month: '本月',
+  'last-month': '上月',
   detail: '详细',
+};
+const emptyPrefixes: Record<Mode, string> = {
+  today: '今天',
+  yesterday: '昨天',
+  week: '本周',
+  'last-week': '上周',
+  month: '本月',
+  'last-month': '上月',
+  detail: '这段时间',
 };
 const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
@@ -128,18 +147,41 @@ function groupRecords(records: MaterialStatsRecord[]): RecordGroup[] {
     }));
 }
 
+function modeFromPath(pathname: string): Mode {
+  const value = pathname.split('/')[3];
+  return modeOrder.includes(value as Mode) ? (value as Mode) : 'today';
+}
+
 function resolveRange(mode: Mode, range: [Dayjs, Dayjs]): { from: string; to: string } {
   const today = calendarToday();
   if (mode === 'today') return { from: today, to: today };
+  if (mode === 'yesterday') {
+    const yesterday = dayjs(today).subtract(1, 'day').format('YYYY-MM-DD');
+    return { from: yesterday, to: yesterday };
+  }
   if (mode === 'week') return { from: mondayOf(today), to: today };
+  if (mode === 'last-week') {
+    const monday = mondayOf(today);
+    return {
+      from: dayjs(monday).subtract(7, 'day').format('YYYY-MM-DD'),
+      to: dayjs(monday).subtract(1, 'day').format('YYYY-MM-DD'),
+    };
+  }
   if (mode === 'month') return { from: `${today.slice(0, 8)}01`, to: today };
+  if (mode === 'last-month') {
+    const lastMonth = dayjs(today).subtract(1, 'month');
+    return {
+      from: lastMonth.startOf('month').format('YYYY-MM-DD'),
+      to: lastMonth.endOf('month').format('YYYY-MM-DD'),
+    };
+  }
   return { from: range[0].format('YYYY-MM-DD'), to: range[1].format('YYYY-MM-DD') };
 }
 
 export default function MaterialStatsPage({ config }: { config: MaterialStatsConfig }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<Mode>('today');
+  const mode = modeFromPath(pathname);
   const [party, setParty] = useState('');
   const [range, setRange] = useState<[Dayjs, Dayjs]>(() => {
     const today = calendarToday();
@@ -170,8 +212,6 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
     () => groupRecords(data?.records ?? []),
     [data?.records],
   );
-  const activeTab =
-    materialStatsTabs.find((tab) => tab.path === pathname)?.value ?? materialStatsTabs[0].value;
   const showParty = !party;
   const partyName = data?.parties.find((item) => item.code === party)?.name;
 
@@ -201,13 +241,7 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
       <div className={styles.empty}>
         <PackageOpen size={60} strokeWidth={1.2} aria-hidden />
         <div className={styles.emptyTitle}>
-          {mode === 'today'
-            ? `今天还没有${config.emptySubject}${config.emptyAction}`
-            : mode === 'week'
-              ? `本周还没有${config.emptySubject}${config.emptyAction}`
-              : mode === 'month'
-                ? `本月还没有${config.emptySubject}${config.emptyAction}`
-                : `这段时间没有${config.emptySubject}${config.emptyAction}`}
+          {`${emptyPrefixes[mode]}还没有${config.emptySubject}${config.emptyAction}`}
         </div>
         <div className={styles.emptyHint}>有新的过磅单后会自动显示</div>
       </div>
@@ -268,20 +302,9 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
           block
           size="large"
           className={styles.tabs}
-          value={activeTab}
-          options={materialStatsTabs.map(({ value, label }) => ({ value, label }))}
-          onChange={(value) => {
-            const tab = materialStatsTabs.find((item) => item.value === value);
-            if (tab) navigate(tab.path);
-          }}
-        />
-        <Segmented
-          block
-          size="large"
-          className={styles.tabs}
           value={mode}
           options={modeOrder.map((item) => ({ value: item, label: modeTitles[item] }))}
-          onChange={(value) => setMode(value as Mode)}
+          onChange={(value) => navigate(paths.materialStats(config.key, value as Mode))}
         />
         <div className={styles.filters}>
           <div className={styles.field}>

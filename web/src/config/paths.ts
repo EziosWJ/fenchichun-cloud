@@ -38,9 +38,10 @@ export const paths = Object.freeze({
   distillerGrainsMonth: '/distiller-grains/month',
   distillerGrainsLastMonth: '/distiller-grains/last-month',
   distillerGrainsDetail: '/distiller-grains/detail',
-  materialStatsWoodChips: '/material-stats/wood-chips',
-  materialStatsOther: '/material-stats/other',
-  materialStatsKoji: '/material-stats/koji',
+  materialStats: (
+    section: 'wood-chips' | 'other' | 'koji',
+    period: 'today' | 'yesterday' | 'week' | 'last-week' | 'month' | 'last-month' | 'detail',
+  ) => `/material-stats/${section}/${period}`,
   financeDashboard: '/finance/dashboard',
   financeContracts: '/finance/contracts',
   financeRequests: '/finance/requests',

@@ -51,6 +51,45 @@ export interface AppRouteDefinition {
   component: LazyExoticComponent<ComponentType>;
 }
 
+type MaterialStatsSection = 'wood-chips' | 'other' | 'koji';
+type MaterialStatsPeriod = 'today' | 'yesterday' | 'week' | 'last-week' | 'month' | 'last-month' | 'detail';
+
+const materialStatsSections: {
+  key: MaterialStatsSection;
+  title: string;
+  icon: LucideIcon;
+  component: LazyExoticComponent<ComponentType>;
+}[] = [
+  {
+    key: 'wood-chips',
+    title: '木片统计',
+    icon: Layers,
+    component: lazy(() => import('../pages/material-stats/WoodChipsStatsPage')),
+  },
+  {
+    key: 'other',
+    title: '粮食统计',
+    icon: Wheat,
+    component: lazy(() => import('../pages/material-stats/OtherMaterialsStatsPage')),
+  },
+  {
+    key: 'koji',
+    title: '酒曲统计',
+    icon: FlaskConical,
+    component: lazy(() => import('../pages/material-stats/KojiStatsPage')),
+  },
+];
+
+const materialStatsPeriods: { period: MaterialStatsPeriod; label: string; icon: LucideIcon }[] = [
+  { period: 'today', label: '本日', icon: ClipboardList },
+  { period: 'yesterday', label: '昨日', icon: ClipboardList },
+  { period: 'week', label: '本周', icon: BarChart3 },
+  { period: 'last-week', label: '上周', icon: BarChart3 },
+  { period: 'month', label: '本月', icon: BarChart3 },
+  { period: 'last-month', label: '上月', icon: BarChart3 },
+  { period: 'detail', label: '详细', icon: FileSearch },
+];
+
 export const routeDefinitions: AppRouteDefinition[] = [
   {
     path: '/grain-intake/trips', label: '流转单', title: '流转单', icon: ClipboardCheck,
@@ -380,33 +419,17 @@ export const routeDefinitions: AppRouteDefinition[] = [
     menuPath: paths.distillerGrainsDetail,
     component: lazy(() => import('../pages/distiller-grains/DistillerGrainsPage')),
   },
-  {
-    path: paths.materialStatsWoodChips,
-    label: '木片统计',
-    title: '木片统计',
-    icon: Layers,
-    menuComponent: 'material-stats/wood-chips/index',
-    menuPath: paths.materialStatsWoodChips,
-    component: lazy(() => import('../pages/material-stats/WoodChipsStatsPage')),
-  },
-  {
-    path: paths.materialStatsOther,
-    label: '粮食统计',
-    title: '粮食统计',
-    icon: Wheat,
-    menuComponent: 'material-stats/other/index',
-    menuPath: paths.materialStatsOther,
-    component: lazy(() => import('../pages/material-stats/OtherMaterialsStatsPage')),
-  },
-  {
-    path: paths.materialStatsKoji,
-    label: '酒曲统计',
-    title: '酒曲统计',
-    icon: FlaskConical,
-    menuComponent: 'material-stats/koji/index',
-    menuPath: paths.materialStatsKoji,
-    component: lazy(() => import('../pages/material-stats/KojiStatsPage')),
-  },
+  ...materialStatsSections.flatMap((section) =>
+    materialStatsPeriods.map(({ period, label, icon }) => ({
+      path: paths.materialStats(section.key, period),
+      label: `${section.title} · ${label}`,
+      title: `${section.title} · ${label}`,
+      icon,
+      menuComponent: `material-stats/${section.key}/${period}/index`,
+      menuPath: paths.materialStats(section.key, period),
+      component: section.component,
+    })),
+  ),
   {
     path: paths.dashboard,
     label: '工作台',
