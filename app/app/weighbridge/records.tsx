@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useInfiniteQuery, useQuery, type InfiniteData } from '@tanstack/react-query';
 import { Calendar, Filter } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
-import { Button, SegmentedControl, Separator, Text } from '@/components/ui';
+import { Button, SegmentedControl, Separator, Text, cn } from '@/components/ui';
 import {
   BottomSheetModal,
   DatePickerModal,
@@ -146,17 +146,35 @@ function DetailRow({ label, value, tabular = false }: { label: string; value: st
 }
 
 function DateGroupHeader({ group }: { group: WeighSlipDayGroup }) {
-  const colors = useThemeColors();
+  const isToday = group.date === formatLocalDate();
+  const [dateLabel, weekdayLabel = ''] = group.label.split(' ');
+
   return (
-    <View className="flex-row flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-3">
-      <View className="flex-row items-center gap-1.5">
-        <Calendar size={16} strokeWidth={1.8} color={colors.foregroundSecondary} />
-        <Text variant="body-strong" numberOfLines={1}>
-          {group.label}
+    <View
+      className={cn(
+        'flex-row items-center justify-between gap-2 border-b border-border px-3.5 py-2.5',
+        isToday ? 'bg-brand-subtle' : 'bg-surface-secondary',
+      )}
+    >
+      <View className="min-w-0 flex-row items-baseline gap-1.5">
+        <Text
+          variant="body-strong"
+          numberOfLines={1}
+          className={isToday ? 'text-brand-text' : undefined}
+        >
+          {dateLabel}
         </Text>
+        <Text variant="caption" tone="secondary">{weekdayLabel}</Text>
+        {isToday ? (
+          <View className="rounded border border-brand-text/40 bg-surface px-1 py-0.5">
+            <Text variant="caption" tone="brand" className="text-[10px] font-semibold">
+              今天
+            </Text>
+          </View>
+        ) : null}
       </View>
       <View className="flex-row items-baseline gap-1">
-        <Text variant="caption" tone="secondary">共 {group.count} 条 小计：</Text>
+        <Text variant="caption" tone="secondary">{group.count} 单 ·</Text>
         <Text variant="body-strong" tone="brand" tabular>
           {group.netTons} 吨
         </Text>
@@ -167,33 +185,34 @@ function DateGroupHeader({ group }: { group: WeighSlipDayGroup }) {
 
 function ListSkeleton() {
   return (
-    <View className="gap-5">
-      <View className="overflow-hidden rounded-xl bg-surface">
-        <View className="flex-row items-center justify-between border-b border-border px-4 py-3">
-          <View className="h-5 w-32 rounded bg-surface-secondary" />
-          <View className="h-4 w-24 rounded bg-surface-secondary" />
+    <View className="gap-3">
+      <View className="overflow-hidden rounded-2xl border border-border bg-surface">
+        <View className="flex-row items-center justify-between border-b border-border bg-surface-secondary px-3.5 py-2.5">
+          <View className="h-5 w-32 rounded bg-border/50" />
+          <View className="h-4 w-24 rounded bg-border/50" />
         </View>
-        {[0, 1, 2].map((index) => (
-          <View key={index}>
-            {index > 0 ? <View className="h-px bg-border" /> : null}
-            <View className="flex-row items-stretch py-3 pl-4 pr-4">
-              <View className="w-[76px] flex-none gap-2">
-                <View className="h-6 w-14 rounded bg-surface-secondary" />
-                <View className="h-5 w-12 rounded-full bg-surface-secondary" />
+        {[0, 1].map((index) => (
+          <View key={index} className={index > 0 ? 'border-t border-border/70' : undefined}>
+            <View className="px-3.5 py-2.5">
+              <View className="flex-row items-center justify-between">
+                <View className="h-6 w-24 rounded bg-surface-secondary" />
+                <View className="h-5 w-16 rounded bg-surface-secondary" />
               </View>
-              <View className="w-px self-stretch bg-border" />
-              <View className="min-w-0 flex-1 gap-2 pl-2">
-                <View className="h-5 w-24 rounded bg-surface-secondary" />
-                <View className="h-4 w-36 rounded bg-surface-secondary" />
+              <View className="mt-2 flex-row overflow-hidden rounded-[10px] border border-border/70">
+                <View className="flex-1 gap-2 px-2.5 py-2">
+                  <View className="h-3 w-16 rounded bg-surface-secondary" />
+                  <View className="h-4 w-20 rounded bg-surface-secondary" />
+                  <View className="h-3 w-28 rounded bg-surface-secondary" />
+                </View>
+                <View className="w-[120px] border-l border-border/70 bg-surface-secondary/45 px-2.5 py-2">
+                  <View className="h-3 w-10 rounded bg-surface-secondary" />
+                  <View className="mt-1 h-7 w-20 rounded bg-surface-secondary" />
+                </View>
+              </View>
+              <View className="mt-1.5 flex-row justify-between">
                 <View className="h-4 w-24 rounded bg-surface-secondary" />
+                <View className="h-4 w-4 rounded bg-surface-secondary" />
               </View>
-              <View className="w-px self-stretch bg-border" />
-              <View className="w-[104px] flex-none items-end gap-2 pl-2">
-                <View className="h-3 w-10 rounded bg-surface-secondary" />
-                <View className="h-7 w-20 rounded bg-surface-secondary" />
-                <View className="h-3 w-24 rounded bg-surface-secondary" />
-              </View>
-              <View className="w-4 flex-none" />
             </View>
           </View>
         ))}
@@ -437,14 +456,17 @@ export default function WeighbridgeRecordsScreen() {
     }
 
     return (
-      <View className="gap-5 pb-6">
+      <View className="gap-3 pb-6">
         {groups.map((group) => (
-          <View key={group.date} className="overflow-hidden rounded-xl bg-surface">
+          <View
+            key={group.date}
+            className="overflow-hidden rounded-2xl border border-border bg-surface"
+          >
             <DateGroupHeader group={group} />
             <View>
               {group.items.map((item, index) => (
                 <React.Fragment key={`${item.siteCode}-${item.ticket.ticketNo}`}>
-                  {index > 0 ? <View className="h-px bg-border" /> : null}
+                  {index > 0 ? <View className="h-px bg-border/70" /> : null}
                   <WeighSlipRow
                     item={item}
                     onPress={(selected) => {
@@ -539,7 +561,7 @@ export default function WeighbridgeRecordsScreen() {
         </View>
       ) : null}
 
-      <View className="mb-3 flex-row items-center gap-2">
+      <View className="mb-4 flex-row items-center gap-2">
         <View className="flex-1">
           <SearchBar
             value={keyword}
