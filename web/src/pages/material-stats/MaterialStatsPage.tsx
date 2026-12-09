@@ -1,9 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Alert, Button, DatePicker, Segmented, Select, Skeleton } from 'antd';
+import { Alert, Button, DatePicker, Segmented, Select, Skeleton, Table } from 'antd';
+import type { ColumnsType } from 'antd/es/table';
 import { useQuery } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
-import { PackageOpen } from 'lucide-react';
+import { CalendarDays, PackageOpen } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { paths } from '../../config/paths';
 import { getApiErrorMessage } from '../../lib/api/errors';
@@ -30,6 +31,35 @@ interface MaterialStatsConfig {
 interface RecordGroup {
   date: string;
   records: MaterialStatsRecord[];
+}
+
+type StatsRow =
+  | { key: string; kind: 'day'; date: string; records: MaterialStatsRecord[] }
+  | { key: string; kind: 'record'; date: string; record: MaterialStatsRecord };
+
+function MetricCard({
+  primary,
+  label,
+  value,
+  unit,
+  hint,
+}: {
+  primary?: boolean;
+  label: string;
+  value: string;
+  unit: string;
+  hint: ReactNode;
+}) {
+  return (
+    <div className={`${styles.metricCard} ${primary ? styles.metricPrimary : ''}`}>
+      <div className={styles.metricLabel}>{label}</div>
+      <div className={styles.metricValue}>
+        {value}
+        <small>{unit}</small>
+      </div>
+      <div className={styles.metricHint}>{hint}</div>
+    </div>
+  );
 }
 
 export const WOOD_CHIPS_STATS_CONFIG: MaterialStatsConfig = {
@@ -121,6 +151,10 @@ function rangeText(from: string, to: string) {
   return from === to ? shortDate(from) : `${shortDate(from)}—${shortDate(to)}`;
 }
 
+function inclusiveDays(from: string, to: string) {
+  return Math.max(1, dayjs(to).diff(dayjs(from), 'day') + 1);
+}
+
 function recordTimeText(record: MaterialStatsRecord, groupDate: string) {
   const actualDate = dayjs(record.issuedAt).format('YYYY-MM-DD');
   const time = dayjs(record.issuedAt).format('HH:mm');
@@ -141,6 +175,25 @@ function groupRecords(records: MaterialStatsRecord[]): RecordGroup[] {
       date,
       records: [...list].sort((left, right) => left.issuedAt.localeCompare(right.issuedAt)),
     }));
+}
+
+function summarizeDirection(
+  records: MaterialStatsRecord[],
+  fallback?: 'inbound' | 'outbound',
+) {
+  const inbound = { count: 0, tonnes: 0 };
+  const outbound = { count: 0, tonnes: 0 };
+  for (const record of records) {
+    const direction = record.direction ?? fallback;
+    if (direction === 'inbound') {
+      inbound.count += 1;
+      inbound.tonnes += record.netMilliTonne;
+    } else if (direction === 'outbound') {
+      outbound.count += 1;
+      outbound.tonnes += record.netMilliTonne;
+    }
+  }
+  return { inbound, outbound };
 }
 
 function modeFromPath(pathname: string): Mode {
@@ -262,14 +315,121 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
   const showParty = !party;
   const partyName = parties.find((item) => item.code === party)?.name;
 
-  const changeStart = (value: Dayjs | null) => {
-    if (!value) return;
-    setRange([value, value.isAfter(range[1]) ? value : range[1]]);
-  };
-  const changeEnd = (value: Dayjs | null) => {
-    if (!value) return;
-    setRange([value.isBefore(range[0]) ? value : range[0], value]);
-  };
+  const rangeDays = inclusiveDays(from, to);
+  const perTicket = ticketCount > 0 ? totalNetMilliTonne / ticketCount : 0;
+  const rows = useMemo<StatsRow[]>(
+    () => groups.flatMap((group) => [
+      {
+        key: `day:${group.date}`,
+        kind: 'day' as const,
+        date: group.date,
+        records: group.records,
+      },
+      ...group.records.map((record): StatsRow => ({
+        key: `record:${group.date}:${record.ticketNo}`,
+        kind: 'record',
+        date: group.date,
+        record,
+      })),
+    ]),
+    [groups],
+  );
+
+  const columnCount = showParty ? 4 : 3;
+  const hideOnDayRow = (row: StatsRow) => (row.kind === 'day' ? { colSpan: 0 } : {});
+  const columns: ColumnsType<StatsRow> = [
+    {
+      title: '时间',
+      key: 'time',
+      width: 156,
+      onCell: (row) => (row.kind === 'day' ? { colSpan: columnCount } : {}),
+      render: (_, row) => {
+        if (row.kind === 'day') {
+          const dayFlow = summarizeDirection(row.records, config.direction);
+          return (
+            <div className={styles.dayHeader}>
+              <span className={styles.dayTitle}>
+                <CalendarDays size={16} aria-hidden="true" />
+                <span>{dayText(row.date)}</span>
+              </span>
+              <span className={styles.dayTotal}>
+                {showInbound ? (
+                  <>
+                    入库 <strong>{dayFlow.inbound.count}</strong> 车 ·{' '}
+                    <strong>{formatTonnes(dayFlow.inbound.tonnes)}</strong> 吨
+                  </>
+                ) : null}
+                {showInbound && showOutbound ? <span className={styles.dayDivider}>|</span> : null}
+                {showOutbound ? (
+                  <>
+                    出库 <strong>{dayFlow.outbound.count}</strong> 车 ·{' '}
+                    <strong>{formatTonnes(dayFlow.outbound.tonnes)}</strong> 吨
+                  </>
+                ) : null}
+              </span>
+            </div>
+          );
+        }
+        return <span className={styles.timeCell}>{recordTimeText(row.record, row.date)}</span>;
+      },
+    },
+    {
+      title: '车牌',
+      key: 'plate',
+      width: 200,
+      onCell: hideOnDayRow,
+      render: (_, row) => {
+        if (row.kind !== 'record') return null;
+        const direction = row.record.direction ?? config.direction;
+        return (
+          <div className={styles.plateCell}>
+            <div className={styles.plateLine}>
+              {direction ? (
+                <span
+                  className={`${styles.directionTag} ${
+                    direction === 'outbound' ? styles.directionOut : styles.directionIn
+                  }`}
+                >
+                  {direction === 'outbound' ? '出库' : '入库'}
+                </span>
+              ) : null}
+              <span>{row.record.plate}</span>
+              {config.showMaterial && row.record.materialName ? (
+                <span className={styles.materialTag} title="粮食品类">
+                  {row.record.materialName}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        );
+      },
+    },
+    ...(showParty
+      ? [{
+        title: '客户',
+        key: 'customer',
+        width: 220,
+        onCell: hideOnDayRow,
+        render: (_: unknown, row: StatsRow) => (
+          row.kind === 'record'
+            ? <span className={styles.customerCell}>{row.record.partyName || '—'}</span>
+            : null
+        ),
+      }]
+      : []),
+    {
+      title: '净重（吨）',
+      key: 'net',
+      width: 132,
+      align: 'right' as const,
+      onCell: hideOnDayRow,
+      render: (_, row) => (
+        row.kind === 'record'
+          ? <span className={styles.netCell}>{formatTonnes(row.record.netMilliTonne)}</span>
+          : null
+      ),
+    },
+  ];
 
   let content: ReactNode = null;
   if (isLoading) {
@@ -286,7 +446,7 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
   } else if (ticketCount === 0) {
     content = (
       <div className={styles.empty}>
-        <PackageOpen size={60} strokeWidth={1.2} aria-hidden />
+        <PackageOpen size={56} strokeWidth={1.2} aria-hidden />
         <div className={styles.emptyTitle}>
           {`${emptyPrefixes[mode]}还没有${config.emptySubject}${config.emptyAction}`}
         </div>
@@ -295,135 +455,118 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
     );
   } else {
     content = (
-      <div className={styles.list}>
-        {groups.map((group) => (
-          <section key={group.date}>
-            <div className={styles.groupHead}>
-              <span>{dayText(group.date)}</span>
-              <span>
-                {group.records.length} 车 ·{' '}
-                {formatTonnes(group.records.reduce((sum, record) => sum + record.netMilliTonne, 0))} 吨
-              </span>
-            </div>
-            {group.records.map((record) => {
-              const direction = record.direction ?? config.direction;
-              return (
-                <div
-                  key={record.ticketNo}
-                  className={`${styles.recordRow} ${showParty ? '' : styles.recordRowNoCustomer}`}
-                >
-                  <span className={styles.recordTime}>{recordTimeText(record, group.date)}</span>
-                  <span className={styles.recordPlate}>
-                    {direction ? (
-                      <span
-                        className={`${styles.directionTag} ${
-                          direction === 'outbound' ? styles.directionOut : styles.directionIn
-                        }`}
-                      >
-                        {direction === 'outbound' ? '出库' : '入库'}
-                      </span>
-                    ) : null}
-                    {record.plate}
-                    {config.showMaterial && record.materialName ? (
-                      <span className={styles.materialTag} title="粮食品类">
-                        {record.materialName}
-                      </span>
-                    ) : null}
-                  </span>
-                  {showParty ? (
-                    <span className={styles.recordCustomer}>{record.partyName || '—'}</span>
-                  ) : null}
-                  <span className={styles.recordWeight}>
-                    {formatTonnes(record.netMilliTonne)}
-                    <small>吨</small>
-                  </span>
-                </div>
-              );
-            })}
-          </section>
-        ))}
-      </div>
+      <section className={styles.recordsCard} aria-label="每日统计单据">
+        <header className={styles.recordsHeader}>
+          <div>
+            <h2 className={styles.recordsTitle}>每日单据</h2>
+            <p className={styles.recordsHint}>按自然日分组，逐车展示{flowLabel}明细。</p>
+          </div>
+          <div className={styles.recordsMeta}>
+            <span><strong>{groups.length}</strong> 个统计日</span>
+            {showInbound ? <span>入库 <strong>{flow.inbound.count}</strong> 车</span> : null}
+            {showOutbound ? <span>出库 <strong>{flow.outbound.count}</strong> 车</span> : null}
+          </div>
+        </header>
+        <Table<StatsRow>
+          className={styles.table}
+          rowKey="key"
+          columns={columns}
+          dataSource={rows}
+          pagination={false}
+          size="middle"
+          rowClassName={(row) => (row.kind === 'day' ? styles.dayRow : '')}
+          scroll={{ x: showParty ? 760 : 560 }}
+        />
+      </section>
     );
   }
 
   return (
     <>
-      <PageHeader title={config.title} />
+      <PageHeader
+        title={config.title}
+        description={`按自然日查看${config.emptySubject}${flowLabel}车次、净重与逐车明细。`}
+      />
       <div className={styles.page}>
-        <Segmented
-          className={styles.tabs}
-          value={mode}
-          options={modeOrder.map((item) => ({ value: item, label: tabLabel(item) }))}
-          onChange={(value) => navigate(paths.materialStats(config.key, value as Mode))}
-        />
-        <div className={styles.filters}>
-          <div className={styles.field}>
-            <span className={styles.fieldLabel}>{config.partyLabel}</span>
-            <Select
-              aria-label={config.partyLabel}
-              className={styles.customer}
-              value={party}
-              options={[
-                { value: '', label: `全部${config.partyLabel}` },
-                ...parties.map((item) => ({ value: item.code, label: item.name })),
-              ]}
-              onChange={setParty}
-            />
+        <div className={styles.toolbar}>
+          <Segmented
+            className={styles.tabs}
+            value={mode}
+            options={modeOrder.map((item) => ({ value: item, label: tabLabel(item) }))}
+            onChange={(value) => navigate(paths.materialStats(config.key, value as Mode))}
+          />
+          <div className={styles.filters}>
+            <div className={styles.filterField}>
+              <span className={styles.filterLabel}>{config.partyLabel}</span>
+              <Select
+                aria-label={config.partyLabel}
+                className={styles.customer}
+                value={party}
+                options={[
+                  { value: '', label: `全部${config.partyLabel}` },
+                  ...parties.map((item) => ({ value: item.code, label: item.name })),
+                ]}
+                onChange={setParty}
+              />
+            </div>
+            {mode === 'detail' ? (
+              <div className={styles.filterField}>
+                <span className={styles.filterLabel}>日期范围</span>
+                <DatePicker.RangePicker
+                  aria-label="日期范围"
+                  className={styles.range}
+                  value={range}
+                  allowClear={false}
+                  format="YYYY-MM-DD"
+                  onChange={(values) => {
+                    if (values?.[0] && values[1]) setRange([values[0], values[1]]);
+                  }}
+                />
+              </div>
+            ) : null}
           </div>
-          {mode === 'detail' ? (
-            <>
-              <div className={styles.field}>
-                <span className={styles.fieldLabel}>开始日期</span>
-                <DatePicker
-                  aria-label="开始日期"
-                  className={styles.datePicker}
-                  value={range[0]}
-                  allowClear={false}
-                  format="YYYY年M月D日"
-                  onChange={changeStart}
-                />
-              </div>
-              <div className={styles.field}>
-                <span className={styles.fieldLabel}>结束日期</span>
-                <DatePicker
-                  aria-label="结束日期"
-                  className={styles.datePicker}
-                  value={range[1]}
-                  allowClear={false}
-                  format="YYYY年M月D日"
-                  onChange={changeEnd}
-                />
-              </div>
-            </>
-          ) : null}
         </div>
-        <section className={styles.summary}>
-          <div className={styles.summaryLabel}>
-            {mode === 'detail' ? `${flowLabel}合计` : `${tabLabel(mode)}合计`}
-          </div>
-          <div className={styles.summaryDate}>
-            {rangeText(from, to)}
-            {partyName ? ` · ${partyName}` : ''}
-          </div>
-          <div className={styles.summaryValue}>
-            {formatTonnes(totalNetMilliTonne)}
-            <span className={styles.summaryUnit}>吨</span>
-          </div>
-          <div className={styles.summaryFlows}>
-            {showInbound ? (
-              <span className={styles.summaryFlow}>
-                <span className={`${styles.directionTag} ${styles.directionIn}`}>入库</span>
-                {flow.inbound.count} 车 · {formatTonnes(flow.inbound.tonnes)} 吨
-              </span>
-            ) : null}
-            {showOutbound ? (
-              <span className={styles.summaryFlow}>
-                <span className={`${styles.directionTag} ${styles.directionOut}`}>出库</span>
-                {flow.outbound.count} 车 · {formatTonnes(flow.outbound.tonnes)} 吨
-              </span>
-            ) : null}
-          </div>
-        </section>
+
+        <div className={styles.metrics}>
+          <MetricCard
+            primary
+            label={mode === 'detail' ? `所选时段${flowLabel}净重` : `${tabLabel(mode)}净重`}
+            value={formatTonnes(totalNetMilliTonne)}
+            unit="吨"
+            hint={`${rangeText(from, to)}${partyName ? ` · ${partyName}` : ''}`}
+          />
+          {showInbound ? (
+            <MetricCard
+              label="入库车次"
+              value={String(flow.inbound.count)}
+              unit="车"
+              hint={`${formatTonnes(flow.inbound.tonnes)} 吨`}
+            />
+          ) : null}
+          {showOutbound ? (
+            <MetricCard
+              label="出库车次"
+              value={String(flow.outbound.count)}
+              unit="车"
+              hint={`${formatTonnes(flow.outbound.tonnes)} 吨`}
+            />
+          ) : null}
+          {(!showInbound || !showOutbound) ? (
+            <MetricCard
+              label="日均净重"
+              value={formatTonnes(totalNetMilliTonne / rangeDays)}
+              unit="吨"
+              hint={`按 ${rangeDays} 个自然日计算`}
+            />
+          ) : null}
+          <MetricCard
+            label="单均净重"
+            value={formatTonnes(perTicket)}
+            unit="吨"
+            hint={ticketCount > 0 ? `按 ${ticketCount} 车计算` : '暂无单据'}
+          />
+        </div>
+
         {content}
       </div>
     </>

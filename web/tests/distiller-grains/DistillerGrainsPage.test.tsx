@@ -182,7 +182,7 @@ describe('酒糟统计', () => {
     expect((await screen.findAllByText('酒厂过磅单')).length).toBeGreaterThan(0);
     expect(tickets.ticketPrintSheet).toHaveBeenCalledWith('F001', 'T1');
     expect(screen.getAllByText(/毛重（吨）/).length).toBeGreaterThan(0);
-    expect(screen.queryByText('过磅单 · T1')).not.toBeInTheDocument();
+    expect(await screen.findByText('过磅单 · T1')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '打印过磅单' })).not.toBeInTheDocument();
     expect(screen.queryByText('24.50 吨')).not.toBeInTheDocument();
     expect(screen.queryByText(/电子预览/)).not.toBeInTheDocument();

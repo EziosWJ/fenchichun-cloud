@@ -719,7 +719,7 @@ export default function DistillerGrainsPage() {
         title="酒糟统计"
         description="查看酒糟出厂车次、净重与逐车过磅单，可按业务日（每日 03:00 切日）或自然日分组。"
         extra={(
-          <div style={{ display: 'flex', gap: 12 }}>
+          <div style={{ display: 'flex', gap: 12, marginBottom: 16 }}>
             <Button
               icon={dateMode === 'business' ? <CalendarClock size={16} /> : <CalendarDays size={16} />}
               onClick={() => setDateMode((prev) => (prev === 'business' ? 'calendar' : 'business'))}
@@ -846,6 +846,7 @@ export default function DistillerGrainsPage() {
         width={920}
         destroyOnHidden
         className={styles.ticketModal}
+        title={sheetTicket ? `过磅单 · ${sheetTicket.ticketNo}` : '过磅单'}
         footer={null}
       >
         {sheetTicket && !sheetTicket.siteCode && (

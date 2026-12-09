@@ -14,9 +14,9 @@ WHERE permission_code IN ('material-stats', 'material-stats:wood-chips', 'materi
 
 INSERT INTO sys_menu (parent_id, menu_name, menu_type, path, component, icon, permission_code, sort_order, visible, status, is_builtin, remark)
 VALUES
-  (0, '木片统计', 'DIR', '/material-stats/wood-chips', NULL, 'layers', 'material-stats:wood-chips', 9, 1, 1, 1, '菜单权限跟随酒糟统计'),
-  (0, '粮食统计', 'DIR', '/material-stats/other', NULL, 'wheat', 'material-stats:other', 10, 1, 1, 1, '菜单权限跟随酒糟统计'),
-  (0, '酒曲统计', 'DIR', '/material-stats/koji', NULL, 'flask-conical', 'material-stats:koji', 11, 1, 1, 1, '菜单权限跟随酒糟统计')
+  (0, '木片统计', 'DIR', '/material-stats/wood-chips', NULL, 'chart', 'material-stats:wood-chips', 6, 1, 1, 1, '菜单权限跟随酒糟统计'),
+  (0, '粮食统计', 'DIR', '/material-stats/other', NULL, 'chart', 'material-stats:other', 6, 1, 1, 1, '菜单权限跟随酒糟统计'),
+  (0, '酒曲统计', 'DIR', '/material-stats/koji', NULL, 'chart', 'material-stats:koji', 6, 1, 1, 1, '菜单权限跟随酒糟统计')
 ON CONFLICT (permission_code) DO NOTHING;
 
 INSERT INTO sys_menu (parent_id, menu_name, menu_type, path, component, icon, permission_code, sort_order, visible, status, is_builtin, remark)
