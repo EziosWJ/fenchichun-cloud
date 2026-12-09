@@ -172,7 +172,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "按客户筛选酒糟出厂净重，支持本日、昨日、本周、上周、本月、上月与任意业务日期段；业务日期以每天 03:00 为界。",
+                "description": "按客户筛选酒糟出厂净重，支持本日、昨日、本周、上周、本月、上月与任意业务日期段；业务日期以每天 03:00 为界，并返回逐车记录供页面按日展开。",
                 "tags": [
                     "酒糟统计"
                 ],
@@ -6737,6 +6737,56 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/weighbridge.ApiEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/weighbridge/tickets/{siteCode}/{ticketNo}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "返回单车过磅单的完整快照，包括重量、称重时间、司机与调整信息，供酒糟统计等页面查看逐车详情。",
+                "tags": [
+                    "云端过磅单"
+                ],
+                "summary": "获取云端过磅单详情",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "出单厂区编码",
+                        "name": "siteCode",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "过磅单号",
+                        "name": "ticketNo",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/weighbridge.ApiEnvelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/weighbridge.TicketResult"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     }
                 }

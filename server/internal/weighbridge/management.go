@@ -209,6 +209,34 @@ func (h *Handler) ticketPage(c *gin.Context) {
 	managementResult(c, page, err)
 }
 
+// ticketDetail godoc
+// @Summary 获取云端过磅单详情
+// @Description 返回单车过磅单的完整快照，包括重量、称重时间、司机与调整信息，供酒糟统计等页面查看逐车详情。
+// @Tags 云端过磅单
+// @Security BearerAuth
+// @Param siteCode path string true "出单厂区编码"
+// @Param ticketNo path string true "过磅单号"
+// @Success 200 {object} ApiEnvelope{data=TicketResult}
+// @Router /api/v1/weighbridge/tickets/{siteCode}/{ticketNo} [get]
+func (h *Handler) ticketDetail(c *gin.Context) {
+	siteCode := strings.TrimSpace(c.Param("siteCode"))
+	ticketNo := strings.TrimSpace(c.Param("ticketNo"))
+	if siteCode == "" || ticketNo == "" {
+		managementResult(c, nil, ErrInvalid)
+		return
+	}
+	result, err := h.service.TicketByNo(c.Request.Context(), siteCode, ticketNo)
+	if errors.Is(err, ErrTicketNotFound) {
+		platformhttp.WriteError(c, http.StatusNotFound, platformhttp.CodeNotFound, err.Error(), nil)
+		return
+	}
+	if err != nil {
+		managementResult(c, nil, err)
+		return
+	}
+	platformhttp.OK(c, result)
+}
+
 // ticketPrintSheet godoc
 // @Summary 获取云端正本过磅单打印结构
 // @Description 按厂端最终单据的六行版式返回标题、标记与字段，供移动端只读预览。

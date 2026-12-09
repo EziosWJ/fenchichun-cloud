@@ -1,8 +1,12 @@
 package weighbridge
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/gin-gonic/gin"
 )
 
 func TestDistillerGrainsRange(t *testing.T) {
@@ -85,6 +89,21 @@ func TestDistillerGrainsRangeUsesBusinessDate(t *testing.T) {
 		}
 		if got := to.Format("2006-01-02"); got != tc.to {
 			t.Fatalf("%s: to = %s", tc.period, got)
+		}
+	}
+}
+
+func TestDistillerGrainsQueryIncludesRecordsForEveryPeriod(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, period := range []string{"today", "yesterday", "week", "last-week", "month", "last-month"} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/distiller-grains/stats?period="+period, nil)
+		query, err := distillerGrainsQuery(c)
+		if err != nil {
+			t.Fatalf("%s: query rejected: %v", period, err)
+		}
+		if !query.IncludeRecords {
+			t.Fatalf("%s: expected per-ticket records for inline daily groups", period)
 		}
 	}
 }

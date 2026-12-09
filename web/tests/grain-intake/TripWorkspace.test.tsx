@@ -133,7 +133,7 @@ describe('exit evidence', () => {
     value.permit = null;
     value.trip.mainStage = 'in_progress';
     value.trip.warnings = ['回磅早于卸粮（时间顺序提醒，请核对现场实际发生时间）'];
-    value.ticket = { siteCode: 'F001', status: 'valid', ticket: { ticketNo: 'WB-1', plate: '晋A12345', direction: 'inbound', materialCode: 'M1', materialName: '高粱', partyName: '供货方', firstConfirmedAt: trip.createdAt, secondConfirmedAt: trip.updatedAt, issuedAt: trip.updatedAt, originalGross: '30', originalTare: '10', finalGross: '30', finalTare: '10', finalNet: '20' } };
+    value.ticket = { siteCode: 'F001', status: 'valid', ticket: { ticketNo: 'WB-1', title: '酒厂过磅单', plate: '晋A12345', direction: 'inbound', materialCode: 'M1', materialName: '高粱', materialSpec: '', partyCode: 'P1', partyName: '供货方', firstConfirmedAt: trip.createdAt, secondConfirmedAt: trip.updatedAt, issuedAt: trip.updatedAt, originalGross: '30', originalTare: '10', finalGross: '30', finalTare: '10', finalNet: '20', previousFinalGross: null, previousFinalTare: null, grossSource: 'collected', tareSource: 'collected', adjustmentRemark: '', adjustedBy: null, adjustedAt: null, driver: '', driverPhone: '', contactName: '', contactPhone: '', issuerName: '门卫' }, voidReason: null, voidedAt: null };
     api.tripDetail.mockResolvedValue(value);
     renderWithProviders(<TripWorkspace />, { route: '/grain-intake/trips/1', path: '/grain-intake/trips/:id' });
     await screen.findByText('异常提醒（不阻断办理，请核对）');
