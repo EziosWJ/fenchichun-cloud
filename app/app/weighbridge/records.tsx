@@ -1,23 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
-import { Calendar, ChevronDown, ChevronUp, SlidersHorizontal } from 'lucide-react-native';
-import { useBreakpoint, useThemeColors } from '@/design-system';
-import { Button, cn, Separator, Text } from '@/components/ui';
+import { useInfiniteQuery, useQuery, type InfiniteData } from '@tanstack/react-query';
+import { Calendar, Filter } from 'lucide-react-native';
+import { useThemeColors } from '@/design-system';
+import { Button, SegmentedControl, Separator, Text } from '@/components/ui';
 import {
   BottomSheetModal,
   DatePickerModal,
   PageHeader,
   ScreenScaffold,
-  SearchableSelect,
   SearchBar,
-  SectionHeader,
-  type SelectOption,
   StatusBadge,
 } from '@/components/shared';
-import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
-import { WeighingRecordItem } from '@/components/business';
+import { EmptyState, ErrorState, OfflineBanner } from '@/components/feedback';
 import { fmtDateTime } from '@/features/finance/format';
 import {
   calcFinalNet,
@@ -30,27 +26,48 @@ import {
   formatMilliTonne,
   formatShortDate,
   getPeriodDateRange,
-  mapTicketToRecord,
   type WeighbridgePeriodMode,
 } from '@/features/weighbridge/api';
+import {
+  groupTicketsByDay,
+  type WeighSlipDayGroup,
+} from '@/features/weighbridge/display';
+import { WeighSlipRow } from '@/features/weighbridge/WeighSlipRow';
+import { WeighSlipSummary } from '@/features/weighbridge/WeighSlipSummary';
+import {
+  WeighbridgeFilterSheet,
+  type WeighbridgeFilterValues,
+} from '@/features/weighbridge/WeighbridgeFilterSheet';
 import type { TicketResult } from '@/features/weighbridge/types';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
-
-type FilterType = 'all' | 'inbound' | 'outbound' | 'void';
+import type { PaginatedResult } from '@/services/api';
 
 const PERIOD_MODES: { value: WeighbridgePeriodMode; label: string }[] = [
-  { value: 'today', label: '今日' },
+  { value: 'today', label: '今天' },
   { value: 'week', label: '本周' },
   { value: 'month', label: '本月' },
   { value: 'custom', label: '自定义' },
 ];
 
-const FILTERS: { key: FilterType; label: string }[] = [
-  { key: 'all', label: '全部' },
-  { key: 'inbound', label: '入厂' },
-  { key: 'outbound', label: '出厂' },
-  { key: 'void', label: '已作废' },
-];
+const FILTER_LABELS: Record<WeighbridgeFilterValues['filter'], string> = {
+  all: '全部',
+  inbound: '入厂',
+  outbound: '出厂',
+  void: '已作废',
+};
+
+function summaryLabel(mode: WeighbridgePeriodMode): string {
+  switch (mode) {
+    case 'today':
+      return '今天总重量';
+    case 'week':
+      return '本周总重量';
+    case 'month':
+      return '本月总重量';
+    default:
+      return '所选时段总重量';
+  }
+}
 
 function RecordDetailCard({ item }: { item: TicketResult }) {
   const { ticket } = item;
@@ -89,9 +106,9 @@ function RecordDetailCard({ item }: { item: TicketResult }) {
       <View className="gap-2.5">
         <DetailRow
           label="物料 / 方向"
-          value={`${ticket.materialName || ticket.materialCode}${ticket.materialSpec ? `(${ticket.materialSpec})` : ''} · ${ticket.direction === 'outbound' ? '出厂' : '入厂'}`}
+          value={`${ticket.materialName || ticket.materialCode}${ticket.materialSpec ? `（${ticket.materialSpec}）` : ''} · ${ticket.direction === 'outbound' ? '出厂' : '入厂'}`}
         />
-        <DetailRow label="往来主体" value={ticket.partyName || '散户 / 临时主体'} />
+        <DetailRow label="往来主体" value={ticket.partyName || '—'} />
         <DetailRow label="过磅厂区" value={item.siteCode} />
         <DetailRow label="开单时间" value={fmtDateTime(ticket.issuedAt || ticket.secondConfirmedAt)} tabular />
         <DetailRow
@@ -144,10 +161,66 @@ function DetailRow({ label, value, tabular = false }: { label: string; value: st
   );
 }
 
+function DateGroupHeader({ group }: { group: WeighSlipDayGroup }) {
+  const colors = useThemeColors();
+  return (
+    <View className="flex-row flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-3">
+      <View className="flex-row items-center gap-1.5">
+        <Calendar size={16} strokeWidth={1.8} color={colors.foregroundSecondary} />
+        <Text variant="body-strong" numberOfLines={1}>
+          {group.label}
+        </Text>
+      </View>
+      <View className="flex-row items-baseline gap-1">
+        <Text variant="caption" tone="secondary">共 {group.count} 条 小计：</Text>
+        <Text variant="body-strong" tone="brand" tabular>
+          {group.netTons} 吨
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function ListSkeleton() {
+  return (
+    <View className="gap-5">
+      <View className="overflow-hidden rounded-xl bg-surface">
+        <View className="flex-row items-center justify-between border-b border-border px-4 py-3">
+          <View className="h-5 w-32 rounded bg-surface-secondary" />
+          <View className="h-4 w-24 rounded bg-surface-secondary" />
+        </View>
+        {[0, 1, 2].map((index) => (
+          <View key={index}>
+            {index > 0 ? <View className="h-px bg-border" /> : null}
+            <View className="flex-row items-stretch py-3 pl-4 pr-4">
+              <View className="w-[76px] flex-none gap-2">
+                <View className="h-6 w-14 rounded bg-surface-secondary" />
+                <View className="h-5 w-12 rounded-full bg-surface-secondary" />
+              </View>
+              <View className="w-px self-stretch bg-border" />
+              <View className="min-w-0 flex-1 gap-2 pl-2">
+                <View className="h-5 w-24 rounded bg-surface-secondary" />
+                <View className="h-4 w-36 rounded bg-surface-secondary" />
+                <View className="h-4 w-24 rounded bg-surface-secondary" />
+              </View>
+              <View className="w-px self-stretch bg-border" />
+              <View className="w-[104px] flex-none items-end gap-2 pl-2">
+                <View className="h-3 w-10 rounded bg-surface-secondary" />
+                <View className="h-7 w-20 rounded bg-surface-secondary" />
+                <View className="h-3 w-24 rounded bg-surface-secondary" />
+              </View>
+              <View className="w-4 flex-none" />
+            </View>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 export default function WeighbridgeRecordsScreen() {
   const router = useRouter();
   const colors = useThemeColors();
-  const { isExpanded } = useBreakpoint();
   const { isOffline } = useNetworkStatus();
 
   const [periodMode, setPeriodMode] = useState<WeighbridgePeriodMode>('today');
@@ -159,14 +232,11 @@ export default function WeighbridgeRecordsScreen() {
   const [customTo, setCustomTo] = useState(() => formatLocalDate());
   const [datePickerTarget, setDatePickerTarget] = useState<'from' | 'to' | null>(null);
 
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [siteCode, setSiteCode] = useState<string | undefined>(undefined);
-  const [materialCode, setMaterialCode] = useState<string | undefined>(undefined);
-  const [partyCode, setPartyCode] = useState<string | undefined>(undefined);
-
   const [keyword, setKeyword] = useState('');
-  const [filter, setFilter] = useState<FilterType>('all');
-  const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState<WeighbridgeFilterValues>({ filter: 'all' });
+  const [draftFilters, setDraftFilters] = useState<WeighbridgeFilterValues>({ filter: 'all' });
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
   const [selectedTicketNo, setSelectedTicketNo] = useState<string | null>(null);
   const [detailSheetOpen, setDetailSheetOpen] = useState(false);
 
@@ -191,28 +261,92 @@ export default function WeighbridgeRecordsScreen() {
     retry: false,
   });
 
+  const siteOptions = useMemo(
+    () =>
+      (sitesQuery.data ?? [])
+        .filter((site) => site.enabled !== false)
+        .map((site) => ({
+          value: site.code,
+          label: site.name || site.code,
+          subtitle: site.code,
+          keywords: [site.code, site.name],
+        })),
+    [sitesQuery.data],
+  );
+
+  const materialOptions = useMemo(
+    () =>
+      (materialsQuery.data ?? [])
+        .filter((material) => material.enabled !== false)
+        .map((material) => ({
+          value: material.code,
+          label: material.name,
+          subtitle: material.spec ? `${material.code} · ${material.spec}` : material.code,
+          keywords: [material.code, material.name, material.spec ?? ''],
+        })),
+    [materialsQuery.data],
+  );
+
+  const partyOptions = useMemo(
+    () =>
+      (partiesQuery.data ?? [])
+        .filter((party) => party.enabled !== false)
+        .map((party) => ({
+          value: party.code,
+          label: party.name,
+          subtitle: party.shortName ? `${party.code} · ${party.shortName}` : party.code,
+          keywords: [party.code, party.name, party.shortName ?? ''],
+        })),
+    [partiesQuery.data],
+  );
+
   const sharedFilterParams = useMemo(
     () => ({
       keyword,
-      direction: filter === 'inbound' || filter === 'outbound' ? filter : undefined,
-      status: filter === 'void' ? ('void' as const) : undefined,
-      siteCode,
-      materialCode,
-      partyCode,
+      direction:
+        filters.filter === 'inbound' || filters.filter === 'outbound'
+          ? filters.filter
+          : undefined,
+      status: filters.filter === 'void' ? ('void' as const) : undefined,
+      siteCode: filters.siteCode,
+      materialCode: filters.materialCode,
+      partyCode: filters.partyCode,
       from: dateRange.from,
       to: dateRange.to,
     }),
-    [keyword, filter, siteCode, materialCode, partyCode, dateRange.from, dateRange.to],
+    [keyword, filters, dateRange.from, dateRange.to],
   );
 
-  const query = useQuery({
-    queryKey: ['app-wb-tickets', page, sharedFilterParams],
-    queryFn: () =>
+  const {
+    data: ticketsData,
+    isLoading: ticketsLoading,
+    isError: ticketsError,
+    error: ticketsErrorObj,
+    refetch: refetchTickets,
+    isRefetching: ticketsRefetching,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+  } = useInfiniteQuery<
+    PaginatedResult<TicketResult>,
+    Error,
+    InfiniteData<PaginatedResult<TicketResult>, number>,
+    readonly unknown[],
+    number
+  >({
+    queryKey: ['app-wb-tickets', sharedFilterParams],
+    queryFn: ({ pageParam }: { pageParam: number }) =>
       fetchWeighbridgeTickets({
-        page,
+        page: pageParam,
         pageSize: 20,
         ...sharedFilterParams,
       }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.items.length, 0);
+      return loaded < lastPage.total ? allPages.length + 1 : undefined;
+    },
   });
 
   const totalsQuery = useQuery({
@@ -221,175 +355,175 @@ export default function WeighbridgeRecordsScreen() {
     retry: false,
   });
 
-  const siteOptions = useMemo<SelectOption<string>[]>(
-    () =>
-      (sitesQuery.data ?? [])
-        .filter((s) => s.enabled !== false)
-        .map((s) => ({
-          value: s.code,
-          label: s.name || s.code,
-          subtitle: s.code,
-          keywords: [s.code, s.name],
-        })),
-    [sitesQuery.data],
-  );
-
-  const materialOptions = useMemo<SelectOption<string>[]>(
-    () =>
-      (materialsQuery.data ?? [])
-        .filter((m) => m.enabled !== false)
-        .map((m) => ({
-          value: m.code,
-          label: m.name,
-          subtitle: m.spec ? `${m.code} · ${m.spec}` : m.code,
-          keywords: [m.code, m.name, m.spec ?? ''],
-        })),
-    [materialsQuery.data],
-  );
-
-  const partyOptions = useMemo<SelectOption<string>[]>(
-    () =>
-      (partiesQuery.data ?? [])
-        .filter((p) => p.enabled !== false)
-        .map((p) => ({
-          value: p.code,
-          label: p.name,
-          subtitle: p.shortName ? `${p.code} · ${p.shortName}` : p.code,
-          keywords: [p.code, p.name, p.shortName ?? ''],
-        })),
-    [partiesQuery.data],
-  );
-
   const totalsSummary = useMemo(() => {
     let validCount = 0;
+    let totalMilli = 0;
     let inboundMilli = 0;
     let outboundMilli = 0;
     for (const row of totalsQuery.data ?? []) {
       validCount += row.count;
+      totalMilli += row.netMilliTonne;
       if (row.direction === 'inbound') inboundMilli += row.netMilliTonne;
       else if (row.direction === 'outbound') outboundMilli += row.netMilliTonne;
     }
     return {
       validCount,
+      totalTons: formatMilliTonne(totalMilli),
       inboundTons: formatMilliTonne(inboundMilli),
       outboundTons: formatMilliTonne(outboundMilli),
     };
   }, [totalsQuery.data]);
 
-  const rawItems = useMemo(() => query.data?.items ?? [], [query.data?.items]);
-  const total = query.data?.total ?? 0;
-
+  const rawItems = useMemo(
+    () => ticketsData?.pages.flatMap((page) => page.items) ?? [],
+    [ticketsData?.pages],
+  );
+  const groups = useMemo(() => groupTicketsByDay(rawItems), [rawItems]);
   const activeItem = useMemo(
-    () =>
-      rawItems.find((item) => item.ticket.ticketNo === selectedTicketNo) ??
-      (isExpanded ? rawItems[0] ?? null : null),
-    [rawItems, selectedTicketNo, isExpanded],
+    () => rawItems.find((item) => item.ticket.ticketNo === selectedTicketNo) ?? null,
+    [rawItems, selectedTicketNo],
   );
 
-  const advancedFilterCount = (siteCode ? 1 : 0) + (materialCode ? 1 : 0) + (partyCode ? 1 : 0);
+  const activeFilterCount =
+    (filters.filter !== 'all' ? 1 : 0) +
+    (filters.siteCode ? 1 : 0) +
+    (filters.materialCode ? 1 : 0) +
+    (filters.partyCode ? 1 : 0);
+
+  const activeFilterLabels = useMemo(() => {
+    const labels: string[] = [];
+    if (keyword.trim()) labels.push(`关键词“${keyword.trim()}”`);
+    if (filters.filter !== 'all') labels.push(FILTER_LABELS[filters.filter]);
+    if (filters.siteCode) {
+      labels.push(siteOptions.find((option) => option.value === filters.siteCode)?.label ?? filters.siteCode);
+    }
+    if (filters.materialCode) {
+      labels.push(
+        materialOptions.find((option) => option.value === filters.materialCode)?.label ??
+          filters.materialCode,
+      );
+    }
+    if (filters.partyCode) {
+      labels.push(
+        partyOptions.find((option) => option.value === filters.partyCode)?.label ??
+          filters.partyCode,
+      );
+    }
+    return labels;
+  }, [keyword, filters, siteOptions, materialOptions, partyOptions]);
+
+  const openFilters = () => {
+    setDraftFilters(filters);
+    setFiltersOpen(true);
+  };
+
+  const applyFilters = () => {
+    setFilters(draftFilters);
+    setFiltersOpen(false);
+  };
+
+  const resetAllFilters = () => {
+    const empty: WeighbridgeFilterValues = { filter: 'all' };
+    setKeyword('');
+    setFilters(empty);
+    setDraftFilters(empty);
+    setFiltersOpen(false);
+  };
 
   const handleSelectDate = (selected: string) => {
     if (datePickerTarget === 'from') {
       setCustomFrom(selected);
       if (selected > customTo) setCustomTo(selected);
-      setPage(1);
     } else if (datePickerTarget === 'to') {
       setCustomTo(selected);
       if (selected < customFrom) setCustomFrom(selected);
-      setPage(1);
     }
   };
 
-  const resetAllFilters = () => {
-    setKeyword('');
-    setFilter('all');
-    setSiteCode(undefined);
-    setMaterialCode(undefined);
-    setPartyCode(undefined);
-    setPage(1);
+  const hasActiveConditions = Boolean(keyword.trim()) || activeFilterCount > 0;
+
+  const handleLoadMore = () => {
+    if (hasNextPage && !isFetchingNextPage) {
+      void fetchNextPage();
+    }
   };
 
   const renderListBody = () => {
-    if (query.isLoading) {
-      return <LoadingState message="正在查询云端过磅单..." />;
-    }
-    if (query.isError) {
+    if (ticketsLoading) return <ListSkeleton />;
+    if (ticketsError) {
       return (
         <ErrorState
           title="磅单查询失败"
-          message={query.error instanceof Error ? query.error.message : '请确认网络后重试'}
-          onRetry={() => void query.refetch()}
+          message={ticketsErrorObj instanceof Error ? ticketsErrorObj.message : '请确认网络后重试'}
+          onRetry={() => void refetchTickets()}
         />
       );
     }
     if (rawItems.length === 0) {
       return (
         <EmptyState
-          title={keyword || filter !== 'all' || advancedFilterCount > 0 ? '没有匹配的过磅单' : '该时段暂无过磅记录'}
+          title={hasActiveConditions ? '没有匹配的过磅单' : '该时段暂无过磅记录'}
           description={
-            keyword || filter !== 'all' || advancedFilterCount > 0
+            hasActiveConditions
               ? '换个车牌号、调整筛选条件或切换时段试试。'
               : '车辆完成二次过磅并同步云端后会显示在这里。'
           }
-          actionLabel={keyword || filter !== 'all' || advancedFilterCount > 0 ? '清空筛选' : '重新加载'}
+          actionLabel={hasActiveConditions ? '清空筛选' : '重新加载'}
           onAction={() => {
-            if (keyword || filter !== 'all' || advancedFilterCount > 0) {
-              resetAllFilters();
-            } else {
-              void query.refetch();
-            }
+            if (hasActiveConditions) resetAllFilters();
+            else void refetchTickets();
           }}
         />
       );
     }
 
     return (
-      <View className="gap-4 pb-6">
-        <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-          {rawItems.map((item, index) => {
-            const record = mapTicketToRecord(item);
-            const isSelected = activeItem?.ticket.ticketNo === record.ticketNo;
-            return (
-              <React.Fragment key={`${item.siteCode}-${item.ticket.ticketNo || 'row'}-${index}`}>
-                {index > 0 ? <Separator /> : null}
-                <WeighingRecordItem
-                  record={record}
-                  selected={isSelected}
-                  onPress={(rec) => {
-                    setSelectedTicketNo(rec.ticketNo);
-                    if (!isExpanded) {
+      <View className="gap-5 pb-6">
+        {groups.map((group) => (
+          <View key={group.date} className="overflow-hidden rounded-xl bg-surface">
+            <DateGroupHeader group={group} />
+            <View>
+              {group.items.map((item, index) => (
+                <React.Fragment key={`${item.siteCode}-${item.ticket.ticketNo}`}>
+                  {index > 0 ? <View className="h-px bg-border" /> : null}
+                  <WeighSlipRow
+                    item={item}
+                    onPress={(selected) => {
+                      setSelectedTicketNo(selected.ticket.ticketNo);
                       setDetailSheetOpen(true);
-                    }
-                  }}
-                />
-              </React.Fragment>
-            );
-          })}
-        </View>
-
-        {total > 20 ? (
-          <View className="flex-row items-center justify-between">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={page <= 1}
-              onPress={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              上一页
-            </Button>
-            <Text variant="caption" tone="secondary" tabular>
-              第 {page} 页 · 共 {Math.max(1, Math.ceil(total / 20))} 页（{total} 单）
-            </Text>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={page * 20 >= total}
-              onPress={() => setPage((p) => p + 1)}
-            >
-              下一页
-            </Button>
+                    }}
+                  />
+                </React.Fragment>
+              ))}
+            </View>
           </View>
-        ) : null}
+        ))}
+
+        {isFetchingNextPage ? (
+          <Button label="加载更多" variant="secondary" loading className="w-full" />
+        ) : isFetchNextPageError ? (
+          <Button
+            label="加载失败，点击重试"
+            variant="secondary"
+            className="w-full"
+            onPress={handleLoadMore}
+          />
+        ) : hasNextPage ? (
+          <Button
+            label="加载更多"
+            variant="secondary"
+            className="w-full"
+            onPress={handleLoadMore}
+          />
+        ) : (
+          <View className="flex-row items-center gap-3 py-3">
+            <View className="h-px flex-1 bg-border" />
+            <Text variant="caption" tone="tertiary">
+              没有更多数据
+            </Text>
+            <View className="h-px flex-1 bg-border" />
+          </View>
+        )}
       </View>
     );
   };
@@ -397,53 +531,31 @@ export default function WeighbridgeRecordsScreen() {
   return (
     <ScreenScaffold
       scroll
-      maxWidth="workspace"
-      refreshing={query.isRefetching}
+      maxWidth="content"
+      refreshing={ticketsRefetching}
       onRefresh={() => {
-        void query.refetch();
+        void refetchTickets();
         void totalsQuery.refetch();
       }}
       banner={isOffline ? <OfflineBanner /> : null}
     >
       <PageHeader title="过磅单查询" onBack={() => router.back()} />
 
-      {/* 时段切换 */}
-      <View className="mb-3 flex-row rounded-xl border border-border bg-surface p-1">
-        {PERIOD_MODES.map((item) => {
-          const active = periodMode === item.value;
-          return (
-            <Pressable
-              key={item.value}
-              onPress={() => {
-                setPeriodMode(item.value);
-                setPage(1);
-              }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              className={cn(
-                'min-h-[40px] flex-1 items-center justify-center rounded-lg px-2',
-                active ? 'bg-brand' : 'active:bg-surface-secondary',
-              )}
-            >
-              <Text
-                variant="body-sm"
-                tone={active ? 'brand-foreground' : 'secondary'}
-                className={cn(active && 'font-semibold')}
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <SegmentedControl
+        options={PERIOD_MODES}
+        value={periodMode}
+        onChange={(value) => setPeriodMode(value)}
+        variant="brand"
+        className="mb-3 bg-surface"
+      />
 
-      {/* 自定义日期选择 */}
       {periodMode === 'custom' ? (
-        <View className="mb-3 flex-row items-center overflow-hidden rounded-2xl border border-border bg-surface">
+        <View className="mb-3 flex-row items-center overflow-hidden rounded-xl border border-border bg-surface">
           <Pressable
             onPress={() => setDatePickerTarget('from')}
             accessibilityRole="button"
-            className="min-h-[54px] flex-1 flex-row items-center justify-between px-4 py-2 active:bg-surface-secondary"
+            accessibilityLabel="选择开始日期"
+            className="min-h-[52px] flex-1 flex-row items-center justify-between px-4 py-2 active:bg-surface-secondary"
           >
             <View>
               <Text variant="caption" tone="secondary">开始日期</Text>
@@ -451,13 +563,14 @@ export default function WeighbridgeRecordsScreen() {
                 {formatShortDate(customFrom)}
               </Text>
             </View>
-            <Calendar size={16} color={colors.foregroundTertiary} />
+            <Calendar size={16} strokeWidth={1.8} color={colors.foregroundTertiary} />
           </Pressable>
           <View className="h-8 w-px bg-border" />
           <Pressable
             onPress={() => setDatePickerTarget('to')}
             accessibilityRole="button"
-            className="min-h-[54px] flex-1 flex-row items-center justify-between px-4 py-2 active:bg-surface-secondary"
+            accessibilityLabel="选择结束日期"
+            className="min-h-[52px] flex-1 flex-row items-center justify-between px-4 py-2 active:bg-surface-secondary"
           >
             <View>
               <Text variant="caption" tone="secondary">结束日期</Text>
@@ -465,195 +578,93 @@ export default function WeighbridgeRecordsScreen() {
                 {formatShortDate(customTo)}
               </Text>
             </View>
-            <Calendar size={16} color={colors.foregroundTertiary} />
+            <Calendar size={16} strokeWidth={1.8} color={colors.foregroundTertiary} />
           </Pressable>
         </View>
       ) : null}
 
-      {/* 搜索栏 + 高级筛选开关 */}
       <View className="mb-3 flex-row items-center gap-2">
         <View className="flex-1">
           <SearchBar
             value={keyword}
-            onChangeText={(text) => {
-              setKeyword(text);
-              setPage(1);
-            }}
-            placeholder="搜车牌号、磅单号..."
+            onChangeText={setKeyword}
+            placeholder="搜索车牌号、磅单号..."
           />
         </View>
         <Pressable
-          onPress={() => setFiltersOpen((v) => !v)}
+          onPress={openFilters}
           accessibilityRole="button"
-          accessibilityLabel="高级筛选"
-          className={cn(
-            'min-h-[44px] flex-row items-center gap-1.5 rounded-xl border px-3',
-            filtersOpen || advancedFilterCount > 0
-              ? 'border-brand-text/40 bg-brand-subtle'
-              : 'border-border bg-surface',
-          )}
+          accessibilityLabel="打开过磅单筛选"
+          className="min-h-[44px] flex-row items-center gap-1.5 rounded-xl border border-border bg-surface px-3 active:bg-surface-secondary"
         >
-          <SlidersHorizontal
+          <Filter
             size={16}
-            color={filtersOpen || advancedFilterCount > 0 ? colors.brandText : colors.foregroundSecondary}
+            strokeWidth={1.8}
+            color={activeFilterCount > 0 ? colors.brandText : colors.foregroundSecondary}
           />
           <Text
-            variant="caption"
-            tone={filtersOpen || advancedFilterCount > 0 ? 'brand' : 'secondary'}
+            variant="body-sm"
+            tone={activeFilterCount > 0 ? 'brand' : 'secondary'}
             className="font-medium"
           >
-            筛选{advancedFilterCount > 0 ? `(${advancedFilterCount})` : ''}
+            筛选
           </Text>
-          {filtersOpen ? (
-            <ChevronUp size={14} color={colors.brandText} />
-          ) : (
-            <ChevronDown size={14} color={colors.foregroundTertiary} />
-          )}
+          {activeFilterCount > 0 ? (
+            <View className="min-w-[20px] items-center rounded-full bg-brand-subtle px-1.5 py-0.5">
+              <Text variant="caption" tone="brand" className="font-semibold">
+                {activeFilterCount}
+              </Text>
+            </View>
+          ) : null}
         </Pressable>
       </View>
 
-      {/* 可展开多维筛选（厂区 / 物料 / 往来主体） */}
-      {filtersOpen ? (
-        <View className="mb-3 gap-2.5 rounded-2xl border border-border bg-surface p-3.5">
-          <SearchableSelect
-            title="选择过磅厂区"
-            placeholder="全部厂区"
-            searchPlaceholder="搜索厂区名称或编码..."
-            options={siteOptions}
-            value={siteCode}
-            loading={sitesQuery.isLoading}
-            clearable
-            onChange={(val) => {
-              setSiteCode(val);
-              setPage(1);
-            }}
-          />
-          <SearchableSelect
-            title="选择过磅物料"
-            placeholder="全部物料"
-            searchPlaceholder="搜索物料名称或编码..."
-            options={materialOptions}
-            value={materialCode}
-            loading={materialsQuery.isLoading}
-            clearable
-            onChange={(val) => {
-              setMaterialCode(val);
-              setPage(1);
-            }}
-          />
-          <SearchableSelect
-            title="选择往来主体"
-            placeholder="全部往来主体"
-            searchPlaceholder="搜索供货商或客户..."
-            options={partyOptions}
-            value={partyCode}
-            loading={partiesQuery.isLoading}
-            clearable
-            onChange={(val) => {
-              setPartyCode(val);
-              setPage(1);
-            }}
-          />
-          {advancedFilterCount > 0 ? (
-            <Pressable onPress={resetAllFilters} className="self-end py-1">
-              <Text variant="caption" tone="brand" className="font-medium">
-                清空所有筛选
-              </Text>
-            </Pressable>
-          ) : null}
+      {activeFilterLabels.length > 0 ? (
+        <View className="mb-3 flex-row items-center gap-2">
+          <Text variant="caption" tone="secondary" numberOfLines={1} className="flex-1">
+            已筛选：{activeFilterLabels.join(' · ')}
+          </Text>
+          <Pressable onPress={resetAllFilters} accessibilityRole="button">
+            <Text variant="caption" tone="brand" className="font-semibold">
+              清除
+            </Text>
+          </Pressable>
         </View>
       ) : null}
 
-      {/* 方向与状态过滤芯片 */}
-      <View className="mb-4 flex-row flex-wrap gap-2">
-        {FILTERS.map((item) => {
-          const selected = filter === item.key;
-          return (
-            <Pressable
-              key={item.key}
-              onPress={() => {
-                setFilter(item.key);
-                setPage(1);
-              }}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              className={cn(
-                'min-h-[34px] items-center justify-center rounded-full border px-3.5 py-1',
-                selected ? 'border-brand-text/40 bg-brand-subtle' : 'border-border bg-surface',
-              )}
-            >
-              <Text
-                variant="caption"
-                maxFontSizeMultiplier={1.3}
-                tone={selected ? 'brand' : 'secondary'}
-                className={selected ? 'font-semibold' : 'font-normal'}
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <WeighSlipSummary
+        label={summaryLabel(periodMode)}
+        totalTons={totalsSummary.totalTons}
+        validCount={totalsSummary.validCount}
+        inboundTons={totalsSummary.inboundTons}
+        outboundTons={totalsSummary.outboundTons}
+        loading={totalsQuery.isLoading}
+      />
 
-      {/* 统计汇总卡 */}
-      <View className="mb-4 rounded-2xl border border-border bg-surface p-4">
-        <View className="flex-row items-center justify-between">
-          <Text variant="caption" tone="secondary">
-            有效过磅汇总
-          </Text>
-          <Text variant="caption" tone="secondary">
-            {dateRange.label}
-          </Text>
-        </View>
-        <View className="mt-3 flex-row items-center justify-between">
-          <View className="flex-1">
-            <Text variant="caption" tone="secondary">有效车次</Text>
-            <Text variant="title-sm" tabular className="mt-0.5 font-bold">
-              {totalsSummary.validCount} 车
-            </Text>
-          </View>
-          <View className="flex-1 items-center border-x border-border">
-            <Text variant="caption" tone="secondary">入厂净重</Text>
-            <Text variant="title-sm" tabular tone="brand" className="mt-0.5 font-bold">
-              {totalsSummary.inboundTons} 吨
-            </Text>
-          </View>
-          <View className="flex-1 items-end">
-            <Text variant="caption" tone="secondary">出厂净重</Text>
-            <Text variant="title-sm" tabular className="mt-0.5 font-bold">
-              {totalsSummary.outboundTons} 吨
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      {isExpanded ? (
-        <View className="flex-row gap-5">
-          <View className="flex-1">{renderListBody()}</View>
-          <View className="w-[380px]">
-            <SectionHeader title="磅单明细" />
-            {activeItem ? (
-              <RecordDetailCard item={activeItem} />
-            ) : (
-              <View className="rounded-xl border border-border bg-surface p-6">
-                <Text variant="body-sm" tone="secondary" className="text-center">
-                  在左侧选择一条磅单查看毛重、皮重与扣重明细
-                </Text>
-              </View>
-            )}
-          </View>
-        </View>
-      ) : (
-        renderListBody()
-      )}
+      {renderListBody()}
 
       <BottomSheetModal
-        visible={!isExpanded && detailSheetOpen && Boolean(activeItem)}
+        visible={detailSheetOpen && Boolean(activeItem)}
         title="过磅单明细"
         onClose={() => setDetailSheetOpen(false)}
       >
         {activeItem ? <RecordDetailCard item={activeItem} /> : null}
       </BottomSheetModal>
+
+      <WeighbridgeFilterSheet
+        visible={filtersOpen}
+        values={draftFilters}
+        onChange={setDraftFilters}
+        onApply={applyFilters}
+        onReset={() => setDraftFilters({ filter: 'all' })}
+        onClose={() => setFiltersOpen(false)}
+        siteOptions={siteOptions}
+        materialOptions={materialOptions}
+        partyOptions={partyOptions}
+        sitesLoading={sitesQuery.isLoading}
+        materialsLoading={materialsQuery.isLoading}
+        partiesLoading={partiesQuery.isLoading}
+      />
 
       <DatePickerModal
         visible={datePickerTarget !== null}
