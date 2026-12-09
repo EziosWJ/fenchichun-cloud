@@ -62,7 +62,7 @@ export function getWeighingStatusLabel(status: string): string {
     second_scanning: '厂端回磅采集处理中',
     completed: '厂端已出单',
     terminated: '厂端已终止首磅任务',
-    expired: '二维码已过期，请重新扫描称重二维码',
+    expired: '首磅已超过回磅有效期',
     cancelled: '已取消，请重新扫描称重二维码',
   };
   return labels[status] || status;

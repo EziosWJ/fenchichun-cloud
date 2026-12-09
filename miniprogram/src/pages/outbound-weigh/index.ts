@@ -98,7 +98,7 @@ function statusText(status: string) {
     second_scanning: '厂端回磅采集处理中',
     completed: '厂端已出单',
     terminated: '厂端已终止首磅任务',
-    expired: '二维码已过期，请重新扫描称重二维码',
+    expired: '首磅已超过回磅有效期',
     cancelled: '已取消，请重新扫描称重二维码',
   }
   return labels[status] || status
@@ -246,6 +246,7 @@ Page({
     taskText: '',
     ticketText: '',
     message: '',
+    firstExpiresText: '',
     tab: 'weigh' as 'weigh' | 'history',
     historyLoading: false,
     historyLoadingMore: false,
@@ -601,6 +602,7 @@ Page({
       ticketText: current ? current.ticketNo : '',
       statusLabel: current ? statusText(current.status) : '',
       message: current ? current.message : '',
+      firstExpiresText: current && current.status === 'first_recorded' ? fullTimeText(current.expiresAt) : '',
       qr: keepQR ? this.data.qr : null,
       busy: terminal || refreshInvalidated ? false : (pendingRefresh ? true : this.data.busy),
     }
@@ -666,6 +668,9 @@ Page({
       }
       else if (current.status === 'terminated') {
         wx.showToast({ title: '首磅任务已被厂端终止', icon: 'none' })
+      }
+      else if (current.status === 'expired') {
+        wx.showToast({ title: '首磅已过期，请联系厂端处理', icon: 'none', duration: 3000 })
       }
     }
   },

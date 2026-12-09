@@ -31,6 +31,9 @@
         <loading-state wx:if="{{loading}}" text="正在加载出库信息" />
         <error-state wx:elif="{{error}}" text="{{error}}" bind:retry="load" />
         <block wx:else>
+          <view wx:if="{{current && current.status === 'expired'}}" class="result-message">
+            {{message || '首磅已超过回磅有效期，请联系厂端处理；当前已恢复首磅流程。'}}
+          </view>
           <view wx:if="{{!(current && current.status === 'completed') && !admissionVisible}}" class="reading-card">
             <view class="reading-head">
               <view class="reading-title">
@@ -208,6 +211,7 @@
               <text class="pending-title">首磅已确认</text>
             </view>
             <view class="action-hint">称重二维码已扫描 · 请装货后回磅，上方显示当前地磅读数。</view>
+            <view wx:if="{{firstExpiresText}}" class="action-hint">回磅有效期至 {{firstExpiresText}}</view>
             <button class="primary-btn {{busy ? 'primary-btn--disabled' : ''}}" bindtap="doSecond">生成回磅二维码</button>
           </view>
 

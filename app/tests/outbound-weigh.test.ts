@@ -7,6 +7,7 @@ import {
   formatHoldCountdown,
   getHistoryRangeBounds,
   getLockedReading,
+  getWeighingStatusLabel,
   shouldShowAdmission,
   toHistoryItemView,
 } from '@/features/outbound-weigh/utils';
@@ -92,6 +93,18 @@ describe('features/outbound-weigh', () => {
         current: makeWeighing({ status: 'completed' }),
       }),
     ).toBe(false);
+  });
+
+  it('returns to the first-weigh flow after the return window expires', () => {
+    expect(getWeighingStatusLabel('expired')).toBe('首磅已超过回磅有效期');
+    expect(
+      shouldShowAdmission({
+        admitted: false,
+        qr: null,
+        hold: null,
+        current: makeWeighing({ status: 'expired' }),
+      }),
+    ).toBe(true);
   });
 
   it('formats hold countdown for held and claimed states', () => {
