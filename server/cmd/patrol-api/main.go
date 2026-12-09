@@ -18,6 +18,7 @@ import (
 
 	"fenchichun.local/server/internal/auth"
 	"fenchichun.local/server/internal/config"
+	"fenchichun.local/server/internal/filemgmt"
 	"fenchichun.local/server/internal/patrol"
 	platformdatabase "fenchichun.local/server/internal/platform/database"
 )
@@ -55,7 +56,13 @@ func run() error {
 	})
 	api := router.Group("/api/v1")
 	api.Use(auth.BearerMiddleware(authService))
-	patrol.NewHandler(database.GORM).Register(api)
+	var patrolHandler = patrol.NewHandler(database.GORM)
+	if fileStorage, storageErr := filemgmt.NewLocalStorage(cfg.File.StorageRoot); storageErr == nil {
+		if fileService, svcErr := filemgmt.NewService(filemgmt.NewRepository(database.GORM), fileStorage); svcErr == nil {
+			patrolHandler = patrolHandler.WithFileService(fileService)
+		}
+	}
+	patrolHandler.Register(api)
 
 	address := os.Getenv("PATROL_API_ADDR")
 	if address == "" {

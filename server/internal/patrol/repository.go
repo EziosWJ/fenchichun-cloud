@@ -14,7 +14,7 @@ import (
 var (
 	// ErrConflict means the point code or tag UID is already in use.
 	ErrConflict = errors.New("编号或标签已被占用")
-	// ErrNotFound means the patrol point no longer exists.
+	// ErrNotFound means the patrol point or template no longer exists.
 	ErrNotFound = errors.New("巡更点不存在")
 	// ErrHasRecords blocks deleting a point that already has punch history.
 	ErrHasRecords = errors.New("该巡更点已有打卡记录，只能停用")
@@ -49,13 +49,16 @@ func (r *Repository) UserName(ctx context.Context, userID int64) (string, error)
 	return name, err
 }
 
-func (r *Repository) ListPoints(ctx context.Context) ([]Point, error) {
+func (r *Repository) ListPoints(ctx context.Context, siteCode string) ([]Point, error) {
 	rows := make([]Point, 0)
-	err := r.db.WithContext(ctx).Table("patrol_point p").
+	query := r.db.WithContext(ctx).Table("patrol_point p").
 		Select(`p.*, COALESCE(s.name, '') AS site_name,
 			(SELECT COUNT(*) FROM patrol_record r WHERE r.point_id = p.id) AS record_count`).
-		Joins("LEFT JOIN wb_cloud_site s ON s.code = p.site_code").
-		Order("p.code ASC").Scan(&rows).Error
+		Joins("LEFT JOIN wb_cloud_site s ON s.code = p.site_code")
+	if trimmed := strings.TrimSpace(siteCode); trimmed != "" {
+		query = query.Where("p.site_code = ?", trimmed)
+	}
+	err := query.Order("p.code ASC").Scan(&rows).Error
 	return rows, err
 }
 
@@ -96,9 +99,14 @@ func (r *Repository) NextPointCode(ctx context.Context) (string, error) {
 }
 
 func (r *Repository) CreatePoint(ctx context.Context, in PointInput, actor int64) (Point, error) {
+	policy := normalizePhotoPolicy(in.PhotoPolicy)
+	if policy == "" {
+		policy = "none"
+	}
 	point := Point{
 		Code: in.Code, Name: in.Name, TagUID: in.TagUID,
-		Latitude: in.Latitude, Longitude: in.Longitude, Accuracy: in.Accuracy,
+		PhotoPolicy: policy,
+		Latitude:    in.Latitude, Longitude: in.Longitude, Accuracy: in.Accuracy,
 		Enabled: true, CreatedBy: actor,
 	}
 	if siteCode := strings.TrimSpace(in.SiteCode); siteCode != "" {
@@ -153,6 +161,11 @@ func (r *Repository) UpdatePoint(ctx context.Context, id int64, in PointUpdate) 
 			updates["site_code"] = siteCode
 		}
 	}
+	if in.PhotoPolicy != nil {
+		if policy := normalizePhotoPolicy(*in.PhotoPolicy); policy != "" {
+			updates["photo_policy"] = policy
+		}
+	}
 	if in.Latitude != nil {
 		updates["latitude"] = *in.Latitude
 	}
@@ -175,6 +188,9 @@ func (r *Repository) UpdatePoint(ctx context.Context, id int64, in PointUpdate) 
 // CreateRecord writes a punch-in once per (user, clientRequestID). Repeated
 // submissions after a network retry return the first record.
 func (r *Repository) CreateRecord(ctx context.Context, record Record) (Record, bool, error) {
+	if record.PhotoFileIDs == nil {
+		record.PhotoFileIDs = Int64List{}
+	}
 	result := r.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "user_id"}, {Name: "client_request_id"}},
 		DoNothing: true,
@@ -191,16 +207,7 @@ func (r *Repository) CreateRecord(ctx context.Context, record Record) (Record, b
 	return record, false, err
 }
 
-func (r *Repository) ListRecords(ctx context.Context, q RecordQuery) ([]Record, int64, error) {
-	page := q.Page
-	if page <= 0 {
-		page = 1
-	}
-	pageSize := q.PageSize
-	if pageSize <= 0 || pageSize > 100 {
-		pageSize = 20
-	}
-	base := r.db.WithContext(ctx).Model(&Record{})
+func (r *Repository) applyRecordFilters(base *gorm.DB, q RecordQuery) *gorm.DB {
 	if q.From != nil {
 		base = base.Where("server_time >= ?", *q.From)
 	}
@@ -213,6 +220,25 @@ func (r *Repository) ListRecords(ctx context.Context, q RecordQuery) ([]Record, 
 	if q.UserID > 0 {
 		base = base.Where("user_id = ?", q.UserID)
 	}
+	if trimmed := strings.TrimSpace(q.SiteCode); trimmed != "" {
+		base = base.Where("site_code = ?", trimmed)
+	}
+	if q.IsAbnormal != nil {
+		base = base.Where("is_abnormal = ?", *q.IsAbnormal)
+	}
+	return base
+}
+
+func (r *Repository) ListRecords(ctx context.Context, q RecordQuery) ([]Record, int64, error) {
+	page := q.Page
+	if page <= 0 {
+		page = 1
+	}
+	pageSize := q.PageSize
+	if pageSize <= 0 || pageSize > 100 {
+		pageSize = 20
+	}
+	base := r.applyRecordFilters(r.db.WithContext(ctx).Model(&Record{}), q)
 	var total int64
 	if err := base.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -221,6 +247,13 @@ func (r *Repository) ListRecords(ctx context.Context, q RecordQuery) ([]Record, 
 	err := base.Order("server_time DESC, id DESC").
 		Offset((page - 1) * pageSize).Limit(pageSize).Find(&rows).Error
 	return rows, total, err
+}
+
+func (r *Repository) ListRecordsForExport(ctx context.Context, q RecordQuery) ([]Record, error) {
+	base := r.applyRecordFilters(r.db.WithContext(ctx).Model(&Record{}), q)
+	rows := make([]Record, 0)
+	err := base.Order("server_time DESC, id DESC").Limit(5000).Find(&rows).Error
+	return rows, err
 }
 
 func (r *Repository) ListOperators(ctx context.Context) ([]Operator, error) {
@@ -240,19 +273,69 @@ const planSelect = `SELECT p.id AS point_id, p.code, p.name,
 	COALESCE(pl.required, FALSE) AS required,
 	COALESCE(pl.yellow_minutes, 120) AS yellow_minutes,
 	COALESCE(pl.red_minutes, 240) AS red_minutes,
+	pl.template_id,
+	COALESCE(tpl.name, '') AS template_name,
+	COALESCE(tpl.mode, 'interval') AS mode,
 	COALESCE(pl.started_at, p.created_at) AS started_at,
 	(SELECT MAX(r.server_time) FROM patrol_record r WHERE r.point_id = p.id) AS last_punch_at
 	FROM patrol_point p LEFT JOIN patrol_plan pl ON pl.point_id = p.id
+	LEFT JOIN patrol_schedule_template tpl ON tpl.id = pl.template_id
 	LEFT JOIN wb_cloud_site s ON s.code = p.site_code`
 
-func (r *Repository) ListPlans(ctx context.Context) ([]Plan, error) {
+func (r *Repository) loadTemplateMap(ctx context.Context) (map[int64]ScheduleTemplate, error) {
+	templates, err := r.ListScheduleTemplates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]ScheduleTemplate, len(templates))
+	for _, tpl := range templates {
+		out[tpl.ID] = tpl
+	}
+	return out, nil
+}
+
+func (r *Repository) loadRecentRecordsByPoint(ctx context.Context, since time.Time) (map[int64][]time.Time, error) {
+	var rows []struct {
+		PointID    int64
+		ServerTime time.Time
+	}
+	if err := r.db.WithContext(ctx).Table("patrol_record").
+		Select("point_id, server_time").
+		Where("server_time >= ?", since).
+		Order("server_time ASC").
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[int64][]time.Time)
+	for _, row := range rows {
+		out[row.PointID] = append(out[row.PointID], row.ServerTime.In(patrolZone))
+	}
+	return out, nil
+}
+
+func (r *Repository) ListPlans(ctx context.Context, siteCode string) ([]Plan, error) {
 	rows := make([]Plan, 0)
-	if err := r.db.WithContext(ctx).Raw(planSelect + " ORDER BY p.code ASC").Scan(&rows).Error; err != nil {
+	query := planSelect
+	args := make([]any, 0, 1)
+	if trimmed := strings.TrimSpace(siteCode); trimmed != "" {
+		query += " WHERE p.site_code = ?"
+		args = append(args, trimmed)
+	}
+	query += " ORDER BY p.code ASC"
+	if err := r.db.WithContext(ctx).Raw(query, args...).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	tplMap, err := r.loadTemplateMap(ctx)
+	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
+	recentRecs, err := r.loadRecentRecordsByPoint(ctx, now.In(patrolZone).AddDate(0, 0, -8))
+	if err != nil {
+		return nil, err
+	}
 	for index := range rows {
-		applyPlanStatus(&rows[index], now)
+		applyPlanWithTemplate(&rows[index], now, tplMap, recentRecs[rows[index].PointID])
 	}
 	return rows, nil
 }
@@ -265,12 +348,90 @@ func (r *Repository) PlanByPointID(ctx context.Context, pointID int64) (Plan, er
 	if len(rows) == 0 {
 		return Plan{}, ErrNotFound
 	}
-	applyPlanStatus(&rows[0], time.Now())
+	tplMap, err := r.loadTemplateMap(ctx)
+	if err != nil {
+		return Plan{}, err
+	}
+	now := time.Now()
+	recentRecs, err := r.loadRecentRecordsByPoint(ctx, now.In(patrolZone).AddDate(0, 0, -8))
+	if err != nil {
+		return Plan{}, err
+	}
+	applyPlanWithTemplate(&rows[0], now, tplMap, recentRecs[rows[0].PointID])
 	return rows[0], nil
 }
 
-// UpsertPlan saves the reminder thresholds. Re-enabling a point restarts the
-// silence window so a disabled period never immediately raises an alert.
+// ListDashboard returns enabled patrol points with reminder status and today's punch count.
+func (r *Repository) ListDashboard(ctx context.Context, siteCode string, now time.Time) ([]DashboardPoint, error) {
+	localNow := now.In(patrolZone)
+	todayStart := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, patrolZone)
+	tomorrowStart := todayStart.AddDate(0, 0, 1)
+
+	query := `SELECT p.id AS point_id, p.code, p.name,
+		COALESCE(p.site_code, '') AS site_code, COALESCE(s.name, '') AS site_name,
+		COALESCE(p.photo_policy, 'none') AS photo_policy,
+		COALESCE(pl.required, FALSE) AS required,
+		COALESCE(pl.yellow_minutes, 120) AS yellow_minutes,
+		COALESCE(pl.red_minutes, 240) AS red_minutes,
+		pl.template_id,
+		COALESCE(tpl.name, '') AS template_name,
+		COALESCE(tpl.mode, 'interval') AS mode,
+		COALESCE(pl.started_at, p.created_at) AS started_at,
+		(SELECT MAX(r.server_time) FROM patrol_record r WHERE r.point_id = p.id) AS last_punch_at,
+		(SELECT COUNT(*) FROM patrol_record r WHERE r.point_id = p.id AND r.server_time >= ? AND r.server_time < ?) AS today_count
+		FROM patrol_point p LEFT JOIN patrol_plan pl ON pl.point_id = p.id
+		LEFT JOIN patrol_schedule_template tpl ON tpl.id = pl.template_id
+		LEFT JOIN wb_cloud_site s ON s.code = p.site_code
+		WHERE p.enabled = TRUE`
+	args := []any{todayStart, tomorrowStart}
+	if trimmed := strings.TrimSpace(siteCode); trimmed != "" {
+		query += " AND p.site_code = ?"
+		args = append(args, trimmed)
+	}
+	query += " ORDER BY p.code ASC"
+
+	rows := make([]DashboardPoint, 0)
+	if err := r.db.WithContext(ctx).Raw(query, args...).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	tplMap, err := r.loadTemplateMap(ctx)
+	if err != nil {
+		return nil, err
+	}
+	recentRecs, err := r.loadRecentRecordsByPoint(ctx, todayStart.AddDate(0, 0, -8))
+	if err != nil {
+		return nil, err
+	}
+	for index := range rows {
+		item := &rows[index]
+		item.PunchedToday = item.TodayCount > 0
+		plan := Plan{
+			PointID:       item.PointID,
+			PointEnabled:  true,
+			Required:      item.Required,
+			YellowMinutes: item.YellowMinutes,
+			RedMinutes:    item.RedMinutes,
+			TemplateID:    item.TemplateID,
+			TemplateName:  item.TemplateName,
+			Mode:          item.Mode,
+			StartedAt:     item.StartedAt,
+			LastPunchAt:   item.LastPunchAt,
+		}
+		applyPlanWithTemplate(&plan, now, tplMap, recentRecs[item.PointID])
+		item.Status = plan.Status
+		item.ElapsedMinutes = plan.ElapsedMinutes
+		item.YellowHours = plan.YellowHours
+		item.RedHours = plan.RedHours
+		item.YellowMinutes = plan.YellowMinutes
+		item.RedMinutes = plan.RedMinutes
+		item.YellowLeadMinutes = plan.YellowLeadMinutes
+		item.Mode = plan.Mode
+		item.WindowStatuses = plan.WindowStatuses
+	}
+	return rows, nil
+}
+
+// UpsertPlan saves the reminder thresholds and optional schedule template.
 func (r *Repository) UpsertPlan(ctx context.Context, pointID int64, in PlanUpdate, actor int64) (Plan, error) {
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var pointCount int64
@@ -280,18 +441,36 @@ func (r *Repository) UpsertPlan(ctx context.Context, pointID int64, in PlanUpdat
 		if pointCount == 0 {
 			return ErrNotFound
 		}
+		if in.TemplateID.Set && in.TemplateID.Value != nil && *in.TemplateID.Value > 0 {
+			var tplCount int64
+			if err := tx.Model(&ScheduleTemplate{}).Where("id = ?", *in.TemplateID.Value).Count(&tplCount).Error; err != nil {
+				return err
+			}
+			if tplCount == 0 {
+				return ErrNotFound
+			}
+		}
 		now := time.Now()
 		var existing struct {
-			Required  bool
-			StartedAt time.Time
+			Required   bool
+			StartedAt  time.Time
+			TemplateID *int64
 		}
-		findErr := tx.Table("patrol_plan").Select("required, started_at").Where("point_id = ?", pointID).Take(&existing).Error
+		findErr := tx.Table("patrol_plan").Select("required, started_at, template_id").Where("point_id = ?", pointID).Take(&existing).Error
+		var tplVal any
+		if in.TemplateID.Set {
+			if in.TemplateID.Value != nil && *in.TemplateID.Value > 0 {
+				tplVal = *in.TemplateID.Value
+			}
+		} else if findErr == nil && existing.TemplateID != nil {
+			tplVal = *existing.TemplateID
+		}
 		switch {
 		case errors.Is(findErr, gorm.ErrRecordNotFound):
 			if err := tx.Exec(`INSERT INTO patrol_plan
-				(point_id, required, yellow_minutes, red_minutes, started_at, updated_by, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?)`,
-				pointID, in.Required, in.YellowHours*60, in.RedHours*60, now, actor, now).Error; err != nil {
+				(point_id, required, yellow_minutes, red_minutes, template_id, started_at, updated_by, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				pointID, in.Required, in.YellowHours*60, in.RedHours*60, tplVal, now, actor, now).Error; err != nil {
 				return err
 			}
 		case findErr != nil:
@@ -302,9 +481,9 @@ func (r *Repository) UpsertPlan(ctx context.Context, pointID int64, in PlanUpdat
 				startedAt = now
 			}
 			if err := tx.Exec(`UPDATE patrol_plan
-				SET required = ?, yellow_minutes = ?, red_minutes = ?, started_at = ?, updated_by = ?, updated_at = ?
+				SET required = ?, yellow_minutes = ?, red_minutes = ?, template_id = ?, started_at = ?, updated_by = ?, updated_at = ?
 				WHERE point_id = ?`,
-				in.Required, in.YellowHours*60, in.RedHours*60, startedAt, actor, now, pointID).Error; err != nil {
+				in.Required, in.YellowHours*60, in.RedHours*60, tplVal, startedAt, actor, now, pointID).Error; err != nil {
 				return err
 			}
 		}
@@ -314,6 +493,32 @@ func (r *Repository) UpsertPlan(ctx context.Context, pointID int64, in PlanUpdat
 		return Plan{}, err
 	}
 	return r.PlanByPointID(ctx, pointID)
+}
+
+func applyPlanWithTemplate(plan *Plan, now time.Time, tplMap map[int64]ScheduleTemplate, recs []time.Time) {
+	plan.YellowLeadMinutes = 15
+	if plan.TemplateID != nil && *plan.TemplateID > 0 {
+		if tpl, ok := tplMap[*plan.TemplateID]; ok {
+			plan.TemplateName = tpl.Name
+			plan.Mode = tpl.Mode
+			plan.YellowLeadMinutes = tpl.YellowLeadMinutes
+			if tpl.Mode == "interval" {
+				plan.YellowMinutes = tpl.YellowMinutes
+				plan.RedMinutes = tpl.RedMinutes
+				applyPlanStatus(plan, now)
+				return
+			}
+			applyPlanStatus(plan, now)
+			if plan.PointEnabled && plan.Required {
+				eval := EvaluateWindowSchedule(now, plan.StartedAt, tpl, tpl.Windows, recs)
+				plan.Status = eval.Status
+				plan.WindowStatuses = eval.WindowStatuses
+			}
+			return
+		}
+	}
+	plan.Mode = "interval"
+	applyPlanStatus(plan, now)
 }
 
 func applyPlanStatus(plan *Plan, now time.Time) {
@@ -326,6 +531,12 @@ func applyPlanStatus(plan *Plan, now time.Time) {
 		elapsed = 0
 	}
 	plan.ElapsedMinutes = elapsed
+	if plan.YellowMinutes <= 0 {
+		plan.YellowMinutes = 120
+	}
+	if plan.RedMinutes <= plan.YellowMinutes {
+		plan.RedMinutes = plan.YellowMinutes + 60
+	}
 	plan.YellowHours = plan.YellowMinutes / 60
 	if plan.YellowHours < 1 {
 		plan.YellowHours = 1
@@ -339,13 +550,340 @@ func applyPlanStatus(plan *Plan, now time.Time) {
 		return
 	}
 	switch {
-	case elapsed >= int64(plan.RedHours)*60:
+	case elapsed >= int64(plan.RedMinutes):
 		plan.Status = "red"
-	case elapsed >= int64(plan.YellowHours)*60:
+	case elapsed >= int64(plan.YellowMinutes):
 		plan.Status = "yellow"
 	default:
 		plan.Status = "normal"
 	}
+}
+
+func (r *Repository) ListScheduleTemplates(ctx context.Context) ([]ScheduleTemplate, error) {
+	templates := make([]ScheduleTemplate, 0)
+	if err := r.db.WithContext(ctx).Order("id ASC").Find(&templates).Error; err != nil {
+		return nil, err
+	}
+	windows := make([]ScheduleWindow, 0)
+	if err := r.db.WithContext(ctx).Order("template_id ASC, sort_order ASC, id ASC").Find(&windows).Error; err != nil {
+		return nil, err
+	}
+	winMap := make(map[int64][]ScheduleWindow)
+	for _, w := range windows {
+		winMap[w.TemplateID] = append(winMap[w.TemplateID], w)
+	}
+	for i := range templates {
+		if list, ok := winMap[templates[i].ID]; ok {
+			templates[i].Windows = list
+		} else {
+			templates[i].Windows = []ScheduleWindow{}
+		}
+	}
+	return templates, nil
+}
+
+func (r *Repository) CreateScheduleTemplate(ctx context.Context, in ScheduleTemplateInput, actor int64) (ScheduleTemplate, error) {
+	var createdID int64
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		enabled := true
+		if in.Enabled != nil {
+			enabled = *in.Enabled
+		}
+		tpl := ScheduleTemplate{
+			Name:              in.Name,
+			Mode:              in.Mode,
+			Weekdays:          in.Weekdays,
+			YellowLeadMinutes: in.YellowLeadMinutes,
+			YellowMinutes:     in.YellowMinutes,
+			RedMinutes:        in.RedMinutes,
+			Enabled:           enabled,
+			CreatedBy:         actor,
+		}
+		if err := tx.Create(&tpl).Error; err != nil {
+			return err
+		}
+		for idx, w := range in.Windows {
+			win := ScheduleWindow{
+				TemplateID:  tpl.ID,
+				Name:        w.Name,
+				StartMinute: w.StartMinute,
+				EndMinute:   w.EndMinute,
+				SortOrder:   idx + 1,
+			}
+			if err := tx.Create(&win).Error; err != nil {
+				return err
+			}
+		}
+		createdID = tpl.ID
+		return nil
+	})
+	if err != nil {
+		return ScheduleTemplate{}, err
+	}
+	return r.scheduleTemplateByID(ctx, createdID)
+}
+
+func (r *Repository) UpdateScheduleTemplate(ctx context.Context, id int64, in ScheduleTemplateInput) (ScheduleTemplate, error) {
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var count int64
+		if err := tx.Model(&ScheduleTemplate{}).Where("id = ?", id).Count(&count).Error; err != nil {
+			return err
+		}
+		if count == 0 {
+			return ErrNotFound
+		}
+		enabled := true
+		if in.Enabled != nil {
+			enabled = *in.Enabled
+		}
+		if err := tx.Model(&ScheduleTemplate{}).Where("id = ?", id).Updates(map[string]any{
+			"name":                in.Name,
+			"mode":                in.Mode,
+			"weekdays":            in.Weekdays,
+			"yellow_lead_minutes": in.YellowLeadMinutes,
+			"yellow_minutes":      in.YellowMinutes,
+			"red_minutes":         in.RedMinutes,
+			"enabled":             enabled,
+			"updated_at":          time.Now(),
+		}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("template_id = ?", id).Delete(&ScheduleWindow{}).Error; err != nil {
+			return err
+		}
+		for idx, w := range in.Windows {
+			win := ScheduleWindow{
+				TemplateID:  id,
+				Name:        w.Name,
+				StartMinute: w.StartMinute,
+				EndMinute:   w.EndMinute,
+				SortOrder:   idx + 1,
+			}
+			if err := tx.Create(&win).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return ScheduleTemplate{}, err
+	}
+	return r.scheduleTemplateByID(ctx, id)
+}
+
+func (r *Repository) scheduleTemplateByID(ctx context.Context, id int64) (ScheduleTemplate, error) {
+	var tpl ScheduleTemplate
+	if err := r.db.WithContext(ctx).Where("id = ?", id).Take(&tpl).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ScheduleTemplate{}, ErrNotFound
+		}
+		return ScheduleTemplate{}, err
+	}
+	windows := make([]ScheduleWindow, 0)
+	if err := r.db.WithContext(ctx).Where("template_id = ?", id).Order("sort_order ASC, id ASC").Find(&windows).Error; err != nil {
+		return ScheduleTemplate{}, err
+	}
+	tpl.Windows = windows
+	return tpl, nil
+}
+
+func (r *Repository) DeleteScheduleTemplate(ctx context.Context, id int64) error {
+	res := r.db.WithContext(ctx).Where("id = ?", id).Delete(&ScheduleTemplate{})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *Repository) BindTemplatePoints(ctx context.Context, templateID int64, pointIDs []int64, required bool, actor int64) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var tplCount int64
+		if err := tx.Model(&ScheduleTemplate{}).Where("id = ?", templateID).Count(&tplCount).Error; err != nil {
+			return err
+		}
+		if tplCount == 0 {
+			return ErrNotFound
+		}
+		now := time.Now()
+		for _, pid := range pointIDs {
+			var pCount int64
+			if err := tx.Model(&Point{}).Where("id = ?", pid).Count(&pCount).Error; err != nil {
+				return err
+			}
+			if pCount == 0 {
+				continue
+			}
+			if err := tx.Exec(`INSERT INTO patrol_plan (point_id, required, yellow_minutes, red_minutes, template_id, started_at, updated_by, updated_at)
+				VALUES (?, ?, 120, 240, ?, ?, ?, ?)
+				ON CONFLICT (point_id) DO UPDATE SET
+				  required = EXCLUDED.required,
+				  template_id = EXCLUDED.template_id,
+				  updated_by = EXCLUDED.updated_by,
+				  updated_at = EXCLUDED.updated_at`,
+				pid, required, templateID, now, actor, now).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (r *Repository) StatsAndMissed(ctx context.Context, fromDay, toDay time.Time, siteCode string, now time.Time) (StatsSummary, []MissedItem, error) {
+	plans, err := r.ListPlans(ctx, siteCode)
+	if err != nil {
+		return StatsSummary{}, nil, err
+	}
+	tplMap, err := r.loadTemplateMap(ctx)
+	if err != nil {
+		return StatsSummary{}, nil, err
+	}
+	toEnd := toDay.AddDate(0, 0, 1)
+	queryEnd := toEnd.AddDate(0, 0, 1) // Extend to cover overnight windows on the final day.
+	recQuery := r.db.WithContext(ctx).Model(&Record{}).
+		Where("server_time >= ? AND server_time < ?", fromDay, queryEnd)
+	if trimmed := strings.TrimSpace(siteCode); trimmed != "" {
+		recQuery = recQuery.Where("site_code = ?", trimmed)
+	}
+	var records []Record
+	if err := recQuery.Order("server_time ASC").Find(&records).Error; err != nil {
+		return StatsSummary{}, nil, err
+	}
+
+	recordsByPoint := make(map[int64][]time.Time)
+	dailyMap := make(map[string]*DailyStat)
+	var actualCount int64
+	var abnormalCount int64
+	for _, rec := range records {
+		localTime := rec.ServerTime.In(patrolZone)
+		recordsByPoint[rec.PointID] = append(recordsByPoint[rec.PointID], localTime)
+		if !rec.ServerTime.Before(toEnd) {
+			continue
+		}
+		actualCount++
+		dayKey := localTime.Format("2006-01-02")
+		ds, ok := dailyMap[dayKey]
+		if !ok {
+			ds = &DailyStat{Date: dayKey}
+			dailyMap[dayKey] = ds
+		}
+		ds.ActualCount++
+		if rec.IsAbnormal {
+			ds.AbnormalCount++
+			abnormalCount++
+		}
+	}
+
+	contexts := make([]PointScheduleContext, 0, len(plans))
+	for _, p := range plans {
+		if !p.PointEnabled {
+			continue
+		}
+		var tplPtr *ScheduleTemplate
+		var wins []ScheduleWindow
+		if p.TemplateID != nil {
+			if tpl, ok := tplMap[*p.TemplateID]; ok {
+				copyTpl := tpl
+				tplPtr = &copyTpl
+				wins = tpl.Windows
+			}
+		}
+		contexts = append(contexts, PointScheduleContext{
+			PointID:   p.PointID,
+			PointCode: p.Code,
+			PointName: p.Name,
+			SiteCode:  p.SiteCode,
+			SiteName:  p.SiteName,
+			StartedAt: p.StartedAt,
+			Required:  p.Required,
+			Template:  tplPtr,
+			Windows:   wins,
+		})
+	}
+
+	expected, missed := ComputeWindowStats(fromDay, toDay, now, contexts, recordsByPoint)
+	actual := actualCount
+	missedCount := int64(len(missed))
+	rate := 100.0
+	if expected > 0 {
+		done := expected - missedCount
+		if done < 0 {
+			done = 0
+		}
+		rate = float64(done*1000/expected) / 10.0
+	}
+
+	trend := make([]DailyStat, 0)
+	for d := fromDay; !d.After(toDay); d = d.AddDate(0, 0, 1) {
+		key := d.Format("2006-01-02")
+		if ds, ok := dailyMap[key]; ok {
+			trend = append(trend, *ds)
+		} else {
+			trend = append(trend, DailyStat{Date: key})
+		}
+	}
+
+	return StatsSummary{
+		ExpectedCount:  expected,
+		ActualCount:    actual,
+		MissedCount:    missedCount,
+		ComplianceRate: rate,
+		AbnormalCount:  abnormalCount,
+		DailyTrend:     trend,
+	}, missed, nil
+}
+
+func (r *Repository) RouteTimeline(ctx context.Context, dayStart time.Time, userID int64, siteCode string) ([]TimelineNode, error) {
+	dayEnd := dayStart.AddDate(0, 0, 1)
+	query := r.db.WithContext(ctx).Model(&Record{}).
+		Where("server_time >= ? AND server_time < ?", dayStart, dayEnd)
+	if userID > 0 {
+		query = query.Where("user_id = ?", userID)
+	}
+	if trimmed := strings.TrimSpace(siteCode); trimmed != "" {
+		query = query.Where("site_code = ?", trimmed)
+	}
+	var rows []Record
+	if err := query.Order("server_time ASC, id ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	nodes := make([]TimelineNode, 0, len(rows))
+	lastByUser := make(map[int64]time.Time)
+	for _, rec := range rows {
+		var dur *int64
+		if prevTime, ok := lastByUser[rec.UserID]; ok {
+			mins := int64(rec.ServerTime.Sub(prevTime).Minutes())
+			if mins < 0 {
+				mins = 0
+			}
+			dur = &mins
+		}
+		lastByUser[rec.UserID] = rec.ServerTime
+		photoIDs := []int64(rec.PhotoFileIDs)
+		if photoIDs == nil {
+			photoIDs = []int64{}
+		}
+		nodes = append(nodes, TimelineNode{
+			RecordID:                rec.ID,
+			PointID:                 rec.PointID,
+			PointCode:               rec.PointCode,
+			PointName:               rec.PointName,
+			SiteCode:                rec.SiteCode,
+			SiteName:                rec.SiteName,
+			UserName:                rec.UserName,
+			ServerTime:              rec.ServerTime,
+			LocationStatus:          rec.LocationStatus,
+			Latitude:                rec.Latitude,
+			Longitude:               rec.Longitude,
+			IsAbnormal:              rec.IsAbnormal,
+			Remark:                  rec.Remark,
+			PhotoFileIDs:            photoIDs,
+			DurationFromPrevMinutes: dur,
+		})
+	}
+	return nodes, nil
 }
 
 // ReplaceTag binds a replacement physical tag to an existing point and keeps
@@ -412,4 +950,60 @@ func (r *Repository) DeletePoint(ctx context.Context, id int64) error {
 		}
 		return tx.Where("id = ?", id).Delete(&Point{}).Error
 	})
+}
+
+func normalizePhotoPolicy(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "none", "optional", "required":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return ""
+	}
+}
+
+func (r *Repository) ValidatePatrolPhotoIDs(ctx context.Context, ids []int64) (bool, error) {
+	if len(ids) == 0 {
+		return true, nil
+	}
+	unique := make(map[int64]struct{}, len(ids))
+	deduped := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			return false, nil
+		}
+		if _, ok := unique[id]; !ok {
+			unique[id] = struct{}{}
+			deduped = append(deduped, id)
+		}
+	}
+	var count int64
+	err := r.db.WithContext(ctx).Table("sys_file").
+		Where("id IN ? AND business_module = 'patrol' AND status = 1 AND deleted = 0", deduped).
+		Count(&count).Error
+	if err != nil {
+		return false, err
+	}
+	return count == int64(len(deduped)), nil
+}
+
+func (r *Repository) CanAccessPatrolPhoto(ctx context.Context, userID int64, fileID int64) (bool, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Raw(`SELECT COUNT(*) FROM patrol_record
+		WHERE user_id = ? AND photo_file_ids @> ?::jsonb`,
+		userID, fmt.Sprintf("[%d]", fileID)).Scan(&count).Error
+	if err != nil {
+		return false, err
+	}
+	if count > 0 {
+		return true, nil
+	}
+	// Also allow the uploader who created the file before or during punch retry.
+	var auditCount int64
+	err = r.db.WithContext(ctx).Table("sys_file").
+		Where("id = ? AND business_module = 'patrol' AND status = 1 AND deleted = 0", fileID).
+		Count(&auditCount).Error
+	if err != nil || auditCount == 0 {
+		return false, err
+	}
+	return false, nil
 }

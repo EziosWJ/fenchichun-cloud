@@ -49,6 +49,10 @@ export const paths = Object.freeze({
   financeReports: '/finance/reports',
   financeWorkflow: '/finance/workflow',
   financeMaster: '/finance/master',
+  patrolDashboard: '/patrol/dashboard',
+  patrolConfig: '/patrol/config',
+  patrolRecords: '/patrol/records',
+  patrolTimeline: '/patrol/timeline',
   accountProfile: '/account/profile',
   changePassword: '/account/change-password',
 });

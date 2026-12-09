@@ -159,7 +159,7 @@ func main() {
 		MiniProgram:  miniprogram.NewHandler(miniprogram.NewService(miniprogram.NewRepository(database.GORM))),
 		Weighbridge:  weighbridge.NewHandler(weighService),
 		Outbound:     grainoutbound.NewHandler(database.GORM),
-		Patrol:       patrol.NewHandler(database.GORM),
+		Patrol:       patrol.NewHandler(database.GORM).WithFileService(fileService),
 		Workflow:     workflow.NewHandler(workflowService),
 		Finance:      finance.NewHandler(financeService),
 	})
