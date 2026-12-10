@@ -135,20 +135,30 @@ curl -s http://127.0.0.1:8100/ready
 
 ### 地磅读数
 
-云端通过 SSH 反向隧道读取厂端地磅：
+云端通过 EasyTier `wangjian-net` 直连厂端地磅，不再使用 SSH 反向隧道：
 
-- 厂端服务：`fcc-scale-tunnel.service`
-  - `127.0.0.1:18900`（云端）→ `127.0.0.1:80`（厂端 API）
-  - 使用受限密钥 `/home/hp/.ssh/fcc-scale-tunnel`
+- 厂端 `easytier-core.service`：`10.126.126.2/24`，初始节点 `tcp://82.157.101.92:11010`
+  - 已固定为静态地址：`ET_IPV4=10.126.126.2/24`，不再使用 `--dhcp`
+  - systemd drop-in：`/etc/systemd/system/easytier-core.service.d/static-ip.conf`
+- 云端 `easytier-core-wangjian-gw.service`
+  - 实例名 `wangjian-gw`，TUN `wjtun`
+  - 虚拟地址 `10.126.126.253/24`
+  - 初始节点 `tcp://82.157.101.92:11010`
+  - 明细路由：`10.126.126.2/32 dev wjtun`
+  - 整段路由 `10.126.126.0/24 dev wjtun metric 500`，ty 网络 `tun0` 使用 `metric 100` 优先
 - 云端服务 drop-in：`/etc/systemd/system/fenchichun.service.d/weighbridge.conf`
-  - `WEIGHBRIDGE_API_URL=http://127.0.0.1:18900/api`
+  - `WEIGHBRIDGE_API_URL=http://10.126.126.2/api`
+
+注意：云端 `10.126.126.254` 已被 ty 网络网关 `easytier-core-tygw.service` 占用，不能重复使用；`wangjian-net` 网关使用 `.253`，并只给厂端 `.2` 加 `/32` 明细路由，避免影响 ty 网络。EasyTier 会把 `/32` 虚拟地址规范回 `/24`，因此需要用路由 metric 而不是修改地址前缀来处理重叠网段。
 
 验证：
 
 ```bash
 ssh ubuntu@82.157.101.92 \
-  'curl -sS http://127.0.0.1:18900/api/weighing/scales/WB01/device'
+  'curl -sS http://10.126.126.2/api/weighing/scales/WB01/device'
 ```
+
+原厂端反向隧道 `fcc-scale-tunnel.service` 已停止并禁用。若直连异常需要临时回退，可重新启用该服务，并把云端 `WEIGHBRIDGE_API_URL` 改回 `http://127.0.0.1:18900/api`。
 
 ### 扫码枪
 
