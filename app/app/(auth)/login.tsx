@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Lock, Server, User } from 'lucide-react-native';
+import { isDriverWeb } from '@/config/deploy';
 import { env } from '@/config/env';
 import { useThemeColors } from '@/design-system';
 import { Button, Card, Input, Text } from '@/components/ui';
@@ -115,17 +116,19 @@ export default function LoginScreen() {
             <SafeAreaView edges={['top']}>
               <PageContainer maxWidth="form" className="pt-3">
                 <View className="flex-row justify-end">
-                  <Pressable
-                    onPress={handleOpenServerModal}
-                    accessibilityRole="button"
-                    accessibilityLabel="打开服务器地址设置"
-                    className="min-h-[36px] flex-row items-center gap-1.5 rounded-full bg-brand-foreground/15 px-3 py-1.5 active:bg-brand-foreground/25"
-                  >
-                    <Server size={14} color={colors.brandForeground} />
-                    <Text variant="caption" tone="brand-foreground" className="font-medium">
-                      服务设置
-                    </Text>
-                  </Pressable>
+                  {!isDriverWeb ? (
+                    <Pressable
+                      onPress={handleOpenServerModal}
+                      accessibilityRole="button"
+                      accessibilityLabel="打开服务器地址设置"
+                      className="min-h-[36px] flex-row items-center gap-1.5 rounded-full bg-brand-foreground/15 px-3 py-1.5 active:bg-brand-foreground/25"
+                    >
+                      <Server size={14} color={colors.brandForeground} />
+                      <Text variant="caption" tone="brand-foreground" className="font-medium">
+                        服务设置
+                      </Text>
+                    </Pressable>
+                  ) : null}
                 </View>
 
                 <View className="mb-2 mt-6">
@@ -148,7 +151,9 @@ export default function LoginScreen() {
                     </View>
                   </View>
                   <Text variant="body-sm" className="mt-3 text-brand-foreground/80">
-                    厂区作业、过磅台账与费用审批，一个账号通行
+                    {isDriverWeb
+                      ? '酒糟过磅 · 无需下载 App，手机浏览器直接使用'
+                      : '厂区作业、过磅台账与费用审批，一个账号通行'}
                   </Text>
                 </View>
               </PageContainer>
@@ -160,10 +165,12 @@ export default function LoginScreen() {
             <Card className="gap-4 rounded-2xl p-5">
               <View className="mb-1">
                 <Text variant="title-sm" className="font-semibold">
-                  员工登录
+                  {isDriverWeb ? '酒糟客户登录' : '员工登录'}
                 </Text>
                 <Text variant="caption" tone="secondary" className="mt-1">
-                  请使用公司分配的员工账号和密码
+                  {isDriverWeb
+                    ? '请使用酒糟过磅账号和密码登录'
+                    : '请使用公司分配的员工账号和密码'}
                 </Text>
               </View>
 
@@ -241,7 +248,9 @@ export default function LoginScreen() {
 
             <SafeAreaView edges={['bottom']} className="mt-auto items-center pt-8">
               <Text variant="caption" tone="tertiary">
-                {`汾池春酒业 · 内部办公系统 · v${env.appVersion}`}
+                {isDriverWeb
+                  ? `汾池春酒业 · 酒糟过磅网页版 · v${env.appVersion}`
+                  : `汾池春酒业 · 内部办公系统 · v${env.appVersion}`}
               </Text>
             </SafeAreaView>
           </PageContainer>

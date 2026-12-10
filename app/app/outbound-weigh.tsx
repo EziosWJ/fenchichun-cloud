@@ -3,6 +3,8 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  Modal,
+  Platform,
   Pressable,
   ScrollView,
   View,
@@ -20,8 +22,9 @@ import {
   User,
   UserRound,
 } from 'lucide-react-native';
+import { isDriverWeb } from '@/config/deploy';
 import { useThemeColors } from '@/design-system';
-import { Button, Separator, Text } from '@/components/ui';
+import { Button, cn, Separator, Text } from '@/components/ui';
 import { PageHeader, ScreenScaffold, StatusBadge } from '@/components/shared';
 import { OutboundTabBar, type OutboundTabItem } from '@/components/navigation';
 import {
@@ -81,7 +84,7 @@ export default function OutboundWeighScreen() {
   const { isOffline } = useNetworkStatus();
   const user = useAuthStore((state) => state.user);
 
-  const isDriverOnly = useMemo(() => isOutboundOnlyUser(user), [user]);
+  const isDriverOnly = useMemo(() => isDriverWeb || isOutboundOnlyUser(user), [user]);
   const outboundTabs = useMemo<OutboundTabItem<OutboundTab>[]>(() => {
     const items: OutboundTabItem<OutboundTab>[] = [
       { key: 'weigh', label: '过磅', icon: Scale },
@@ -119,6 +122,15 @@ export default function OutboundWeighScreen() {
   const [qrExpiring, setQrExpiring] = useState(false);
 
   const [noticeBanner, setNoticeBanner] = useState('');
+
+  // react-native-web 的 Alert.alert 是空实现，Web 下改用页面内提示。
+  const showOperationError = useCallback((title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      setNoticeBanner(`${title}：${message}`);
+      return;
+    }
+    Alert.alert(title, message);
+  }, []);
 
   // 完成态内嵌打印摘要
   const [completionPrintStatus, setCompletionPrintStatus] = useState<OutboundPrintStatus | null>(null);
@@ -378,9 +390,9 @@ export default function OutboundWeighScreen() {
     } catch (err) {
       clearQRRefreshWait();
       setBusy(false);
-      Alert.alert('刷新失败', normalizeApiError(err).message);
+      showOperationError('刷新失败', normalizeApiError(err).message);
     }
-  }, [applyCurrent, applyLocalHold, clearQRRefreshWait, setQrFromServer]);
+  }, [applyCurrent, applyLocalHold, clearQRRefreshWait, setQrFromServer, showOperationError]);
 
   const refreshWeight = useCallback(async () => {
     try {
@@ -613,10 +625,6 @@ export default function OutboundWeighScreen() {
 
   const handleRequestSecond = () => {
     if (busy || !current || current.status !== 'first_recorded') return;
-    if (!admitted) {
-      setNoticeBanner('回磅前请重新扫描称重二维码');
-      return;
-    }
     if (hold && hold.active && !hold.mine) {
       setNoticeBanner(holdText || '称重台使用中');
       return;
@@ -681,7 +689,7 @@ export default function OutboundWeighScreen() {
     } catch (err) {
       setBusy(false);
       setConfirmKind(null);
-      Alert.alert('操作未完成', normalizeApiError(err).message);
+      showOperationError('操作未完成', normalizeApiError(err).message);
       void refreshCurrent();
     } finally {
       setConfirmLoading(false);
@@ -760,7 +768,7 @@ export default function OutboundWeighScreen() {
 
   const hasPendingQr = Boolean(qr && !qrExpired);
   const hasActiveWeighing = Boolean(current && !TERMINAL_STATUSES.has(current.status));
-  const noticeWarning = noticeBanner.includes('过期') || noticeBanner.includes('终止');
+  const noticeWarning = /过期|终止|失败|未完成|不可用/.test(noticeBanner);
 
   return (
     <ScreenScaffold
@@ -822,23 +830,6 @@ export default function OutboundWeighScreen() {
               </Text>
             </View>
           </View>
-
-          {noticeBanner ? (
-            <View
-              className={noticeWarning
-                ? 'flex-row items-center justify-between gap-2 rounded-xl border border-warning-border bg-warning-subtle px-3.5 py-2.5'
-                : 'flex-row items-center justify-between gap-2 rounded-xl border border-info-border bg-info-subtle px-3.5 py-2.5'}
-            >
-              <Text variant="body-sm" tone={noticeWarning ? 'warning' : 'info'} className="flex-1">
-                {noticeBanner}
-              </Text>
-              <Pressable onPress={() => setNoticeBanner('')} hitSlop={8}>
-                <Text variant="caption" tone={noticeWarning ? 'warning' : 'info'}>
-                  知道了
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
 
           {/* 实时地磅读数卡（完成态与入场二维码态隐藏） */}
           {!(current && current.status === 'completed') && !admissionVisible ? (
@@ -1116,8 +1107,23 @@ export default function OutboundWeighScreen() {
                   首磅已确认
                 </Text>
               </View>
+
+              <View className="flex-row items-center justify-between rounded-xl border border-border bg-surface-secondary px-4 py-3">
+                <Text variant="body-sm" tone="secondary">
+                  {current.source === 'mobile_direct' ? '首磅毛重' : '首磅皮重'}
+                </Text>
+                <View className="flex-row items-baseline gap-1">
+                  <Text variant="title" tabular className="font-bold text-brand-text">
+                    {formatOutboundWeight(current.firstWeightMilliTonne)}
+                  </Text>
+                  <Text variant="body-sm" tone="secondary">
+                    吨
+                  </Text>
+                </View>
+              </View>
+
               <Text variant="body-sm" tone="secondary">
-                已扫码 · 请装货后回磅，上方显示当前地磅读数。
+                首磅重量已锁定，请装货后点击“回磅”生成回磅二维码。
               </Text>
               {current.expiresAt ? (
                 <Text variant="caption" tone="secondary">
@@ -1159,6 +1165,39 @@ export default function OutboundWeighScreen() {
           )}
         </ScrollView>
       )}
+
+      {/* 提示消息统一改为弹窗，避免占用司机/车牌下方的页面空间。 */}
+      <Modal
+        visible={Boolean(noticeBanner)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setNoticeBanner('')}
+      >
+        <View className="flex-1 items-center justify-center bg-black/50 px-5">
+          <View
+            className={cn(
+              'w-full max-w-form rounded-2xl border bg-surface-elevated p-5',
+              noticeWarning ? 'border-warning-border' : 'border-info-border',
+            )}
+          >
+            <Text variant="title-sm" className="font-semibold">
+              {noticeWarning ? '提示' : '通知'}
+            </Text>
+            <Text
+              variant="body-sm"
+              tone={noticeWarning ? 'warning' : 'secondary'}
+              className="mt-2"
+            >
+              {noticeBanner}
+            </Text>
+            <Button
+              label="知道了"
+              className="mt-5"
+              onPress={() => setNoticeBanner('')}
+            />
+          </View>
+        </View>
+      </Modal>
 
       <PrintDialog
         visible={printDialog.visible}

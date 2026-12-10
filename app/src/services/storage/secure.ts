@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { getWebLocalStorage } from './web';
 
 const memoryStore = new Map<string, string>();
 
@@ -15,6 +16,14 @@ async function loadSecureStore() {
 
 export const secureStorage = {
   async getItem(key: string): Promise<string | null> {
+    const web = getWebLocalStorage();
+    if (web) {
+      try {
+        return web.getItem(key);
+      } catch {
+        return memoryStore.get(key) ?? null;
+      }
+    }
     const mod = await loadSecureStore();
     if (!mod) {
       return memoryStore.get(key) ?? null;
@@ -28,6 +37,15 @@ export const secureStorage = {
 
   async setItem(key: string, value: string): Promise<void> {
     memoryStore.set(key, value);
+    const web = getWebLocalStorage();
+    if (web) {
+      try {
+        web.setItem(key, value);
+      } catch {
+        // 浏览器禁用存储时继续用内存
+      }
+      return;
+    }
     const mod = await loadSecureStore();
     if (!mod) return;
     try {
@@ -39,6 +57,15 @@ export const secureStorage = {
 
   async removeItem(key: string): Promise<void> {
     memoryStore.delete(key);
+    const web = getWebLocalStorage();
+    if (web) {
+      try {
+        web.removeItem(key);
+      } catch {
+        // 忽略删除异常
+      }
+      return;
+    }
     const mod = await loadSecureStore();
     if (!mod) return;
     try {

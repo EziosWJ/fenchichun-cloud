@@ -1,4 +1,6 @@
 import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+import { isDriverWeb } from './deploy';
 
 export type AppEnvironment = 'development' | 'staging' | 'production';
 
@@ -23,7 +25,16 @@ function readDefaultBaseUrl(): string {
     (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) ??
     '';
   const trimmed = raw.trim();
-  return trimmed ? normalizeBaseUrl(trimmed) : DEFAULT_DEV_BASE_URL;
+  if (trimmed) {
+    return normalizeBaseUrl(trimmed);
+  }
+
+  // 司机 Web 端默认同源：本地代理、独立域名和 Caddy 反代都走当前域名下的 /api。
+  if (isDriverWeb && Platform.OS === 'web' && typeof window !== 'undefined') {
+    return normalizeBaseUrl(window.location.origin);
+  }
+
+  return DEFAULT_DEV_BASE_URL;
 }
 
 export function normalizeBaseUrl(url: string): string {
