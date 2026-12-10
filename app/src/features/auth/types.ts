@@ -3,6 +3,11 @@ export interface LoginInput {
   password: string;
 }
 
+export interface ChangePasswordInput {
+  oldPassword: string;
+  newPassword: string;
+}
+
 export interface LoginResult {
   tokenName: string;
   tokenValue: string;
