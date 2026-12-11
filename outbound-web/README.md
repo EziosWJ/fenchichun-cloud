@@ -20,50 +20,36 @@
 outbound-web :8091
   → 云端 API :8101 /web/weight
   → 厂端 weigh-bridge API :8900
-  → 真实 Agent（task agent）
-  → 原有独立 D12 模拟器虚拟串口 /dev/pts/N（控制页 :8095）
+  → device:lab 开发 Agent（联调台 :8093）
+  → D12 虚拟串口 /dev/pts/N 与车牌识别模拟
 ```
 
-### 1. 厂端 weigh-bridge 与原有 D12 仪表模拟器
+### 1. 厂端 weigh-bridge 与设备联调台
 
 ```bash
 cd /home/rfv159/projectcode/weigh-bridge
 task api          # 厂端 API：:8900
 task web          # 厂端工作台：:5174（可选）
-task device:d12 -- --listen 127.0.0.1:8095
+task device:lab   # 设备联调台：:8093（D12 串口 + 车牌模拟 + 开发 Agent）
 ```
 
-`task device:d12` 是项目原有的独立 D12 仪表模拟器，不是本次新开发的页面。启动日志会打印实际虚拟串口，例如：
+`task device:lab` 会在同一个进程里提供 D12 虚拟串口和车牌识别模拟，并自动用临时 `agent.env` 与状态目录启动开发 Agent，页面地址 <http://127.0.0.1:8093>。联调台每次启动会打印实际虚拟串口，例如：
 
 ```text
-D12 虚拟串口：/dev/pts/10
-控制页：http://127.0.0.1:8095
-```
-
-把该串口写入根目录 `agent.env`（该文件已被 git 忽略），再启动真实 Agent：
-
-```dotenv
-WEIGHBRIDGE_SERVER_URL="http://127.0.0.1:8900"
-WEIGHBRIDGE_SERIAL_PORT="/dev/pts/10"
-WEIGHBRIDGE_SERIAL_BAUD=9600
-WEIGHBRIDGE_PRINT_QUEUE=""
-```
-
-```bash
-# 仍在 weigh-bridge 仓库根目录
-task agent
+设备联调台 http://127.0.0.1:8093
+INFO printer Agent connected queue="" scale=WB01 agent=agent-WB01 serial=/dev/pts/10
 ```
 
 启动后：
 
-- D12 控制页：<http://127.0.0.1:8095>
-- 页面显示串口读取端已打开、发送帧计数增长
-- 不要同时启动 `agent-mock` 或 `device:lab`，同一地磅只能有一个 Agent 在线
+- 联调台页面显示 Agent 已连接、串口读取端已打开
+- 不要同时启动 `agent-mock`、`task agent` 或 `task device:d12`，同一地磅只能有一个 Agent 在线
+- 根目录 `agent.env` 无需预先配置
 
 设置稳定重量：
 
 ```bash
-curl -s -X POST http://127.0.0.1:8095/api/control \
+curl -s -X POST http://127.0.0.1:8093/d12/api/control \
   -H 'Content-Type: application/json' \
   -d '{"action":"set_weight","weight":"9.500"}'
 ```
@@ -71,14 +57,20 @@ curl -s -X POST http://127.0.0.1:8095/api/control \
 模拟上磅波动后稳定：
 
 ```bash
-curl -s -X POST http://127.0.0.1:8095/api/control \
+curl -s -X POST http://127.0.0.1:8093/d12/api/control \
   -H 'Content-Type: application/json' \
   -d '{"action":"up","weight":"31.500"}'
 ```
 
-`set_weight` 立即稳定；`up` 约 4 秒后稳定；`down` 回零。
+上报车牌识别：
 
-> `task device:lab`（控制页 `:8093`）是原有的设备联调台，会把 D12、摄像头和真实 Agent 包在一起；本地方案使用上面的独立 D12 页面，以保持和现场 Agent 读取仪表串口一致的链路。
+```bash
+curl -s -X POST http://127.0.0.1:8093/camera/api/control \
+  -H 'Content-Type: application/json' \
+  -d '{"action":"report_plate","plate":"晋A12345"}'
+```
+
+`set_weight` 立即稳定；`up` 约 4 秒后稳定；`down` 回零。也可以直接在联调台页面上输入重量和车牌操作。
 
 ### 2. 本地云端 API
 
@@ -116,7 +108,7 @@ curl -s http://127.0.0.1:8101/api/v1/grain-outbound/web/weight \
   -H 'Authorization: Bearer <token>'
 ```
 
-返回的 `weightMilliTonne` 应与 D12 控制页重量一致；此时 `mock` 应为 `false`。
+返回的 `weightMilliTonne` 应与联调台页面重量一致；此时 `mock` 应为 `false`。
 
 ### 3. 独立网页
 
@@ -146,7 +138,7 @@ cd /home/rfv159/projectcode/weigh-bridge/server
 go build -trimpath -o ../bin/weighbridge-serial-agent ./cmd/serial-agent
 ```
 
-真实称重链路验证：选车牌/客户 → 页面显示 D12 重量 → 生成首磅码 → 点“本地模拟厂端扫码”或让真实扫码枪扫码 → 首磅成功 → 在 D12 控制页把重量改到更大值 → 生成回磅码 → 扫码 → 完成页显示净重和磅单。
+真实称重链路验证：在联调台选择或上报车牌 → 选客户 → 页面显示地磅重量 → 生成首磅码 → 点“本地模拟厂端扫码”或让真实扫码枪扫码 → 首磅成功 → 在联调台把重量改到更大值 → 生成回磅码 → 扫码 → 完成页显示净重和磅单。
 
 > 注意：`outbound-web` 的开发代理默认指向 `:8101`。生产部署时网页与云端 API 同源，由 Caddy 把 `/api` 反代到 `:8100`，不需要这个代理。
 

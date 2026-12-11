@@ -100,7 +100,7 @@ task db:check     # 后端检查及 PostgreSQL 集成检查
 
 Windows、Linux 和 macOS 使用相同命令；Docker Desktop 仅在运行 Docker 或集成测试时需要。
 
-酒糟过磅完整本地链路（含原有 D12 仪表模拟器）：在 `weigh-bridge` 运行 `task api`，再运行 `task device:d12 -- --listen 127.0.0.1:8095`，把日志中的 `/dev/pts/N` 写入 `agent.env` 后运行 `task agent`；在 `fenchichun-cloud` 运行 `task outbound:api`（云端 `:8101`，读取本机 `:8900`）和 `task outbound:dev`（网页 `:8091`）。验证步骤见 [outbound-web/README.md](outbound-web/README.md#本地启动完整链路)。
+酒糟过磅完整本地链路（设备联调统一走 `device:lab`）：在 `weigh-bridge` 运行 `task api`，再运行 `task device:lab`（联调台 `:8093`，自动提供 D12 虚拟串口、车牌模拟并启动开发 Agent）；在 `fenchichun-cloud` 运行 `task outbound:api`（云端 `:8101`，读取本机 `:8900`）和 `task outbound:dev`（网页 `:8091`）。验证步骤见 [outbound-web/README.md](outbound-web/README.md#本地启动完整链路)。
 
 ### 后端
 
