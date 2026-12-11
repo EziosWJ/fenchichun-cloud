@@ -234,7 +234,7 @@ func TestGetPaymentRequestAggregatesDetails(t *testing.T) {
 				ID:     instID,
 				Status: workflow.InstanceStatusApproved,
 				Tasks: []workflow.Task{
-					{ID: 1, InstanceID: instID, StepOrder: 1, NodeName: "老板审批", AssigneeID: 11, Status: workflow.TaskStatusApproved, Comment: "同意"},
+					{ID: 1, InstanceID: instID, StepOrder: 1, NodeName: "付款审批人终审", AssigneeID: 11, Status: workflow.TaskStatusApproved, Comment: "同意"},
 				},
 			},
 		},

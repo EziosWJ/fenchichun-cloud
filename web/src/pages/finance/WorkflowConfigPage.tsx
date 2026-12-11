@@ -137,7 +137,7 @@ export default function WorkflowConfigPage() {
               setEditing(null);
               form.resetFields();
               form.setFieldsValue({ isActive: true, priority: 100 });
-              setNodes([{ stepOrder: 1, nodeName: '老板终审', approverType: 'ROLE', approverRefId: undefined, approveMode: 'OR' }]);
+              setNodes([{ stepOrder: 1, nodeName: '付款审批人终审', approverType: 'ROLE', approverRefId: undefined, approveMode: 'OR' }]);
               setModalOpen(true);
             }}
           >

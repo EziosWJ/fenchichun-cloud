@@ -38,7 +38,7 @@
 | `POST` | `/workflow/tasks/:id/reject` | `finance:approvals` | 审批驳回（必填 `comment`，需 `Idempotency-Key`） |
 | `GET` | `/workflow/instances/:id` | 登录即可（受单据数据权限约束） | 查询审批实例详情、节点快照与审批轨迹 |
 
-#### `GET /api/v1/workflow/tasks/pending` 响应示例（老板风控卡片）
+#### `GET /api/v1/workflow/tasks/pending` 响应示例（付款审批人风控卡片）
 ```json
 {
   "code": 0,
@@ -49,7 +49,7 @@
         "taskId": 108,
         "instanceId": 52,
         "stepOrder": 1,
-        "nodeName": "老板终审",
+        "nodeName": "付款审批人终审",
         "bizType": "PAYMENT_REQUEST",
         "bizId": 301,
         "createdAt": "2026-12-07T09:10:00+08:00",

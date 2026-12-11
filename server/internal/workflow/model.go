@@ -184,7 +184,7 @@ type Callback interface {
 	OnWorkflowFinished(ctx context.Context, bizType string, bizID int64, instanceID int64, status string, comment string) error
 }
 
-// RiskContextLoader enriches pending/done tasks with business risk metrics (e.g. boss approval card).
+// RiskContextLoader enriches pending/done tasks with business risk metrics (e.g. payment approval card).
 type RiskContextLoader interface {
 	LoadRiskContexts(ctx context.Context, bizType string, bizIDs []int64) (map[int64]any, error)
 }
