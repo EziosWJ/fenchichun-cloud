@@ -177,8 +177,19 @@ export function shouldShowAdmission(params: {
     (current.status === 'first_scanning' || current.status === 'second_scanning');
   const otherHold = !!(hold && hold.active && !hold.mine);
   const completed = !!(current && current.status === 'completed');
+  // 首磅已被厂端确认后直接展示首磅结果和“回磅”按钮，
+  // 不再切回固定称重二维码要求司机重新扫码。
+  const firstRecorded = !!(current && current.status === 'first_recorded');
 
-  return !admitted && !qrActive && !mineResume && !scanning && !otherHold && !completed;
+  return (
+    !firstRecorded &&
+    !admitted &&
+    !qrActive &&
+    !mineResume &&
+    !scanning &&
+    !otherHold &&
+    !completed
+  );
 }
 
 export function getAdmissionStage(current?: OutboundWeighing | null): 'first' | 'second' {

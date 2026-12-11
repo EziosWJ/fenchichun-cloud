@@ -316,6 +316,36 @@ tasks:
     cmds:
       - npm run check
 
+  app:web:build:
+    desc: 构建酒糟司机 Web 包（默认同源 API；可 task app:web:build -- https://域名）
+    dir: app
+    vars:
+      API_BASE_URL: '{{.CLI_ARGS}}'
+    env:
+      EXPO_NO_DOTENV: '1'
+      EXPO_PUBLIC_APP_ENV: staging
+      EXPO_PUBLIC_DEPLOY_TARGET: driver
+      EXPO_PUBLIC_API_BASE_URL: '{{.API_BASE_URL}}'
+    cmds:
+      - npx expo export --platform web --output-dir dist --clear
+
+  app:web:build:prod:
+    desc: 构建酒糟司机 Web 生产包（同源 API，产物含微信验证文件）
+    dir: app
+    env:
+      EXPO_NO_DOTENV: '1'
+      EXPO_PUBLIC_APP_ENV: production
+      EXPO_PUBLIC_DEPLOY_TARGET: driver
+      EXPO_PUBLIC_API_BASE_URL: ''
+    cmds:
+      - npx expo export --platform web --output-dir dist --clear
+
+  app:web:serve:
+    desc: 本地预览司机 Web 包（8089，/api 代理到 127.0.0.1:8100）
+    dir: app
+    cmds:
+      - node scripts/serve-web.mjs
+
   app:apk:
     desc: 打包并签名 ARM64 内测 APK（内置业务 JS，可直接安装启动）
     cmds:

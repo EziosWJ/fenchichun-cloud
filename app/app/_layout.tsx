@@ -1,5 +1,5 @@
 import '../global.css';
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider, useTheme } from '@/design-system';
 import { ErrorBoundary, LoadingState, ToastProvider } from '@/components/feedback';
 import { ScreenScaffold } from '@/components/shared';
+import { isDriverWeb } from '@/config/deploy';
 import { queryClient } from '@/lib/query';
 import { logger } from '@/services/logger';
 import { isOutboundOnlyUser } from '@/services/permissions';
@@ -16,14 +17,43 @@ import { useThemeStore } from '@/stores/theme';
 function AuthNavigationGate({ children }: { children: React.ReactNode }) {
   const status = useAuthStore((state) => state.status);
   const user = useAuthStore((state) => state.user);
+  const signOut = useAuthStore((state) => state.signOut);
   const segments = useSegments();
   const router = useRouter();
+  const rejectedDriverRef = useRef(false);
 
   useEffect(() => {
     if (status === 'hydrating') return;
     const inAuthGroup = segments[0] === '(auth)';
-    const outboundOnly = isOutboundOnlyUser(user);
 
+    if (isDriverWeb) {
+      if (status === 'unauthenticated') {
+        rejectedDriverRef.current = false;
+        if (!inAuthGroup) {
+          router.replace('/(auth)/login');
+        }
+        return;
+      }
+
+      const hasOutboundRole = !!user?.roles.some(
+        (role) => role.roleCode.toUpperCase() === 'GRAIN_OUT',
+      );
+      if (!hasOutboundRole) {
+        if (!rejectedDriverRef.current) {
+          rejectedDriverRef.current = true;
+          void signOut('此入口仅供酒糟司机账号使用');
+        }
+        return;
+      }
+
+      rejectedDriverRef.current = false;
+      if (segments[0] !== 'outbound-weigh') {
+        router.replace('/outbound-weigh');
+      }
+      return;
+    }
+
+    const outboundOnly = isOutboundOnlyUser(user);
     if (status === 'unauthenticated' && !inAuthGroup) {
       router.replace('/(auth)/login');
     } else if (status === 'authenticated' && outboundOnly && segments[0] !== 'outbound-weigh') {
@@ -31,7 +61,7 @@ function AuthNavigationGate({ children }: { children: React.ReactNode }) {
     } else if (status === 'authenticated' && !outboundOnly && inAuthGroup) {
       router.replace('/(tabs)');
     }
-  }, [status, user, segments, router]);
+  }, [status, user, segments, router, signOut]);
 
   if (status === 'hydrating') {
     return (

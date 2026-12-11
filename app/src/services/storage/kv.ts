@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { getWebLocalStorage } from './web';
 
 const memoryKv = new Map<string, string>();
 
@@ -16,6 +17,14 @@ async function loadKvStore() {
 
 export const kvStorage = {
   async getItem(key: string): Promise<string | null> {
+    const web = getWebLocalStorage();
+    if (web) {
+      try {
+        return web.getItem(key);
+      } catch {
+        return memoryKv.get(key) ?? null;
+      }
+    }
     const store = await loadKvStore();
     if (!store) {
       return memoryKv.get(key) ?? null;
@@ -29,6 +38,15 @@ export const kvStorage = {
 
   async setItem(key: string, value: string): Promise<void> {
     memoryKv.set(key, value);
+    const web = getWebLocalStorage();
+    if (web) {
+      try {
+        web.setItem(key, value);
+      } catch {
+        // 浏览器禁用存储时继续用内存
+      }
+      return;
+    }
     const store = await loadKvStore();
     if (!store) return;
     try {
@@ -40,6 +58,15 @@ export const kvStorage = {
 
   async removeItem(key: string): Promise<void> {
     memoryKv.delete(key);
+    const web = getWebLocalStorage();
+    if (web) {
+      try {
+        web.removeItem(key);
+      } catch {
+        // 忽略清理异常
+      }
+      return;
+    }
     const store = await loadKvStore();
     if (!store) return;
     try {

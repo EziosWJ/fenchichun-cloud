@@ -334,6 +334,22 @@ func (h *Handler) qrPrecheck(c *gin.Context, account Account, action string) err
 		}
 		return nil
 	}
+
+	// 首磅已由厂端确认后，司机直接点击“回磅”生成回磅二维码，
+	// 不再要求重新扫描固定的称重二维码。首磅扫码本身已经完成进场确认。
+	if action == "second" {
+		current, err := h.repo.Current(c.Request.Context(), account)
+		if err != nil {
+			return err
+		}
+		if current != nil &&
+			current.Status == statusFirstRecorded &&
+			current.SiteCode == account.SiteCode &&
+			current.ScaleCode == account.ScaleCode {
+			return nil
+		}
+	}
+
 	admission, err := h.repo.Admission(c.Request.Context(), account)
 	if err != nil {
 		return err

@@ -100,6 +100,16 @@ describe('features/outbound-weigh', () => {
         current: makeWeighing({ status: 'completed' }),
       }),
     ).toBe(false);
+
+    // 首磅确认后直接展示首磅结果和回磅按钮，不再要求重新扫称重码。
+    expect(
+      shouldShowAdmission({
+        admitted: false,
+        qr: null,
+        hold: null,
+        current: makeWeighing({ status: 'first_recorded' }),
+      }),
+    ).toBe(false);
   });
 
   it('returns to the first-weigh flow after the return window expires', () => {

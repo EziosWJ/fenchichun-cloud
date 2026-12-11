@@ -62,7 +62,7 @@ func TestPostgresGrainOutboundSecondHoldKeepsFirstRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	claim()
+	// 首磅已由厂端确认，回磅二维码不再要求重新扫固定称重码。
 	second, err := repo.CreateSecondQR(ctx, account, 30000, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)

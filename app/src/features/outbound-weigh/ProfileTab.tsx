@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { ChevronRight, KeyRound } from 'lucide-react-native';
+import { useThemeColors } from '@/design-system';
 import { Button, cn, Separator, Text } from '@/components/ui';
 import { SectionHeader, StatusBadge } from '@/components/shared';
 import { ConfirmDialog } from '@/components/feedback';
+import { ChangePasswordSheet } from '@/features/auth/ChangePasswordSheet';
 import { env } from '@/config/env';
 import { useAuthStore } from '@/stores/auth';
 import type { OutboundProfile } from './types';
@@ -33,10 +36,12 @@ function InfoRow({ label, value, className }: InfoRowProps) {
 }
 
 export function ProfileTab({ profile, hasActiveWeighing, hasPendingQr }: ProfileTabProps) {
+  const colors = useThemeColors();
   const user = useAuthStore((state) => state.user);
   const serverUrl = useAuthStore((state) => state.serverUrl);
   const signOut = useAuthStore((state) => state.signOut);
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
+  const [passwordSheetOpen, setPasswordSheetOpen] = useState(false);
 
   const logoutDescription = hasPendingQr
     ? '当前有未扫描的二维码，退出后二维码将失效，确定退出当前账号？'
@@ -84,6 +89,31 @@ export function ProfileTab({ profile, hasActiveWeighing, hasPendingQr }: Profile
       </View>
 
       <View>
+        <SectionHeader title="账户安全" />
+        <View className="overflow-hidden rounded-xl border border-border bg-surface">
+          <Pressable
+            onPress={() => setPasswordSheetOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="修改密码"
+            className="min-h-[52px] flex-row items-center justify-between gap-3 px-4 py-3 active:bg-surface-secondary"
+          >
+            <View className="flex-row items-center gap-3">
+              <KeyRound size={18} color={colors.foregroundSecondary} />
+              <View className="flex-1">
+                <Text variant="body-sm" className="font-medium">
+                  修改密码
+                </Text>
+                <Text variant="caption" tone="secondary" className="mt-0.5">
+                  定期更新密码，保护账号安全
+                </Text>
+              </View>
+            </View>
+            <ChevronRight size={18} color={colors.foregroundTertiary} />
+          </Pressable>
+        </View>
+      </View>
+
+      <View>
         <SectionHeader title="运行信息" />
         <View className="overflow-hidden rounded-xl border border-border bg-surface">
           <InfoRow label="应用版本" value={`v${env.appVersion}`} className="px-4 py-3" />
@@ -102,6 +132,11 @@ export function ProfileTab({ profile, hasActiveWeighing, hasPendingQr }: Profile
       <Text variant="caption" tone="tertiary" className="text-center">
         退出后需要重新登录才能继续过磅
       </Text>
+
+      <ChangePasswordSheet
+        visible={passwordSheetOpen}
+        onClose={() => setPasswordSheetOpen(false)}
+      />
 
       <ConfirmDialog
         visible={logoutDialogOpen}

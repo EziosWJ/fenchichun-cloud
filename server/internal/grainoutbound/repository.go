@@ -791,7 +791,10 @@ func (r *Repository) CreateSecondQR(ctx context.Context, account Account, weight
 			return ErrWeight
 		}
 		weighingID = existing.ID
-		if err := r.consumeAdmission(ctx, tx, account); err != nil {
+		// 首磅二维码只会在进场确认后生成，首磅已由厂端确认即视为在场。
+		// 回磅阶段不再要求重新扫描固定称重二维码；若存在旧的已确认入场状态，
+		// 这里顺手清掉，避免它被带到下一趟首磅。
+		if err := r.consumeAdmission(ctx, tx, account); err != nil && !errors.Is(err, ErrAdmission) {
 			return err
 		}
 		if err := tx.Table("grain_outbound_weighing").Where("id = ?", weighingID).
