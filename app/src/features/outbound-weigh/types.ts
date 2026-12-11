@@ -1,6 +1,33 @@
 export type OutboundTab = 'weigh' | 'history' | 'profile';
 export type HistoryType = 'all' | 'first' | 'second';
 export type HistoryRange = 'today' | '7d' | '30d' | '3m' | 'custom';
+export type PlateSource = 'scale' | 'history' | 'default' | 'manual' | 'locked';
+
+export interface PlateCandidateSource {
+  eventRecordId: number;
+  cameraId: number;
+  cameraName: string;
+  recognizedAt?: string;
+  receivedAt?: string;
+}
+
+export interface PlateCandidate {
+  id: string;
+  plate: string;
+  firstReceivedAt?: string;
+  lastReceivedAt?: string;
+  expiresAt?: string;
+  sourceEvents?: PlateCandidateSource[];
+}
+
+export interface PlateCandidatesResponse {
+  available: boolean;
+  message: string;
+  serverTime?: string;
+  items: PlateCandidate[];
+  recentPlates: string[];
+  defaultPlate: string;
+}
 
 export interface OutboundAccount {
   partyCode: string;

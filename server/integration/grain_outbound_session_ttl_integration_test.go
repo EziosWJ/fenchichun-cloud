@@ -44,7 +44,7 @@ func TestPostgresGrainOutboundExpiredFirstExposesPreviousFactoryTask(t *testing.
 		t.Fatal(err)
 	}
 	firstAt := time.Now().UTC().Truncate(time.Second)
-	first, err := repo.CreateFirstQR(ctx, account, 10000, firstAt)
+	first, err := repo.CreateFirstQR(ctx, account, "", 10000, firstAt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestPostgresGrainOutboundExpiredFirstExposesPreviousFactoryTask(t *testing.
 	if _, err := repo.ClaimAdmission(ctx, admission.QRValue, "S1", "WB01"); err != nil {
 		t.Fatal(err)
 	}
-	second, err := repo.CreateFirstQR(ctx, account, 13600, time.Now().UTC().Truncate(time.Second))
+	second, err := repo.CreateFirstQR(ctx, account, "", 13600, time.Now().UTC().Truncate(time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}

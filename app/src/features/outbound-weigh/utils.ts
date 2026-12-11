@@ -55,15 +55,15 @@ export function formatFullTime(value?: string): string {
 
 export function getWeighingStatusLabel(status: string): string {
   const labels: Record<string, string> = {
-    first_qr_ready: '待厂端扫描首磅码',
-    first_scanning: '厂端首磅采集处理中',
-    first_recorded: '首磅已确认，待回磅',
-    second_qr_ready: '待厂端扫描回磅码',
-    second_scanning: '厂端回磅采集处理中',
-    completed: '厂端已出单',
-    terminated: '厂端已终止首磅任务',
+    first_qr_ready: '请把首磅码对准扫码器',
+    first_scanning: '正在称重拍照，请停稳别动',
+    first_recorded: '皮重已记好，装完酒糟再回来过磅',
+    second_qr_ready: '请把回磅码对准扫码器',
+    second_scanning: '正在回磅出单，请停稳别动',
+    completed: '过磅完成，已出单',
+    terminated: '厂端已终止本次过磅',
     expired: '首磅已超过回磅有效期',
-    cancelled: '已取消，请重新扫描称重二维码',
+    cancelled: '已取消，请重新开始过磅',
   };
   return labels[status] || status;
 }
@@ -139,22 +139,22 @@ export function getLockedReading(
     case 'first_qr_ready':
       return {
         text: formatOutboundWeight(current.firstWeightMilliTonne),
-        hint: '首磅已锁定 · 刷新二维码重称',
+        hint: '首磅重量已锁定 · 点二维码可重新测重',
       };
     case 'first_scanning':
       return {
         text: formatOutboundWeight(current.firstWeightMilliTonne),
-        hint: '首磅已锁定 · 厂端正在采集',
+        hint: '正在称重拍照，请停稳别动',
       };
     case 'second_qr_ready':
       return {
         text: formatOutboundWeight(current.secondWeightMilliTonne),
-        hint: '回磅已锁定 · 刷新二维码重称',
+        hint: '回磅重量已锁定 · 点二维码可重新测重',
       };
     case 'second_scanning':
       return {
         text: formatOutboundWeight(current.secondWeightMilliTonne),
-        hint: '回磅已锁定 · 厂端正在采集',
+        hint: '正在回磅出单，请停稳别动',
       };
     default:
       return null;
@@ -202,16 +202,46 @@ export function formatHoldCountdown(
   if (hold.status === 'claimed') {
     const elapsed = baseClaimElapsed + elapsedSeconds;
     return {
-      text: `厂端处理中 ${Math.floor(elapsed / 60)} 分 ${elapsed % 60} 秒`,
+      text: `正在处理中，已等待 ${Math.floor(elapsed / 60)} 分 ${elapsed % 60} 秒`,
       remaining: 0,
     };
   }
   const remaining = Math.max(0, baseRemaining - elapsedSeconds);
-  const prefix = hold.mine ? '剩余' : '称重台使用中，剩余';
+  const prefix = hold.mine ? '请在' : '前面有车正在过磅，大约还需';
+  const suffix = hold.mine ? '内让扫码器扫下方二维码' : '';
   return {
-    text: `${prefix} ${Math.floor(remaining / 60)} 分 ${remaining % 60} 秒`,
+    text: `${prefix} ${Math.floor(remaining / 60)} 分 ${remaining % 60} 秒${suffix}`,
     remaining,
   };
+}
+
+/**
+ * 1: 选车牌, 2: 扫身份核验码, 3: 生成并扫称重码, 4: 本次完成
+ */
+export function getWeighStepIndex(params: {
+  hasPlate: boolean;
+  admitted: boolean;
+  qr: QrView | null;
+  current: OutboundWeighing | null;
+}): 1 | 2 | 3 | 4 {
+  const { hasPlate, admitted, qr, current } = params;
+  if (current?.status === 'completed') {
+    return 4;
+  }
+  if (
+    qr ||
+    admitted ||
+    current?.status === 'first_qr_ready' ||
+    current?.status === 'first_scanning' ||
+    current?.status === 'second_qr_ready' ||
+    current?.status === 'second_scanning'
+  ) {
+    return 3;
+  }
+  if (current?.status === 'first_recorded' || hasPlate) {
+    return 2;
+  }
+  return 1;
 }
 
 function dateOnly(date: Date): string {

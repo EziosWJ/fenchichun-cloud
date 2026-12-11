@@ -7,10 +7,17 @@ import {
   formatHoldCountdown,
   getHistoryRangeBounds,
   getLockedReading,
+  getWeighStepIndex,
   getWeighingStatusLabel,
   shouldShowAdmission,
   toHistoryItemView,
 } from '@/features/outbound-weigh/utils';
+import {
+  formatPlateDisplay,
+  normalizePlate,
+  pickInitialPlate,
+  validatePlate,
+} from '@/features/outbound-weigh/plate';
 import type { OutboundPrintStatus, OutboundWeighing } from '@/features/outbound-weigh/types';
 
 vi.mock('react-native', () => ({
@@ -48,11 +55,11 @@ describe('features/outbound-weigh', () => {
   it('derives locked reading from weighing status', () => {
     expect(getLockedReading(makeWeighing({ status: 'first_qr_ready' }))).toEqual({
       text: '14.100',
-      hint: '首磅已锁定 · 刷新二维码重称',
+      hint: '首磅重量已锁定 · 点二维码可重新测重',
     });
     expect(getLockedReading(makeWeighing({ status: 'second_scanning' }))).toEqual({
       text: '29.400',
-      hint: '回磅已锁定 · 厂端正在采集',
+      hint: '正在回磅出单，请停稳别动',
     });
     expect(getLockedReading(makeWeighing({ status: 'completed' }))).toBeNull();
   });
@@ -115,7 +122,7 @@ describe('features/outbound-weigh', () => {
         125,
         0,
       ),
-    ).toEqual({ text: '剩余 2 分 0 秒', remaining: 120 });
+    ).toEqual({ text: '请在 2 分 0 秒内让扫码器扫下方二维码', remaining: 120 });
 
     expect(
       formatHoldCountdown(
@@ -124,7 +131,57 @@ describe('features/outbound-weigh', () => {
         0,
         65,
       ),
-    ).toEqual({ text: '厂端处理中 1 分 17 秒', remaining: 0 });
+    ).toEqual({ text: '正在处理中，已等待 1 分 17 秒', remaining: 0 });
+  });
+
+  it('normalizes, formats, validates and picks plates with user-first priority', () => {
+    expect(normalizePlate(' 晋a·88888 ')).toBe('晋A88888');
+    expect(formatPlateDisplay('晋A88888')).toBe('晋A·88888');
+    expect(validatePlate('晋A·88888').valid).toBe(true);
+    expect(validatePlate('京AD12345').valid).toBe(true);
+    expect(validatePlate('晋A123').valid).toBe(false);
+
+    // 用户手选车牌不被地磅候选覆盖
+    expect(
+      pickInitialPlate({
+        manualPlate: '晋B99999',
+        manualSource: 'manual',
+        scaleCandidatePlates: ['晋A88888'],
+        defaultPlate: '晋A11111',
+        recentPlates: ['晋A22222'],
+      }),
+    ).toEqual({ plate: '晋B99999', source: 'manual' });
+
+    // 未手选时优先使用地磅识别候选
+    expect(
+      pickInitialPlate({
+        manualPlate: '',
+        manualSource: 'manual',
+        scaleCandidatePlates: ['晋a·88888'],
+        defaultPlate: '晋A11111',
+        recentPlates: ['晋A22222'],
+      }),
+    ).toEqual({ plate: '晋A88888', source: 'scale' });
+  });
+
+  it('computes elder-friendly 3-step progress index', () => {
+    expect(
+      getWeighStepIndex({ hasPlate: false, admitted: false, qr: null, current: null }),
+    ).toBe(1);
+    expect(
+      getWeighStepIndex({ hasPlate: true, admitted: false, qr: null, current: null }),
+    ).toBe(2);
+    expect(
+      getWeighStepIndex({ hasPlate: true, admitted: true, qr: null, current: null }),
+    ).toBe(3);
+    expect(
+      getWeighStepIndex({
+        hasPlate: true,
+        admitted: false,
+        qr: null,
+        current: makeWeighing({ status: 'completed' }),
+      }),
+    ).toBe(4);
   });
 
   it('filters hidden history statuses and maps view models', () => {

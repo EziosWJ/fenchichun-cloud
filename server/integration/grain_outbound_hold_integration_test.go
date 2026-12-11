@@ -52,7 +52,7 @@ func TestPostgresGrainOutboundScaleHoldExclusivity(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	weighing, err := repo.CreateFirstQR(ctx, first, 10000, now)
+	weighing, err := repo.CreateFirstQR(ctx, first, "", 10000, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,15 +74,23 @@ func TestPostgresGrainOutboundScaleHoldExclusivity(t *testing.T) {
 	if _, err := repo.ClaimAdmission(ctx, secondAdmission.QRValue, "S1", "WB01"); err != nil {
 		t.Fatal(err)
 	}
-	_, err = repo.CreateFirstQR(ctx, second, 11000, now.Add(time.Second))
+	_, err = repo.CreateFirstQR(ctx, second, "", 11000, now.Add(time.Second))
 	var busy *grainoutbound.ScaleBusyError
 	if !errors.As(err, &busy) {
 		t.Fatalf("second account must be blocked by the scale hold, got %v", err)
 	}
 
-	refreshed, err := repo.CreateFirstQR(ctx, first, 99000, now.Add(2*time.Second))
+	// 原地修改车牌并刷新首磅码：必须复用同一条 scale_hold（不释锁、不延长到期时间）
+	refreshed, err := repo.CreateFirstQR(ctx, first, "晋A99999", 99000, now.Add(2*time.Second))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if refreshed.Plate != "晋A99999" {
+		t.Fatalf("refresh must update plate in-place, got %q", refreshed.Plate)
+	}
+	holdAfterRefresh, err := repo.HoldStatus(ctx, "S1", "WB01", first.UserID)
+	if err != nil || holdAfterRefresh == nil || holdAfterRefresh.ID != hold.ID || holdAfterRefresh.Status != "held" {
+		t.Fatalf("in-place plate update must keep the same active hold: before=%+v after=%+v err=%v", hold, holdAfterRefresh, err)
 	}
 	if refreshed.FirstWeightMilliTonne != 99000 {
 		t.Fatalf("refresh must re-lock the latest weight, got %d", refreshed.FirstWeightMilliTonne)
@@ -98,7 +106,7 @@ func TestPostgresGrainOutboundScaleHoldExclusivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claim.FirstWeightMilliTonne != 99000 || claim.Status != "claimed" {
+	if claim.FirstWeightMilliTonne != 99000 || claim.Status != "claimed" || claim.Plate != "晋A99999" {
 		t.Fatalf("claim = %+v", claim)
 	}
 	hold, err = repo.HoldStatus(ctx, "S1", "WB01", first.UserID)
@@ -132,7 +140,7 @@ func TestPostgresGrainOutboundScaleHoldExclusivity(t *testing.T) {
 		t.Fatalf("forced release must clear the hold: %+v %v", hold, err)
 	}
 
-	blocked, err := repo.CreateFirstQR(ctx, second, 11000, now.Add(3*time.Second))
+	blocked, err := repo.CreateFirstQR(ctx, second, "", 11000, now.Add(3*time.Second))
 	if err != nil {
 		t.Fatalf("second account should use the scale after release: %v", err)
 	}

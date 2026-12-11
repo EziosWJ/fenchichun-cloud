@@ -9,6 +9,7 @@ import type {
   OutboundPrintStatus,
   OutboundProfile,
   OutboundWeighing,
+  PlateCandidatesResponse,
   ScaleReading,
 } from './types';
 
@@ -29,8 +30,13 @@ export function fetchOutboundWeight(): Promise<ScaleReading> {
   return get<ScaleReading>('/grain-outbound/weight');
 }
 
-export function createFirstWeighQR(): Promise<OutboundWeighing> {
-  return post<OutboundWeighing>('/grain-outbound/weighings/first-qr', {}, {
+export function fetchOutboundPlateCandidates(): Promise<PlateCandidatesResponse> {
+  return get<PlateCandidatesResponse>('/grain-outbound/plate-candidates');
+}
+
+export function createFirstWeighQR(plate?: string): Promise<OutboundWeighing> {
+  const payload = plate ? { plate } : {};
+  return post<OutboundWeighing>('/grain-outbound/weighings/first-qr', payload, {
     idempotencyKey: true,
   });
 }

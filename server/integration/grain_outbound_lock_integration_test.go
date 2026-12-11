@@ -45,7 +45,7 @@ func TestPostgresGrainOutboundKeepsQRGenerationLockedWeights(t *testing.T) {
 		t.Fatal(err)
 	}
 	firstAt := time.Now().UTC().Add(-2 * time.Minute).Truncate(time.Second)
-	weighing, err := repo.CreateFirstQR(ctx, account, 10000, firstAt)
+	weighing, err := repo.CreateFirstQR(ctx, account, "", 10000, firstAt)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,8 +9,8 @@ func formatTonnes(milliTonne int64) string {
 	return fmt.Sprintf("%d.%03d", milliTonne/1000, milliTonne%1000)
 }
 
-// Account is the party and plate bound to one 酒糟出库 account. The mobile
-// weighing page never trusts client supplied plate/party values.
+// Account is the party and optional default plate bound to one 酒糟出库 account.
+// When plate varies per trip, first-qr accepts an explicit validated plate.
 type Account struct {
 	UserID    int64  `json:"-"`
 	PartyCode string `json:"partyCode"`
@@ -225,6 +225,42 @@ type AdmissionClaimRequest struct {
 	Token     string `json:"token"`
 	SiteCode  string `json:"siteCode"`
 	ScaleCode string `json:"scaleCode"`
+}
+
+// FirstQRRequest optionally selects the vehicle plate for a new first-weigh
+// session or updates it in-place while the first QR hold is still active.
+type FirstQRRequest struct {
+	Plate string `json:"plate"`
+}
+
+// PlateCandidateSource describes which factory camera produced a plate candidate.
+type PlateCandidateSource struct {
+	EventRecordID int64      `json:"eventRecordId"`
+	CameraID      int64      `json:"cameraId"`
+	CameraName    string     `json:"cameraName"`
+	RecognizedAt  *time.Time `json:"recognizedAt,omitempty"`
+	ReceivedAt    *time.Time `json:"receivedAt,omitempty"`
+}
+
+// PlateCandidate is one deduplicated camera recognition candidate from the local scale.
+type PlateCandidate struct {
+	ID              string                 `json:"id"`
+	Plate           string                 `json:"plate"`
+	FirstReceivedAt *time.Time             `json:"firstReceivedAt,omitempty"`
+	LastReceivedAt  *time.Time             `json:"lastReceivedAt,omitempty"`
+	ExpiresAt       *time.Time             `json:"expiresAt,omitempty"`
+	SourceEvents    []PlateCandidateSource `json:"sourceEvents,omitempty"`
+}
+
+// PlateCandidatesResponse aggregates live factory scale recognition candidates
+// with the account's recent history plates and optional default plate.
+type PlateCandidatesResponse struct {
+	Available    bool             `json:"available"`
+	Message      string           `json:"message"`
+	ServerTime   *time.Time       `json:"serverTime,omitempty"`
+	Items        []PlateCandidate `json:"items"`
+	RecentPlates []string         `json:"recentPlates"`
+	DefaultPlate string           `json:"defaultPlate"`
 }
 
 // HoldReleaseRequest is the supervisor force-release action on the factory

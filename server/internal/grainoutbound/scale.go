@@ -117,6 +117,92 @@ func (c *ScaleClient) Read(ctx context.Context, scaleCode, stage string) (ScaleR
 	return reading, nil
 }
 
+// PlateCandidates reads the local site's anonymous plate-recognition candidates
+// for the configured physical scale. Failures degrade gracefully to Available=false
+// so mobile recent plates and manual input remain usable.
+func (c *ScaleClient) PlateCandidates(ctx context.Context, scaleCode string) PlateCandidatesResponse {
+	if scaleCode == "" {
+		scaleCode = c.defaultScale
+	}
+	res := PlateCandidatesResponse{
+		Items:        []PlateCandidate{},
+		RecentPlates: []string{},
+	}
+	if c.baseURL == "" {
+		res.Message = "地磅接口未配置"
+		return res
+	}
+	if scaleCode == "" {
+		res.Message = "未配置地磅号"
+		return res
+	}
+	body, err := c.get(ctx, "/weighing/plate-candidates?scale="+url.QueryEscape(scaleCode))
+	if err != nil {
+		res.Message = "地磅车牌识别暂不可用"
+		return res
+	}
+	data, err := parsePlateCandidatesPayload(body)
+	if err != nil {
+		res.Message = "地磅车牌识别响应格式错误"
+		return res
+	}
+	refTime := time.Now()
+	if data.ServerTime != nil && !data.ServerTime.IsZero() {
+		refTime = *data.ServerTime
+	}
+	seen := make(map[string]struct{}, len(data.Items))
+	items := make([]PlateCandidate, 0, len(data.Items))
+	for _, item := range data.Items {
+		plate := NormalizePlate(item.Plate)
+		if plate == "" {
+			continue
+		}
+		if item.ExpiresAt != nil && !item.ExpiresAt.After(refTime) {
+			continue
+		}
+		if _, exists := seen[plate]; exists {
+			continue
+		}
+		seen[plate] = struct{}{}
+		item.Plate = plate
+		items = append(items, item)
+	}
+	res.Available = true
+	res.Message = "识别候选可用"
+	res.ServerTime = data.ServerTime
+	res.Items = items
+	return res
+}
+
+type plateCandidatesPayload struct {
+	Items      []PlateCandidate `json:"items"`
+	NextCursor string           `json:"nextCursor"`
+	ServerTime *time.Time       `json:"serverTime"`
+}
+
+func parsePlateCandidatesPayload(body []byte) (plateCandidatesPayload, error) {
+	var envelope struct {
+		Code    int             `json:"code"`
+		Message string          `json:"message"`
+		Data    json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return plateCandidatesPayload{}, err
+	}
+	if envelope.Code != 0 && envelope.Code != http.StatusOK {
+		return plateCandidatesPayload{}, fmt.Errorf("weighbridge code %d: %s", envelope.Code, envelope.Message)
+	}
+	payload := body
+	if len(envelope.Data) > 0 && string(envelope.Data) != "null" {
+		payload = envelope.Data
+	}
+	var data plateCandidatesPayload
+	if err := json.Unmarshal(payload, &data); err != nil {
+		return plateCandidatesPayload{}, err
+	}
+	return data, nil
+}
+
 type devicePayload struct {
 	Online     bool       `json:"online"`
 	DeviceOK   bool       `json:"deviceOk"`

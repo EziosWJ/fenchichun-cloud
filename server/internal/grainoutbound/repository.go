@@ -170,7 +170,7 @@ func (r *Repository) Admission(ctx context.Context, account Account) (*Admission
 		} else if err != nil {
 			return err
 		}
-		if row.Plate != account.Plate || row.PartyCode != account.PartyCode ||
+		if row.PartyCode != account.PartyCode ||
 			row.SiteCode != account.SiteCode || row.ScaleCode != account.ScaleCode {
 			if err := tx.Table("grain_outbound_admission").Where("id = ?", row.ID).
 				Updates(map[string]any{
@@ -227,8 +227,16 @@ func (r *Repository) ClaimAdmission(ctx context.Context, token, siteCode, scaleC
 			}
 			return err
 		}
-		if !account.Enabled || account.Plate != row.Plate {
+		if !account.Enabled {
 			return ErrAdmission
+		}
+		displayPlate := NormalizePlate(account.Plate)
+		var activePlate string
+		_ = tx.Table("grain_outbound_weighing").Select("plate").
+			Where("user_id = ? AND status IN ?", row.UserID, activeStatuses).
+			Order("id DESC").Limit(1).Scan(&activePlate).Error
+		if normalized := NormalizePlate(activePlate); normalized != "" {
+			displayPlate = normalized
 		}
 		var partyName string
 		if err := tx.Table("wb_cloud_party").Select("COALESCE(name, '')").
@@ -246,7 +254,7 @@ func (r *Repository) ClaimAdmission(ctx context.Context, token, siteCode, scaleC
 			return err
 		}
 		result = AdmissionClaimResponse{
-			Plate: row.Plate, PartyCode: row.PartyCode, PartyName: partyName,
+			Plate: displayPlate, PartyCode: row.PartyCode, PartyName: partyName,
 			MobileAccount: mobileAccount, SiteCode: row.SiteCode, ScaleCode: row.ScaleCode,
 			AdmittedAt: now, Message: "称重二维码扫描成功",
 		}
@@ -546,7 +554,48 @@ func (r *Repository) History(ctx context.Context, userID int64, q HistoryQuery) 
 	}, nil
 }
 
-func (r *Repository) CreateFirstQR(ctx context.Context, account Account, weight int64, at time.Time) (*Weighing, error) {
+// RecentPlates returns distinct recent plates used by the account, ordered by
+// most recent weighing session first.
+func (r *Repository) RecentPlates(ctx context.Context, userID int64, limit int) ([]string, error) {
+	if limit <= 0 {
+		limit = 6
+	}
+	var rawPlates []string
+	if err := r.db.WithContext(ctx).Table("grain_outbound_weighing").
+		Select("plate").
+		Where("user_id = ? AND plate <> '' AND status NOT IN ?", userID, []string{statusCancelled, statusTerminated}).
+		Order("id DESC").
+		Limit(limit*4).
+		Pluck("plate", &rawPlates).Error; err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{}, limit)
+	plates := make([]string, 0, limit)
+	for _, raw := range rawPlates {
+		plate := NormalizePlate(raw)
+		if plate == "" {
+			continue
+		}
+		if _, exists := seen[plate]; exists {
+			continue
+		}
+		seen[plate] = struct{}{}
+		plates = append(plates, plate)
+		if len(plates) >= limit {
+			break
+		}
+	}
+	return plates, nil
+}
+
+func (r *Repository) CreateFirstQR(ctx context.Context, account Account, plate string, weight int64, at time.Time) (*Weighing, error) {
+	targetPlate := NormalizePlate(plate)
+	if targetPlate == "" {
+		targetPlate = NormalizePlate(account.Plate)
+	}
+	if err := ValidatePlate(targetPlate); err != nil {
+		return nil, err
+	}
 	ttl := r.HoldTTL(ctx)
 	token, tokenHash, err := newHandoffToken()
 	if err != nil {
@@ -586,7 +635,7 @@ func (r *Repository) CreateFirstQR(ctx context.Context, account Account, weight 
 			weighingID, qrExpiresAt = hold.WeighingID, hold.ExpiresAt
 			if err := tx.Table("grain_outbound_weighing").Where("id = ?", weighingID).
 				Updates(map[string]any{
-					"plate": account.Plate, "party_code": account.PartyCode,
+					"plate": targetPlate, "party_code": account.PartyCode,
 					"site_code": account.SiteCode, "scale_code": account.ScaleCode,
 					"first_weight_milli_tonne": weight, "first_at": at,
 					"updated_at": at, "message": "",
@@ -643,7 +692,7 @@ func (r *Repository) CreateFirstQR(ctx context.Context, account Account, weight 
 			(user_id, plate, party_code, site_code, scale_code, first_weight_milli_tonne, first_at,
 			 status, source, expires_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'mobile_scan', ?, ?) RETURNING id`,
-			account.UserID, account.Plate, account.PartyCode, account.SiteCode, account.ScaleCode,
+			account.UserID, targetPlate, account.PartyCode, account.SiteCode, account.ScaleCode,
 			weight, at, statusFirstQRReady, expires, at).Scan(&weighingID).Error; err != nil {
 			return err
 		}
@@ -1220,7 +1269,7 @@ func (r *Repository) consumeAdmission(ctx context.Context, tx *gorm.DB, account 
 	if err != nil {
 		return err
 	}
-	if row.AdmittedAt == nil || row.Plate != account.Plate || row.PartyCode != account.PartyCode ||
+	if row.AdmittedAt == nil || row.PartyCode != account.PartyCode ||
 		row.SiteCode != account.SiteCode || row.ScaleCode != account.ScaleCode {
 		return ErrAdmission
 	}

@@ -48,7 +48,7 @@ func TestPostgresGrainOutboundSecondHoldKeepsFirstRecorded(t *testing.T) {
 	}
 	claim()
 	now := time.Now().UTC().Truncate(time.Second)
-	first, err := repo.CreateFirstQR(ctx, account, 10000, now)
+	first, err := repo.CreateFirstQR(ctx, account, "", 10000, now)
 	if err != nil {
 		t.Fatal(err)
 	}

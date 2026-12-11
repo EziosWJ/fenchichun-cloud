@@ -59,7 +59,7 @@ export function ProfileTab({ profile, hasActiveWeighing, hasPendingQr }: Profile
         <Separator className="my-3.5" />
 
         <View className="gap-2">
-          <InfoRow label="车牌" value={profile?.plate || '—'} className="py-1" />
+          <InfoRow label="默认车牌" value={profile?.plate || '每次过磅选择'} className="py-1" />
           <InfoRow
             label="厂区 / 地磅"
             value={

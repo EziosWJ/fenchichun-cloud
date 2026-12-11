@@ -2,6 +2,7 @@ package grainoutbound
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -58,6 +59,7 @@ func (h *Handler) Register(router gin.IRouter) {
 	group.GET("/me", h.me)
 	group.GET("/current", h.current)
 	group.GET("/weight", h.weight)
+	group.GET("/plate-candidates", h.plateCandidates)
 	group.GET("/weighings", h.history)
 	group.POST("/weighings/first-qr", h.firstQR)
 	group.POST("/weighings/second-qr", h.secondQR)
@@ -180,6 +182,33 @@ func (h *Handler) weight(c *gin.Context) {
 	platformhttp.OK(c, reading)
 }
 
+// plateCandidates godoc
+// @Summary 获取酒糟过磅车牌识别候选
+// @Description 代理厂端地磅识别候选并合并账号近期使用过的车牌与默认车牌
+// @Tags 酒糟手机过磅
+// @Produce json
+// @Success 200 {object} PlateCandidatesResponse
+// @Router /api/v1/grain-outbound/plate-candidates [get]
+func (h *Handler) plateCandidates(c *gin.Context) {
+	account, ok := h.account(c)
+	if !ok {
+		return
+	}
+	res := h.scale.PlateCandidates(c.Request.Context(), account.ScaleCode)
+	recent, err := h.repo.RecentPlates(c.Request.Context(), account.UserID, 6)
+	if err == nil && recent != nil {
+		res.RecentPlates = recent
+	}
+	if res.Items == nil {
+		res.Items = []PlateCandidate{}
+	}
+	if res.RecentPlates == nil {
+		res.RecentPlates = []string{}
+	}
+	res.DefaultPlate = NormalizePlate(account.Plate)
+	platformhttp.OK(c, res)
+}
+
 func (h *Handler) history(c *gin.Context) {
 	account, ok := h.account(c)
 	if !ok {
@@ -229,9 +258,23 @@ func (h *Handler) history(c *gin.Context) {
 	platformhttp.OK(c, result)
 }
 
+// firstQR godoc
+// @Summary 生成或原地刷新首磅二维码
+// @Description 按选定车牌与当前地磅稳定读数生成首磅二维码；已持有本人首磅占用时原地更新车牌与读数而不释放称重台
+// @Tags 酒糟手机过磅
+// @Accept json
+// @Produce json
+// @Param body body FirstQRRequest false "可选车牌号"
+// @Success 200 {object} Weighing
+// @Router /api/v1/grain-outbound/weighings/first-qr [post]
 func (h *Handler) firstQR(c *gin.Context) {
 	account, ok := h.account(c)
 	if !ok {
+		return
+	}
+	var req FirstQRRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "首磅请求参数错误", nil)
 		return
 	}
 	if err := h.qrPrecheck(c, account, "first"); err != nil {
@@ -243,7 +286,7 @@ func (h *Handler) firstQR(c *gin.Context) {
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, reading.Message, nil)
 		return
 	}
-	current, err := h.repo.CreateFirstQR(c.Request.Context(), account, reading.WeightMilliTonne, time.Now())
+	current, err := h.repo.CreateFirstQR(c.Request.Context(), account, req.Plate, reading.WeightMilliTonne, time.Now())
 	if err != nil {
 		writeWeighingError(c, err)
 		return
@@ -455,6 +498,10 @@ func writeWeighingError(c *gin.Context, err error) {
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrNoFirst.Error(), nil)
 	case errors.Is(err, ErrWeight):
 		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, ErrWeight.Error(), nil)
+	case errors.Is(err, ErrPlateRequired):
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, ErrPlateRequired.Error(), nil)
+	case errors.Is(err, ErrInvalidPlate):
+		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, ErrInvalidPlate.Error(), nil)
 	case errors.Is(err, ErrNoWeight):
 		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, ErrNoWeight.Error(), nil)
 	case errors.Is(err, ErrExpired):

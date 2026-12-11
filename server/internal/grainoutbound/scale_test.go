@@ -1,6 +1,9 @@
 package grainoutbound
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -47,5 +50,60 @@ func TestScaleStaleAfterFromEnv(t *testing.T) {
 	t.Setenv("WEIGHBRIDGE_STALE_AFTER", "bad")
 	if got := scaleStaleAfterFromEnv(); got != 5*time.Second {
 		t.Fatalf("invalid stale after = %s", got)
+	}
+}
+
+func TestPlateCandidates(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	expired := now.Add(-time.Minute).Format(time.RFC3339)
+	valid := now.Add(5 * time.Minute).Format(time.RFC3339)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/weighing/plate-candidates":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"code": 200,
+				"message": "ok",
+				"data": {
+					"serverTime": "` + now.Format(time.RFC3339) + `",
+					"items": [
+						{"id": "1", "plate": "晋a·88888", "expiresAt": "` + valid + `"},
+						{"id": "2", "plate": "晋A88888", "expiresAt": "` + valid + `"},
+						{"id": "3", "plate": "晋B99999", "expiresAt": "` + expired + `"}
+					]
+				}
+			}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client := &ScaleClient{
+		baseURL:      srv.URL + "/api",
+		defaultScale: "WB01",
+		http:         srv.Client(),
+	}
+	res := client.PlateCandidates(context.Background(), "WB01")
+	if !res.Available {
+		t.Fatalf("expected available, got message=%s", res.Message)
+	}
+	if len(res.Items) != 1 || res.Items[0].Plate != "晋A88888" {
+		t.Fatalf("unexpected items = %+v", res.Items)
+	}
+
+	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer errSrv.Close()
+	errClient := &ScaleClient{
+		baseURL:      errSrv.URL + "/api",
+		defaultScale: "WB01",
+		http:         errSrv.Client(),
+	}
+	errRes := errClient.PlateCandidates(context.Background(), "WB01")
+	if errRes.Available || len(errRes.Items) != 0 {
+		t.Fatalf("expected degraded response on 403, got %+v", errRes)
 	}
 }
