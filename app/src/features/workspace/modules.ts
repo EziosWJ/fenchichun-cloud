@@ -156,17 +156,6 @@ export const APP_MODULES: AppModuleDefinition[] = [
     requiredRoles: ['GUARD', 'ADMIN'],
   },
   {
-    id: 'grain-outbound-weigh',
-    domain: 'grain-intake',
-    title: '酒糟过磅',
-    subtitle: '首磅、回磅二维码自助过磅与打单',
-    iconName: 'QrCode',
-    status: 'ready',
-    route: '/outbound-weigh' as Href,
-    featuredOnWorkspace: true,
-    requiredRoles: ['GRAIN_OUT', 'ADMIN'],
-  },
-  {
     id: 'weighbridge-records',
     domain: 'business',
     title: '过磅单查询',

@@ -5,7 +5,7 @@ import {
   getFeaturedWorkspaceModules,
   getGroupedAccessibleModules,
 } from '@/features/workspace/modules';
-import { canAccessModule, hasPermission, hasRole, isOutboundOnlyUser } from '@/services/permissions';
+import { canAccessModule, hasPermission, hasRole } from '@/services/permissions';
 
 function makeUser(roleCodes: string[]): CurrentUser {
   return {
@@ -50,24 +50,8 @@ describe('services/permissions & workspace modules', () => {
     expect(hasPermission(['finance:bill:view'], ['finance:bill:edit'])).toBe(false);
   });
 
-  it('detects pure GRAIN_OUT users and module visibility', () => {
-    const driver = makeUser(['GRAIN_OUT']);
-    const driverAdmin = makeUser(['GRAIN_OUT', 'ADMIN']);
+  it('keeps finance material statistics in the finance group', () => {
     const finance = makeUser(['FINANCE']);
-
-    expect(isOutboundOnlyUser(driver)).toBe(true);
-    expect(isOutboundOnlyUser(driverAdmin)).toBe(false);
-    expect(isOutboundOnlyUser(finance)).toBe(false);
-    expect(isOutboundOnlyUser(null)).toBe(false);
-
-    const driverModuleIds = getAccessibleModules(driver, []).map((m) => m.id);
-    expect(driverModuleIds).toContain('grain-outbound-weigh');
-    expect(driverModuleIds).not.toContain('finance-distiller-grains');
-
-    const financeModuleIds = getAccessibleModules(finance, []).map((m) => m.id);
-    expect(financeModuleIds).toContain('finance-distiller-grains');
-    expect(financeModuleIds).not.toContain('grain-outbound-weigh');
-
     const financeGroups = getGroupedAccessibleModules(finance, []);
     const businessGroup = financeGroups.find((group) => group.key === 'business');
     const financeGroup = financeGroups.find((group) => group.key === 'finance');

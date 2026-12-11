@@ -33,9 +33,3 @@ export function canAccessModule(
     hasPermission(permissions, requirement.requiredPermissions)
   );
 }
-
-/** 仅拥有 GRAIN_OUT 角色的拉酒糟司机账号，登录后直达酒糟过磅工作台。 */
-export function isOutboundOnlyUser(user: CurrentUser | null): boolean {
-  if (!user || user.roles.length === 0) return false;
-  return user.roles.every((role) => role.roleCode.toUpperCase() === 'GRAIN_OUT');
-}

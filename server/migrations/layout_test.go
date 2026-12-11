@@ -68,6 +68,12 @@ func TestSchemaAndSeedResponsibilitiesStaySeparate(t *testing.T) {
 			if filepath.Base(name) == "00020_inspection_single_per_trip.sql" {
 				continue
 			}
+			// Patrol phase migrations backfill site/record links from existing
+			// structural data; they do not insert seed rows.
+			if filepath.Base(name) == "00044_patrol_site.sql" ||
+				filepath.Base(name) == "00045_patrol_phase1.sql" {
+				continue
+			}
 			if schemaDML.Match(contents) {
 				t.Errorf("schema migration %s contains seed-data DML", name)
 			}

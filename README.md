@@ -1,6 +1,6 @@
 # 汾池春酒厂综合管理大平台
 
-汾池春酒厂综合管理大平台采用 React 管理后台和 Go REST API，基于 [base-project-golang 的 template/sidebar 脚手架](https://github.com/EziosWJ/base-project-golang/tree/template/sidebar)建设。过磅业务及厂云同步是平台的一部分；未来计划覆盖生产、库存、销售订单、经销商和财务，具体业务按需求逐步确认。现场移动作业（原粮入厂、酒糟过磅、巡检等）统一使用移动 APP（`app/`），原微信小程序（`miniprogram/`）已放弃归档。
+汾池春酒厂综合管理大平台采用 React 管理后台和 Go REST API，基于 [base-project-golang 的 template/sidebar 脚手架](https://github.com/EziosWJ/base-project-golang/tree/template/sidebar)建设。过磅业务及厂云同步是平台的一部分；未来计划覆盖生产、库存、销售订单、经销商和财务，具体业务按需求逐步确认。现场移动作业（原粮入厂、巡检等）统一使用移动 APP（`app/`）；酒糟过磅已独立为免登录手机网页（`outbound-web/`）。原微信小程序（`miniprogram/`）已放弃归档。
 
 ## 当前基线
 
@@ -8,7 +8,7 @@
 - **本次发布范围**包含待回磅任务同步与人工补单 v6。双端实现和迁移仍在交付过程中，验收覆盖首次同步、空批心跳、终止、断网补传、乱序、跨日对账和旧协议兼容。详见 [任务与补单契约](docs/requirements/weighbridge-task-and-manual-ticket-api.md)。
 - **正常放行**等待云端确认已关联的有效磅单。磅房发现作废或重开尚待同步时通知门卫暂缓放行，直到云端重新确认有效依据。详见 [原粮状态流转与验收](docs/requirements/grain-intake-state-machine.md)。
 - **移动端统一至 APP**：原粮入厂、出厂核验等现场移动端已统一由 `app/`（Expo + React Native）承载，不再维护 `miniprogram/`。
-- **酒糟手机过磅**新增固定称重二维码与按 `厂区 + 地磅` 互斥的首磅/回磅二维码占用租约，支持动态车牌（云端代理厂端 `GET /api/weighing/plate-candidates` 识别候选、历史常用车牌与手动录入，首磅前选定、首磅确认后锁定至回磅出单），并在 `first_qr_ready` 态支持原地修改车牌与刷新二维码而不释放称重台占用；界面针对年长货车司机做了大号身份展示、常驻实时重量与大白话步骤引导优化。扫描确认状态在生成首磅/回磅二维码时消费；未扫码到期释放，首磅过期记录仅保留在数据库供排查、不进入手机端有效历史，回磅回到待回磅。有效期内刷新二维码会重新锁定当前稳定读数并更换 token，但不延长占用到期时间。占用有效期在「配置管理 → 手机称重码占用有效期（分钟）」配置，默认 10 分钟（1–60）。首磅确认后的回磅有效期在「配置管理 → 酒糟首磅回磅有效期（分钟）」配置，默认 360 分钟（30–10080）；超时后云端自动过期并恢复首磅流程，手机端提示联系厂端处理遗留任务。厂端工作台显示占用倒计时并阻止普通 D12 称重，主管可在 claim 超时后强制释放并留原因。详见 [酒糟手机过磅规格与契约](docs/requirements/grain-outbound-mobile-spec.md)。
+- **酒糟手机过磅已独立为免登录手机网页**：`outbound-web/` 使用统一网址，通过站点入口 key 换取短期匿名会话 token 后访问 `/api/v1/grain-outbound/web/*`，不再使用员工账号登录。页面只保留首磅码、回磅码两种二维码，按车牌和已选客户自动定位新首磅或待回磅；本地只缓存当前趟用于快速恢复。称重台仍按 `厂区 + 地磅` 互斥占用，客户从云端已有客户资料中选择，厂端扫码枪上报的厂区/地磅为最终归属校验。详见 [酒糟手机过磅规格与契约](docs/requirements/grain-outbound-mobile-spec.md) 与 [司机网页部署说明](docs/deployment-driver-web.md)。
 - **验证状态**以对应提交的执行记录为准。云端单元测试、厂端隔离测试及小程序静态测试已有历史记录，真实双端联调、现场和真机验收仍待确认。
 
 ## 目录结构
@@ -17,7 +17,8 @@
 ├── web/   # 前端管理后台（React + Ant Design SPA）
 ├── server/   # 后端 REST API（Go）
 ├── miniprogram/   # 微信小程序（已放弃归档，不再维护）
-├── app/   # 移动客户端 APP（Expo + React Native + TypeScript，财务/业务/现场统一工作台）
+├── app/   # 移动客户端 APP（Expo + React Native + TypeScript，员工工作台）
+├── outbound-web/   # 酒糟过磅独立手机网页（React + Vite + TypeScript，免登录）
 ├── docs/
 │   ├── adr/       # 架构决策记录
 │   └── agents/    # Agent skills 仓库级配置
@@ -29,6 +30,9 @@
 
 **前端 `web/`**
 React 19 · TypeScript · Vite 7 · Ant Design 6 · CSS Modules · react-router-dom v7 · TanStack Query · Axios · Zustand · pnpm
+
+**酒糟过磅网页 `outbound-web/`**
+React 19 · TypeScript · Vite 7 · CSS Modules · 移动端单页状态机 · 匿名网页会话授权 · pnpm
 
 **后端 `server/`**
 Go 1.26 · Gin · GORM · PostgreSQL · Goose migration · Koanf 配置 · JWT 认证 · Prometheus · Swagger
@@ -80,11 +84,14 @@ task doctor       # 检查开发工具、配置和数据库
 task db:migrate   # 恢复或更新数据库
 task api          # 启动 Go API（:8100）
 task web          # 启动 React（:5173，/api 代理到 :8100）
+task outbound:api # 启动酒糟过磅本地 API（:8101，地磅指向本机 8900）
+task outbound:dev # 启动酒糟过磅独立网页（:8091，/api 代理到 :8101）
 task dev          # 迁移数据库并同时启动前后端
 task frontend:lint
 task frontend:typecheck
 task frontend:test
 task frontend:build
+task outbound:check # 酒糟过磅网页 typecheck + build
 task check        # 后端测试/vet + 前端 lint/typecheck/test/build
 task test         # 执行后端测试
 task dev:setup:test # 执行初始化入口的 Node 命令测试（Go 命令测试包含在后端测试中）
@@ -92,6 +99,8 @@ task db:check     # 后端检查及 PostgreSQL 集成检查
 ```
 
 Windows、Linux 和 macOS 使用相同命令；Docker Desktop 仅在运行 Docker 或集成测试时需要。
+
+酒糟过磅完整本地链路（含原有 D12 仪表模拟器）：在 `weigh-bridge` 运行 `task api`，再运行 `task device:d12 -- --listen 127.0.0.1:8095`，把日志中的 `/dev/pts/N` 写入 `agent.env` 后运行 `task agent`；在 `fenchichun-cloud` 运行 `task outbound:api`（云端 `:8101`，读取本机 `:8900`）和 `task outbound:dev`（网页 `:8091`）。验证步骤见 [outbound-web/README.md](outbound-web/README.md#本地启动完整链路)。
 
 ### 后端
 

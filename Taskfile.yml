@@ -316,35 +316,55 @@ tasks:
     cmds:
       - npm run check
 
-  app:web:build:
-    desc: 构建酒糟司机 Web 包（默认同源 API；可 task app:web:build -- https://域名）
-    dir: app
-    vars:
-      API_BASE_URL: '{{.CLI_ARGS}}'
-    env:
-      EXPO_NO_DOTENV: '1'
-      EXPO_PUBLIC_APP_ENV: staging
-      EXPO_PUBLIC_DEPLOY_TARGET: driver
-      EXPO_PUBLIC_API_BASE_URL: '{{.API_BASE_URL}}'
+  outbound:install:
+    desc: 安装酒糟过磅独立网页依赖
+    dir: outbound-web
     cmds:
-      - npx expo export --platform web --output-dir dist --clear
+      - pnpm install --frozen-lockfile
 
-  app:web:build:prod:
-    desc: 构建酒糟司机 Web 生产包（同源 API，产物含微信验证文件）
-    dir: app
+  outbound:api:
+    desc: 启动酒糟过磅本地 API（:8101，地磅指向本机 8900）
+    dir: server
     env:
-      EXPO_NO_DOTENV: '1'
-      EXPO_PUBLIC_APP_ENV: production
-      EXPO_PUBLIC_DEPLOY_TARGET: driver
-      EXPO_PUBLIC_API_BASE_URL: ''
+      APP_ENV: dev
+      APP_HTTP__ADDRESS: ':8101'
+      WEIGHBRIDGE_API_URL: http://127.0.0.1:8900/api
+      GRAIN_OUTBOUND_WEB_ENTRY_KEY: fc-web-local-entry
+      GRAIN_OUTBOUND_WEB_SITE_CODE: SITE01
+      GRAIN_OUTBOUND_WEB_SCALE_CODE: WB01
     cmds:
-      - npx expo export --platform web --output-dir dist --clear
+      - go run ./cmd/api
 
-  app:web:serve:
-    desc: 本地预览司机 Web 包（8089，/api 代理到 127.0.0.1:8100）
-    dir: app
+  outbound:dev:
+    desc: 启动酒糟过磅独立网页（默认 :8091，/api 代理到 :8101）
+    dir: outbound-web
     cmds:
-      - node scripts/serve-web.mjs
+      - pnpm dev
+
+  outbound:typecheck:
+    desc: 酒糟过磅独立网页类型检查
+    dir: outbound-web
+    cmds:
+      - pnpm typecheck
+
+  outbound:build:
+    desc: 构建酒糟过磅独立网页生产包
+    dir: outbound-web
+    cmds:
+      - pnpm build
+
+  outbound:preview:
+    desc: 预览酒糟过磅独立网页生产包（:8092）
+    dir: outbound-web
+    cmds:
+      - pnpm preview
+
+  outbound:check:
+    desc: 酒糟过磅独立网页检查（typecheck + build）
+    dir: outbound-web
+    cmds:
+      - pnpm typecheck
+      - pnpm build
 
   app:apk:
     desc: 打包并签名 ARM64 内测 APK（内置业务 JS，可直接安装启动）

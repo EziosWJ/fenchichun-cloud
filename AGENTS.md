@@ -7,7 +7,8 @@
 - 使用根目录 [Taskfile.yml](Taskfile.yml) 的已有任务。后端配置使用 `server/configs/config.dev.yaml`，数据库与 JWT 配置放在该文件。启动、端口、迁移与部署步骤见 [README](README.md#快速开始)。
 - 后端改动执行 `task backend:check`。涉及 PostgreSQL 契约时，用隔离数据库执行 `task backend:integration`。Schema 与种子数据通过显式 Goose migration 管理。修改 REST API 时，更新 Handler/DTO 注释、生成的 Swagger 和对应契约。
 - Web 改动执行 `task frontend:lint`、`task frontend:typecheck`、`task frontend:test`、`task frontend:build`。依赖使用 pnpm 和仓库锁文件。
-- 移动 APP 按 [app/AGENTS.md](app/AGENTS.md) 与 [fenchichun-design-system](fenchichun-app-architecture/fenchichun-design-system/README.md) 开发，静态与单测验证用 `task app:check`。现场移动作业（原粮入库、门卫放行等）统一使用 `app/`，已放弃 `miniprogram/`。
+- 移动 APP 按 [app/AGENTS.md](app/AGENTS.md) 与 [fenchichun-design-system](fenchichun-app-architecture/fenchichun-design-system/README.md) 开发，静态与单测验证用 `task app:check`。原粮入库、门卫放行等员工现场作业统一使用 `app/`，已放弃 `miniprogram/`。
+- 酒糟过磅网页在 `outbound-web/` 独立维护，不接入移动 APP；改动执行 `task outbound:check`。匿名网页会话接口位于 `/api/v1/grain-outbound/web/*`，入口 key 通过环境变量 `GRAIN_OUTBOUND_WEB_ENTRY_KEY` 配置，禁止把业务接口做成无鉴权公开接口。
 - 长时间运行的任务需要健康检查或超时和清理。API 用 `/health` 检查进程存活，用 `/ready` 检查数据库就绪。报告实际执行的验证与阻塞原因。
 - 实现前明确有实质影响的假设。将改动限制在需求范围，沿用现有边界和模式。用可验证结果判断完成。
 

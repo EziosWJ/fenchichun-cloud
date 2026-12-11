@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"fenchichun.local/server/internal/auth"
@@ -47,10 +48,19 @@ func historyTo(value string) (*time.Time, error) {
 type Handler struct {
 	repo  *Repository
 	scale *ScaleClient
+	web   webConfig
+
+	webBootMu sync.Mutex
+	webBoot   map[string]webBootWindow
 }
 
 func NewHandler(db *gorm.DB) *Handler {
-	return &Handler{repo: NewRepository(db), scale: NewScaleClient()}
+	return &Handler{
+		repo:    NewRepository(db),
+		scale:   NewScaleClient(),
+		web:     loadWebConfig(),
+		webBoot: map[string]webBootWindow{},
+	}
 }
 
 // Register exposes the authenticated mobile endpoints.

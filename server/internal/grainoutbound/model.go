@@ -79,6 +79,7 @@ type AdmissionClaimResponse struct {
 type Weighing struct {
 	ID                     int64      `json:"id"`
 	UserID                 int64      `json:"-"`
+	WebSessionID           *int64     `json:"-"`
 	Status                 string     `json:"status"`
 	Source                 string     `json:"source"`
 	Plate                  string     `json:"plate"`
@@ -270,4 +271,55 @@ type HoldReleaseRequest struct {
 	ScaleCode string `json:"scaleCode"`
 	Reason    string `json:"reason"`
 	Operator  string `json:"operator"`
+}
+
+// WebSession is one anonymous browser session used by the standalone driver
+// web page. It is deliberately separate from sys_user and carries only the
+// site/scale scope needed by the public weighing page.
+type WebSession struct {
+	ID        int64      `json:"-"`
+	SiteCode  string     `json:"siteCode"`
+	SiteName  string     `json:"siteName"`
+	ScaleCode string     `json:"scaleCode"`
+	ExpiresAt time.Time  `json:"expiresAt"`
+	Token     string     `json:"token,omitempty"`
+	CreatedAt time.Time  `json:"-"`
+	LastSeen  *time.Time `json:"-"`
+}
+
+// WebCustomer is the minimal customer projection shown by the public page.
+type WebCustomer struct {
+	Code      string `json:"code"`
+	Name      string `json:"name"`
+	ShortName string `json:"shortName"`
+}
+
+// WebCustomersResponse is intentionally small: only enabled customers already
+// available to the factory are offered by the standalone page.
+type WebCustomersResponse struct {
+	Items []WebCustomer `json:"items"`
+}
+
+// WebCurrentResponse is the page state used by the standalone driver screen.
+// Admission is intentionally absent: this flow only uses first/second weigh QRs.
+type WebCurrentResponse struct {
+	Current *Weighing      `json:"current,omitempty"`
+	Hold    *ScaleHoldView `json:"hold,omitempty"`
+}
+
+// WebBootstrapRequest exchanges a site entry key for a short-lived anonymous
+// session token. The entry key is not a user credential.
+type WebBootstrapRequest struct {
+	EntryKey string `json:"entryKey"`
+}
+
+// WebFirstQRRequest selects the customer and plate for a new first weigh.
+type WebFirstQRRequest struct {
+	Plate     string `json:"plate"`
+	PartyCode string `json:"partyCode"`
+}
+
+// WebSecondQRRequest resumes an existing first weigh by plate.
+type WebSecondQRRequest struct {
+	Plate string `json:"plate"`
 }

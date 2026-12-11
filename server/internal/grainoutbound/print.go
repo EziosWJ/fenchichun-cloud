@@ -33,17 +33,18 @@ const (
 )
 
 type cloudPrintScan struct {
-	ID         int64      `gorm:"column:id"`
-	TokenHash  string     `gorm:"column:token_hash"`
-	SiteCode   string     `gorm:"column:site_code"`
-	TicketNo   string     `gorm:"column:ticket_no"`
-	WeighingID int64      `gorm:"column:weighing_id"`
-	UserID     int64      `gorm:"column:user_id"`
-	DriverName string     `gorm:"column:driver_name"`
-	Reason     string     `gorm:"column:reason"`
-	ExpiresAt  time.Time  `gorm:"column:expires_at"`
-	UsedAt     *time.Time `gorm:"column:used_at"`
-	CreatedAt  time.Time  `gorm:"column:created_at"`
+	ID           int64      `gorm:"column:id"`
+	TokenHash    string     `gorm:"column:token_hash"`
+	SiteCode     string     `gorm:"column:site_code"`
+	TicketNo     string     `gorm:"column:ticket_no"`
+	WeighingID   int64      `gorm:"column:weighing_id"`
+	UserID       int64      `gorm:"column:user_id"`
+	WebSessionID *int64     `gorm:"column:web_session_id"`
+	DriverName   string     `gorm:"column:driver_name"`
+	Reason       string     `gorm:"column:reason"`
+	ExpiresAt    time.Time  `gorm:"column:expires_at"`
+	UsedAt       *time.Time `gorm:"column:used_at"`
+	CreatedAt    time.Time  `gorm:"column:created_at"`
 }
 
 func (cloudPrintScan) TableName() string { return "wb_cloud_print_scan" }
@@ -55,6 +56,7 @@ type cloudPrintCommand struct {
 	TicketNo         string     `gorm:"column:ticket_no"`
 	WeighingID       int64      `gorm:"column:weighing_id"`
 	UserID           int64      `gorm:"column:user_id"`
+	WebSessionID     *int64     `gorm:"column:web_session_id"`
 	DriverName       string     `gorm:"column:driver_name"`
 	Origin           string     `gorm:"column:origin"`
 	Action           string     `gorm:"column:action"`
@@ -258,6 +260,20 @@ func (r *Repository) pendingPrintScan(ctx context.Context, weighingID, userID in
 	var row cloudPrintScan
 	result := r.db.WithContext(ctx).Where("weighing_id = ? AND user_id = ? AND used_at IS NULL AND expires_at > ?", weighingID, userID, now).
 		Order("id DESC").Limit(1).Find(&row)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return nil, nil
+	}
+	return &row, nil
+}
+
+func (r *Repository) pendingPrintScanWeb(ctx context.Context, weighingID, webSessionID int64) (*cloudPrintScan, error) {
+	now := time.Now()
+	var row cloudPrintScan
+	result := r.db.WithContext(ctx).Where("weighing_id = ? AND web_session_id = ? AND used_at IS NULL AND expires_at > ?",
+		weighingID, webSessionID, now).Order("id DESC").Limit(1).Find(&row)
 	if result.Error != nil {
 		return nil, result.Error
 	}
@@ -707,7 +723,14 @@ func (h *Handler) claimPrintScan(c *gin.Context) {
 		if err := tx.Table("grain_outbound_weighing").Where("id = ?", scan.WeighingID).Take(&weighing).Error; err != nil {
 			return err
 		}
-		if weighing.UserID != scan.UserID || weighing.Status != statusCompleted || weighing.TicketNo != scan.TicketNo {
+		if scan.WebSessionID != nil {
+			if weighing.WebSessionID == nil || *weighing.WebSessionID != *scan.WebSessionID {
+				return ErrHandoff
+			}
+		} else if weighing.UserID != scan.UserID {
+			return ErrHandoff
+		}
+		if weighing.Status != statusCompleted || weighing.TicketNo != scan.TicketNo {
 			return ErrHandoff
 		}
 		now := time.Now()
@@ -726,8 +749,9 @@ func (h *Handler) claimPrintScan(c *gin.Context) {
 		}
 		command = cloudPrintCommand{
 			RequestID: requestID, SiteCode: scan.SiteCode, TicketNo: scan.TicketNo,
-			WeighingID: scan.WeighingID, UserID: scan.UserID, DriverName: scan.DriverName,
-			Origin: "history", Action: "print", Reason: scan.Reason, ScanVerified: true,
+			WeighingID: scan.WeighingID, UserID: scan.UserID, WebSessionID: scan.WebSessionID,
+			DriverName: scan.DriverName,
+			Origin:     "history", Action: "print", Reason: scan.Reason, ScanVerified: true,
 			ScanTokenHash: scan.TokenHash, RetryAsReprint: failedBefore > 0,
 			Status: printClaimed, ClaimedAt: &now,
 		}

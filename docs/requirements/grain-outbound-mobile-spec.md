@@ -1,6 +1,8 @@
 # 酒糟手机过磅业务规格与 API 契约
 
-本文档描述酒糟出库（`grainoutbound`）手机 APP 自助扫码过磅的业务规则、称重台互斥保护、适老化交互流程与 REST API 契约。
+本文档描述酒糟出库（`grainoutbound`）自助扫码过磅的业务规则、称重台互斥保护、适老化交互流程与 REST API 契约。
+
+> 2026-12 起司机端已从 `app/` 迁移到独立的 `outbound-web/` 手机网页。新网页不经过员工账号登录，使用站点入口 key 换取短期匿名会话 token，仅保留首磅码与回磅码两种二维码，不再展示身份核验码；客户从已有客户资料中选择，回磅按车牌自动带出首磅客户。页面固定为“车牌与客户 → 首磅称重 → 回磅称重 → 过磅出单”四步，整页不滚动，完成页不提供“重新开始”。`/grain-outbound/me` 等 JWT 账号接口仅为旧 APP 兼容保留，新网页使用 `/api/v1/grain-outbound/web/*`。
 
 ---
 
@@ -36,7 +38,7 @@
 
 ## 2. REST API 契约
 
-所有手机端接口均挂在 `/api/v1/grain-outbound` 下，要求登录态及 `GRAIN_OUT` 角色，响应统一为 `{ code, message, data }`。
+旧 APP 手机端接口挂在 `/api/v1/grain-outbound` 下，要求登录态及 `GRAIN_OUT` 角色；独立网页使用 `/api/v1/grain-outbound/web/*`，除 `POST /web/sessions` 外的接口均要求匿名会话 Bearer token。响应统一为 `{ code, message, data }`。
 
 ### 2.1 获取车牌识别候选与历史常用车牌
 
@@ -97,3 +99,17 @@
 - `POST /api/v1/grain-outbound/weighings/second-qr`：生成或刷新回磅二维码（自动沿用首磅锁定车牌）。
 - `DELETE /api/v1/grain-outbound/weighings/pending`：仅用户主动取消未扫码的占用时调用。
 - `POST /api/v1/grain-outbound/admissions/claim`：厂端扫描固定核验码；若存在活跃过磅则返回该过磅车牌，否则返回账号默认车牌。
+
+### 2.4 独立网页匿名会话接口
+
+- `POST /api/v1/grain-outbound/web/sessions`：用站点入口 key 换取短期匿名 Bearer token；这是唯一不需要 token 的网页接口，且不返回业务数据。
+- `GET /web/customers`：返回启用的已有客户（`is_customer = true`），支持 `keyword` 搜索。
+- `GET /web/weight`：返回会话绑定地磅的实时读数。
+- `GET /web/plate-candidates`：返回地磅车牌识别候选。
+- `GET /web/current?plate=`：按车牌定位新首磅、待回磅或当前占用；不返回历史。
+- `GET /web/weighings/:id`：轮询当前趟状态；完成态仅会话所有者可读。
+- `POST /web/weighings/first-qr`：请求体 `{ plate, partyCode }`，生成首磅码，不要求身份核验码。
+- `POST /web/weighings/second-qr`：请求体 `{ plate }`，按首磅记录带出客户并生成回磅码。
+- `DELETE /web/weighings/pending?plate=`：取消未扫码的占用。
+- `GET /web/weighings/:id/print-status`、`POST /web/weighings/:id/print`、`/print-scan`、`/print-verify`：完成页手动打印与补打。
+- 以上 `/web/*` 接口全部要求 `Authorization: Bearer <匿名会话 token>`；厂端 `handoffs/*`、`factory/*` 仍使用二维码 token，不接受匿名会话 token。

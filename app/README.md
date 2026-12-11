@@ -48,24 +48,15 @@ npm run export:android   # 验证 Android JS Bundle 打包
 npx expo-doctor          # 核验 Expo SDK 依赖一致性
 ```
 
-### 司机 Web 端本地打包与预览
+### 酒糟过磅 Web
 
-酒糟司机端复用当前 Expo 页面，通过 `EXPO_PUBLIC_DEPLOY_TARGET=driver` 进入司机模式（只允许 `GRAIN_OUT` 账号、隐藏服务设置、登录后直达 `/outbound-weigh`），登录态在 Web 下使用浏览器 `localStorage` 持久化。
+酒糟过磅已经从移动 APP 彻底迁出，独立为仓库根目录的 `outbound-web/` React 手机网页项目。APP 仅保留员工工作台，不再包含酒糟司机页面、司机构建模式或 `GRAIN_OUT` 登录后路由。
 
 ```bash
 # 仓库根目录
-task app:web:build          # 本地/联调，默认同源 API，产物在 app/dist
-task app:web:build:prod     # 生产包（production + 同源 API），产物在 app/dist
-task app:web:serve          # 8089 端口，/api 代理到 127.0.0.1:8100
+task outbound:dev     # 开发服务，默认 :8091
+task outbound:build   # 生产构建
 ```
-
-手机与电脑在同一局域网时，打开终端输出的 `http://<局域网IP>:8089` 即可。需要固定 API 地址时：
-
-```bash
-task app:web:build -- https://fcc.driver.example.com
-```
-
-本地预览脚本支持 SPA 回退，刷新 `/outbound-weigh` 不会 404；正式部署时由 Caddy/Nginx 提供同样的静态回退和 `/api` 反代。
 
 ## 3. 与 Go 后端联调及 Android 真机构建
 

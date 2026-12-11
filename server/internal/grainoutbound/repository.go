@@ -271,21 +271,22 @@ func (r *Repository) HoldStatus(ctx context.Context, siteCode, scaleCode string,
 		return nil, err
 	}
 	var row holdViewRow
-	err := r.db.WithContext(ctx).Table("grain_outbound_scale_hold h").
-		Select(`h.id, h.site_code, h.scale_code, h.user_id, h.weighing_id, h.action,
+	result := r.db.WithContext(ctx).Table("grain_outbound_scale_hold h").
+		Select(`h.id, h.site_code, h.scale_code, h.user_id, h.web_session_id, h.weighing_id, h.action,
 			h.status, h.weight_milli_tonne, h.locked_at, h.expires_at, h.claimed_at,
 			COALESCE(w.plate, '') AS plate,
-			COALESCE(NULLIF(u.nickname, ''), u.username, '') AS mobile_account`).
+			COALESCE(NULLIF(u.nickname, ''), u.username, p.name, '') AS mobile_account`).
 		Joins("LEFT JOIN sys_user u ON u.id = h.user_id").
 		Joins("LEFT JOIN grain_outbound_weighing w ON w.id = h.weighing_id").
+		Joins("LEFT JOIN wb_cloud_party p ON p.code = w.party_code").
 		Where("h.site_code = ? AND h.scale_code = ? AND h.status IN ?",
 			siteCode, scaleCode, []string{holdHeld, holdClaimed}).
-		Order("h.id DESC").Take(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
+		Order("h.id DESC").Limit(1).Find(&row)
+	if result.Error != nil {
+		return nil, result.Error
 	}
-	if err != nil {
-		return nil, err
+	if result.RowsAffected == 0 {
+		return nil, nil
 	}
 	remaining := int64(row.ExpiresAt.Sub(now) / time.Second)
 	claimElapsed := int64(0)
@@ -304,6 +305,61 @@ func (r *Repository) HoldStatus(ctx context.Context, siteCode, scaleCode string,
 	}
 	return &ScaleHoldView{
 		Active: true, Mine: viewerUserID != 0 && row.UserID == viewerUserID,
+		ID: row.ID, WeighingID: row.WeighingID, Action: row.Action, Status: row.Status,
+		Plate: row.Plate, MobileAccount: row.MobileAccount,
+		WeightMilliTonne: row.WeightMilliTonne, LockedAt: &row.LockedAt,
+		ExpiresAt: &row.ExpiresAt, ClaimedAt: row.ClaimedAt,
+		RemainingSeconds: remaining, ClaimElapsedSeconds: claimElapsed,
+		ClaimExpired:    claimExpired,
+		CanForceRelease: row.Status == holdHeld || claimExpired,
+	}, nil
+}
+
+// HoldStatusWeb is the anonymous-page view of the scale hold. A resumed page
+// may use a different browser session, so matching the plate also counts as
+// "mine" while the same truck is being handled at the same scale.
+func (r *Repository) HoldStatusWeb(ctx context.Context, siteCode, scaleCode, plate string, webSessionID int64) (*ScaleHoldView, error) {
+	now := time.Now()
+	if err := r.releaseExpiredHolds(ctx, r.db, siteCode, scaleCode, now); err != nil {
+		return nil, err
+	}
+	var row holdViewRow
+	result := r.db.WithContext(ctx).Table("grain_outbound_scale_hold h").
+		Select(`h.id, h.site_code, h.scale_code, h.user_id, h.web_session_id, h.weighing_id, h.action,
+			h.status, h.weight_milli_tonne, h.locked_at, h.expires_at, h.claimed_at,
+			COALESCE(w.plate, '') AS plate,
+			COALESCE(NULLIF(u.nickname, ''), u.username, p.name, '') AS mobile_account`).
+		Joins("LEFT JOIN sys_user u ON u.id = h.user_id").
+		Joins("LEFT JOIN grain_outbound_weighing w ON w.id = h.weighing_id").
+		Joins("LEFT JOIN wb_cloud_party p ON p.code = w.party_code").
+		Where("h.site_code = ? AND h.scale_code = ? AND h.status IN ?",
+			siteCode, scaleCode, []string{holdHeld, holdClaimed}).
+		Order("h.id DESC").Limit(1).Find(&row)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return nil, nil
+	}
+	remaining := int64(row.ExpiresAt.Sub(now) / time.Second)
+	claimElapsed := int64(0)
+	claimExpired := false
+	if row.Status == holdClaimed && row.ClaimedAt != nil {
+		claimElapsed = int64(now.Sub(*row.ClaimedAt) / time.Second)
+		if claimElapsed < 0 {
+			claimElapsed = 0
+		}
+		deadline := row.ClaimedAt.Add(claimTimeout)
+		remaining = int64(deadline.Sub(now) / time.Second)
+		claimExpired = remaining <= 0
+	}
+	if remaining < 0 {
+		remaining = 0
+	}
+	mine := (webSessionID > 0 && row.WebSessionID != nil && *row.WebSessionID == webSessionID) ||
+		(plate != "" && NormalizePlate(row.Plate) == NormalizePlate(plate))
+	return &ScaleHoldView{
+		Active: true, Mine: mine,
 		ID: row.ID, WeighingID: row.WeighingID, Action: row.Action, Status: row.Status,
 		Plate: row.Plate, MobileAccount: row.MobileAccount,
 		WeightMilliTonne: row.WeightMilliTonne, LockedAt: &row.LockedAt,
@@ -967,10 +1023,17 @@ func (r *Repository) Claim(ctx context.Context, token, siteCode, scaleCode strin
 			}
 			claimStatus = handoffClaimed
 		}
-		var account string
-		if err := tx.Table("sys_user").Select("COALESCE(NULLIF(nickname, ''), username)").
-			Where("id = ?", weighingUserID(tx, weighing.ID)).Scan(&account).Error; err != nil {
-			return err
+		partyName := ""
+		_ = tx.Table("wb_cloud_party").Select("COALESCE(name, '')").
+			Where("code = ?", weighing.PartyCode).Scan(&partyName).Error
+		account := partyName
+		if weighing.WebSessionID == nil {
+			if err := tx.Table("sys_user").Select("COALESCE(NULLIF(nickname, ''), username)").
+				Where("id = ?", weighingUserID(tx, weighing.ID)).Scan(&account).Error; err != nil {
+				return err
+			}
+		} else if strings.TrimSpace(account) == "" {
+			account = "网页客户"
 		}
 		expiresAt := handoff.ExpiresAt
 		if hold != nil {
@@ -978,20 +1041,28 @@ func (r *Repository) Claim(ctx context.Context, token, siteCode, scaleCode strin
 		}
 		previousFactoryTaskNo := ""
 		if handoff.Action == "first" {
-			userID := weighing.UserID
-			if userID == 0 {
-				userID = weighingUserID(tx, weighing.ID)
+			if weighing.WebSessionID != nil {
+				_ = tx.Table("grain_outbound_weighing").
+					Select("COALESCE(factory_task_no, '')").
+					Where("site_code = ? AND scale_code = ? AND plate = ? AND status = ? AND factory_task_no <> '' AND id <> ?",
+						weighing.SiteCode, weighing.ScaleCode, weighing.Plate, statusExpired, weighing.ID).
+					Order("id DESC").Limit(1).Scan(&previousFactoryTaskNo).Error
+			} else {
+				userID := weighing.UserID
+				if userID == 0 {
+					userID = weighingUserID(tx, weighing.ID)
+				}
+				_ = tx.Table("grain_outbound_weighing").
+					Select("COALESCE(factory_task_no, '')").
+					Where("user_id = ? AND plate = ? AND status = ? AND factory_task_no <> '' AND id <> ?",
+						userID, weighing.Plate, statusExpired, weighing.ID).
+					Order("id DESC").Limit(1).Scan(&previousFactoryTaskNo).Error
 			}
-			_ = tx.Table("grain_outbound_weighing").
-				Select("COALESCE(factory_task_no, '')").
-				Where("user_id = ? AND plate = ? AND status = ? AND factory_task_no <> '' AND id <> ?",
-					userID, weighing.Plate, statusExpired, weighing.ID).
-				Order("id DESC").Limit(1).Scan(&previousFactoryTaskNo).Error
 		}
 		result = ClaimResponse{
 			HandoffID: handoff.ID, WeighingID: weighing.ID, Action: handoff.Action,
 			Status: claimStatus, Plate: weighing.Plate, PartyCode: weighing.PartyCode,
-			PartyName: weighing.PartyName, MaterialCode: distillerCode, MobileAccount: account,
+			PartyName: partyName, MaterialCode: distillerCode, MobileAccount: account,
 			SiteCode: weighing.SiteCode, ScaleCode: weighing.ScaleCode,
 			FactoryTaskNo: weighing.FactoryTaskNo, PreviousFactoryTaskNo: previousFactoryTaskNo,
 			FirstWeightMilliTonne: weighing.FirstWeightMilliTonne,
@@ -1216,6 +1287,7 @@ type holdRow struct {
 	SiteCode         string
 	ScaleCode        string
 	UserID           int64
+	WebSessionID     *int64
 	WeighingID       int64
 	Action           string
 	Status           string
@@ -1234,6 +1306,7 @@ type holdViewRow struct {
 	SiteCode         string
 	ScaleCode        string
 	UserID           int64
+	WebSessionID     *int64
 	WeighingID       int64
 	Action           string
 	Status           string
@@ -1281,10 +1354,15 @@ func (r *Repository) consumeAdmission(ctx context.Context, tx *gorm.DB, account 
 }
 
 func (r *Repository) insertHold(ctx context.Context, tx *gorm.DB, hold holdRow) error {
+	var userID any
+	if hold.UserID > 0 {
+		userID = hold.UserID
+	}
 	return tx.WithContext(ctx).Table("grain_outbound_scale_hold").Create(map[string]any{
 		"site_code": hold.SiteCode, "scale_code": hold.ScaleCode,
-		"user_id": hold.UserID, "weighing_id": hold.WeighingID,
-		"action": hold.Action, "status": holdHeld,
+		"user_id": userID, "web_session_id": hold.WebSessionID,
+		"weighing_id": hold.WeighingID,
+		"action":      hold.Action, "status": holdHeld,
 		"weight_milli_tonne": hold.WeightMilliTonne,
 		"locked_at":          hold.LockedAt, "expires_at": hold.ExpiresAt,
 		"updated_at": hold.LockedAt,
@@ -1293,15 +1371,15 @@ func (r *Repository) insertHold(ctx context.Context, tx *gorm.DB, hold holdRow) 
 
 func (r *Repository) activeHoldTx(ctx context.Context, tx *gorm.DB, siteCode, scaleCode string) (*holdRow, error) {
 	var row holdRow
-	err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
+	result := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("site_code = ? AND scale_code = ? AND status IN ?",
 			siteCode, scaleCode, []string{holdHeld, holdClaimed}).
-		Order("id DESC").Take(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
+		Order("id DESC").Limit(1).Find(&row)
+	if result.Error != nil {
+		return nil, result.Error
 	}
-	if err != nil {
-		return nil, err
+	if result.RowsAffected == 0 {
+		return nil, nil
 	}
 	return &row, nil
 }
