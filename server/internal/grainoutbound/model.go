@@ -1,7 +1,9 @@
 package grainoutbound
 
 import (
+	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -243,9 +245,32 @@ type PlateCandidateSource struct {
 	ReceivedAt    *time.Time `json:"receivedAt,omitempty"`
 }
 
+// PlateCandidateID accepts the local site's numeric candidate id as well as the
+// string id used by older deployments, and always exposes a string to callers.
+type PlateCandidateID string
+
+func (id *PlateCandidateID) UnmarshalJSON(data []byte) error {
+	raw := strings.TrimSpace(string(data))
+	if raw == "" || raw == "null" {
+		*id = ""
+		return nil
+	}
+	var text string
+	if err := json.Unmarshal(data, &text); err == nil {
+		*id = PlateCandidateID(text)
+		return nil
+	}
+	var number json.Number
+	if err := json.Unmarshal(data, &number); err != nil {
+		return err
+	}
+	*id = PlateCandidateID(number.String())
+	return nil
+}
+
 // PlateCandidate is one deduplicated camera recognition candidate from the local scale.
 type PlateCandidate struct {
-	ID              string                 `json:"id"`
+	ID              PlateCandidateID      `json:"id"`
 	Plate           string                 `json:"plate"`
 	FirstReceivedAt *time.Time             `json:"firstReceivedAt,omitempty"`
 	LastReceivedAt  *time.Time             `json:"lastReceivedAt,omitempty"`

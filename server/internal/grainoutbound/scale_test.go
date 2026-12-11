@@ -68,9 +68,10 @@ func TestPlateCandidates(t *testing.T) {
 				"data": {
 					"serverTime": "` + now.Format(time.RFC3339) + `",
 					"items": [
-						{"id": "1", "plate": "晋a·88888", "expiresAt": "` + valid + `"},
-						{"id": "2", "plate": "晋A88888", "expiresAt": "` + valid + `"},
-						{"id": "3", "plate": "晋B99999", "expiresAt": "` + expired + `"}
+						{"id": 1, "plate": "晋a·88888", "expiresAt": "` + valid + `"},
+						{"id": 2, "plate": "晋A88888", "expiresAt": "` + valid + `"},
+						{"id": 3, "plate": "晋B99999", "expiresAt": "` + expired + `"},
+						{"id": "4", "plate": "晋C77777", "expiresAt": "` + valid + `"}
 					]
 				}
 			}`))
@@ -89,8 +90,11 @@ func TestPlateCandidates(t *testing.T) {
 	if !res.Available {
 		t.Fatalf("expected available, got message=%s", res.Message)
 	}
-	if len(res.Items) != 1 || res.Items[0].Plate != "晋A88888" {
+	if len(res.Items) != 2 || res.Items[0].Plate != "晋A88888" || res.Items[1].Plate != "晋C77777" {
 		t.Fatalf("unexpected items = %+v", res.Items)
+	}
+	if res.Items[0].ID != "1" || res.Items[1].ID != "4" {
+		t.Fatalf("unexpected ids = %q, %q", res.Items[0].ID, res.Items[1].ID)
 	}
 
 	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
