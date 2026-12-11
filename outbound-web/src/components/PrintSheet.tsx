@@ -4,6 +4,7 @@ import {
   createPrintScan,
   getPrintStatus,
   qrImageUrl,
+  startHistoryReprint,
   startPrint,
   verifyPrint,
 } from '../api';
@@ -23,12 +24,14 @@ export function PrintSheet({
   weighing,
   onClose,
   onPrintStarted,
+  history = false,
 }: {
   open: boolean;
   token: string;
   weighing: Weighing;
   onClose: () => void;
   onPrintStarted: () => void;
+  history?: boolean;
 }) {
   const [status, setStatus] = useState<PrintStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -43,7 +46,11 @@ export function PrintSheet({
   const refresh = useCallback(async () => {
     const reqId = ++requestIdRef.current;
     try {
-      const next = await getPrintStatus(token, weighing.id);
+      const next = await getPrintStatus(
+        token,
+        weighing.id,
+        history ? 'history' : 'completion',
+      );
       if (reqId !== requestIdRef.current) return;
       setStatus(next);
       setLoading(false);
@@ -68,7 +75,7 @@ export function PrintSheet({
       setLoading(false);
       setError(err instanceof Error ? err.message : '读取打印状态失败');
     }
-  }, [token, weighing.id, qrValue]);
+  }, [token, weighing.id, qrValue, history]);
 
   useEffect(() => {
     if (!open) return;
@@ -108,11 +115,15 @@ export function PrintSheet({
     if (!status || submitting) return;
     setSubmitting(true);
     setError('');
-    setNotice('正在提交打印任务…');
+    setNotice(history ? '正在提交补打任务…' : '正在提交打印任务…');
     try {
-      await startPrint(token, weighing.id);
+      if (history) {
+        await startHistoryReprint(token, weighing.id);
+      } else {
+        await startPrint(token, weighing.id);
+      }
       onPrintStarted();
-      setNotice('打印任务已提交，等待厂端打印机…');
+      setNotice(history ? '补打任务已提交，等待厂端打印机…' : '打印任务已提交，等待厂端打印机…');
       await refresh();
     } catch (err) {
       setNotice('');
@@ -153,7 +164,12 @@ export function PrintSheet({
     setError('');
     setNotice(result === 'printed' ? '正在核实为已出纸…' : '正在核实为未出纸…');
     try {
-      await verifyPrint(token, weighing.id, result);
+      await verifyPrint(
+        token,
+        weighing.id,
+        result,
+        history ? 'history' : 'completion',
+      );
       setNotice('核实已提交，正在更新打印状态…');
       await refresh();
     } catch (err) {
@@ -169,8 +185,8 @@ export function PrintSheet({
   return (
     <Sheet
       open={open}
-      title="打印过磅单"
-      subtitle="打印由厂端打印机执行"
+      title={history ? '历史单据补打' : '打印过磅单'}
+      subtitle={history ? '补打由厂端打印机执行' : '打印由厂端打印机执行'}
       onClose={onClose}
       footer={
         <button type="button" className="btn btn-secondary btn-lg btn-block" onClick={onClose}>
@@ -232,7 +248,24 @@ export function PrintSheet({
                 </button>
               </div>
             </div>
-          ) : qrValue ? (
+          ) : history && status.canPrint ? (
+            <div className="stack-md">
+              <h3>{status.printStatus === 'unprinted' ? '首次打印' : '再次补打'}</h3>
+              <button
+                type="button"
+                className="btn btn-primary btn-lg btn-block"
+                disabled={submitting}
+                onClick={() => void handleInitialPrint()}
+              >
+                <Printer size={20} />
+                {submitting
+                  ? '正在提交…'
+                  : status.printStatus === 'unprinted'
+                    ? '打印过磅单'
+                    : '补打'}
+              </button>
+            </div>
+          ) : !history && qrValue ? (
             <div className="stack-md qr-print">
               <h3>请将二维码对准厂端扫码器</h3>
               <img className="qr-image" src={qrImageUrl(qrValue)} alt="打印二维码" />
@@ -324,6 +357,9 @@ export function PrintSheet({
                       </p>
                     ) : null}
                     <p className="caption">{formatTime(attempt.initiatedAt)}</p>
+                    {attempt.closeReason ? (
+                      <p className="caption">{attempt.closeReason}</p>
+                    ) : null}
                     {attempt.reason ? <p className="caption">原因：{attempt.reason}</p> : null}
                   </div>
                 ))}

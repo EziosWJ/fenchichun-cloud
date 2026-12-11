@@ -24,6 +24,8 @@ func (h *Handler) RegisterWeb(router gin.IRouter) {
 	authed.GET("/weight", h.webWeight)
 	authed.GET("/plate-candidates", h.webPlateCandidates)
 	authed.GET("/current", h.webCurrent)
+	authed.GET("/history", h.webHistory)
+	authed.POST("/history/:id/reprint", h.webHistoryReprint)
 	authed.GET("/weighings/:id", h.webWeighing)
 	authed.POST("/weighings/first-qr", h.webFirstQR)
 	authed.POST("/weighings/second-qr", h.webSecondQR)

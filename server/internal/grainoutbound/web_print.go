@@ -22,7 +22,12 @@ func (h *Handler) webPrintRecord(c *gin.Context) (*Weighing, *WebSession, bool) 
 		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "单据参数错误", nil)
 		return nil, nil, false
 	}
-	row, err := h.repo.WebWeighingByID(c.Request.Context(), session.ID, session.SiteCode, session.ScaleCode, id)
+	row, err := func() (*Weighing, error) {
+		if c.Query("context") == "history" {
+			return h.repo.WebHistoryWeighingByID(c.Request.Context(), session.SiteCode, session.ScaleCode, id, time.Now().AddDate(0, 0, -30))
+		}
+		return h.repo.WebWeighingByID(c.Request.Context(), session.ID, session.SiteCode, session.ScaleCode, id)
+	}()
 	if err != nil {
 		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "读取过磅记录失败", nil)
 		return nil, nil, false
@@ -158,12 +163,12 @@ func (h *Handler) webStartPrintScan(c *gin.Context) {
 		}
 	}
 	if len(attempts) > 0 {
-		if attempts[0].Status == printUnknown {
+		if unresolvedPrintStatus(attempts[0].Status) {
 			platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "上次打印结果未知，请先核实", nil)
 			return
 		}
 		if reprintCount >= maxMobileReprints {
-			platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "补打次数已达上限，最多补打2次", nil)
+			platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "补打次数已达上限，最多补打5次", nil)
 			return
 		}
 	}
@@ -211,7 +216,7 @@ func (h *Handler) webVerifyPrint(c *gin.Context) {
 		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "读取打印记录失败", nil)
 		return
 	}
-	if len(attempts) == 0 || attempts[0].Status != printUnknown {
+	if len(attempts) == 0 || !unresolvedPrintStatus(attempts[0].Status) {
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "当前没有待核实的打印记录", nil)
 		return
 	}

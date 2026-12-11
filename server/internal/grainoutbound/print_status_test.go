@@ -31,13 +31,16 @@ func TestBuildPrintStatusUnknownNeedsVerify(t *testing.T) {
 func TestBuildPrintStatusReprintLimit(t *testing.T) {
 	row := &Weighing{TicketNo: "SITE01-20261126-0010", SiteCode: "SITE01"}
 	attempts := []cloudPrintAttempt{
+		{AttemptNo: 6, Intent: "reprint", Status: printPrinted},
+		{AttemptNo: 5, Intent: "reprint", Status: printPrinted},
+		{AttemptNo: 4, Intent: "reprint", Status: printPrinted},
 		{AttemptNo: 3, Intent: "reprint", Status: printPrinted},
 		{AttemptNo: 2, Intent: "reprint", Status: printPrinted},
 		{AttemptNo: 1, Intent: "initial", Status: printPrinted},
 	}
 	view := buildPrintStatus(row, "history", nil, nil, attempts, nil)
-	if view.ReprintCount != 2 || view.CanPrint {
-		t.Fatalf("two reprints must exhaust the limit: %+v", view)
+	if view.ReprintCount != 5 || view.CanPrint {
+		t.Fatalf("five reprints must exhaust the limit: %+v", view)
 	}
 }
 

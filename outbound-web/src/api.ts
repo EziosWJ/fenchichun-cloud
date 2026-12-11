@@ -3,8 +3,10 @@ import type {
   Customer,
   PlateCandidates,
   PrintCommand,
+  PrintContext,
   PrintStatus,
   ScaleReading,
+  WebHistoryItem,
   WebSession,
   Weighing,
 } from './types';
@@ -182,10 +184,33 @@ export function cancelPending(token: string, plate: string): Promise<null> {
   );
 }
 
-export function getPrintStatus(token: string, id: number): Promise<PrintStatus> {
+export function getPrintStatus(
+  token: string,
+  id: number,
+  context: PrintContext = 'completion',
+): Promise<PrintStatus> {
   return request(
-    `/grain-outbound/web/weighings/${id}/print-status?context=completion`,
+    `/grain-outbound/web/weighings/${id}/print-status?context=${context}`,
     {},
+    token,
+  );
+}
+
+export function getWebHistory(
+  token: string,
+  params: { days: number; plate?: string; partyCode?: string },
+): Promise<{ items: WebHistoryItem[] }> {
+  const query = new URLSearchParams();
+  query.set('days', String(params.days));
+  if (params.plate) query.set('plate', params.plate);
+  if (params.partyCode) query.set('partyCode', params.partyCode);
+  return request(`/grain-outbound/web/history?${query.toString()}`, {}, token);
+}
+
+export function startHistoryReprint(token: string, id: number): Promise<PrintCommand> {
+  return request(
+    `/grain-outbound/web/history/${id}/reprint`,
+    { method: 'POST', body: '{}' },
     token,
   );
 }
@@ -214,9 +239,10 @@ export function verifyPrint(
   token: string,
   id: number,
   result: 'printed' | 'not_printed',
+  context: PrintContext = 'completion',
 ): Promise<PrintCommand> {
   return request(
-    `/grain-outbound/web/weighings/${id}/print-verify`,
+    `/grain-outbound/web/weighings/${id}/print-verify?context=${context}`,
     { method: 'POST', body: JSON.stringify({ result }) },
     token,
   );

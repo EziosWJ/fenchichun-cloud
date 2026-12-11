@@ -73,7 +73,6 @@ export function PlateSheet({
     <Sheet
       open={open}
       title="选择或输入车牌"
-      subtitle="优先点选地磅刚识别的车牌，也可以手动输入"
       onClose={onClose}
       footer={
         <button
@@ -204,9 +203,7 @@ export function PlateSheet({
           </div>
           {rest && !validation.valid ? (
             <p className="error-text">{validation.message}</p>
-          ) : (
-            <p className="caption">先点下方省份简称，再输入后面的字母和数字即可</p>
-          )}
+          ) : null}
           <div className="province-grid">
             {PROVINCE_ABBRS.map((abbr) => (
               <button

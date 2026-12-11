@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	maxMobileReprints  = 2
+	maxMobileReprints  = 5
 	mobileScanTTL      = 5 * time.Minute
 	mobileUnknownAfter = 30 * time.Second
 
@@ -400,6 +400,10 @@ func (h *Handler) printStatus(c *gin.Context) {
 	platformhttp.OK(c, view)
 }
 
+func unresolvedPrintStatus(status string) bool {
+	return status == printUnknown || status == "initiated"
+}
+
 func buildPrintStatus(row *Weighing, contextValue string, command, active *cloudPrintCommand, attempts []cloudPrintAttempt, pendingScan *cloudPrintScan) PrintStatusView {
 	view := PrintStatusView{
 		TicketNo: row.TicketNo, SiteCode: row.SiteCode, Plate: row.Plate,
@@ -419,6 +423,11 @@ func buildPrintStatus(row *Weighing, contextValue string, command, active *cloud
 		attemptView := printAttemptView(last)
 		view.LastAttempt = &attemptView
 		view.PrintStatus = last.Status
+		if last.Status == "initiated" {
+			// A factory attempt left in initiated is still unresolved for the
+			// driver; treat it exactly like an unknown paper result.
+			view.PrintStatus = printUnknown
+		}
 	}
 	if pendingScan != nil {
 		view.PendingScan = &PrintScanView{ID: pendingScan.ID, ExpiresAt: pendingScan.ExpiresAt}
@@ -566,17 +575,17 @@ func (h *Handler) startPrintScan(c *gin.Context) {
 			reprintCount++
 		}
 	}
-	if latest, lookupErr := h.repo.latestPrintCommand(ctx, row.SiteCode, row.TicketNo); lookupErr == nil && latest != nil && latest.Status == printUnknown {
+	if latest, lookupErr := h.repo.latestPrintCommand(ctx, row.SiteCode, row.TicketNo); lookupErr == nil && latest != nil && unresolvedPrintStatus(latest.Status) {
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "上次打印结果未知，请先核实", nil)
 		return
 	}
 	if len(attempts) > 0 {
-		if attempts[0].Status == printUnknown {
+		if unresolvedPrintStatus(attempts[0].Status) {
 			platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "上次打印结果未知，请先核实", nil)
 			return
 		}
 		if reprintCount >= maxMobileReprints {
-			platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "补打次数已达上限，最多补打2次", nil)
+			platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "补打次数已达上限，最多补打5次", nil)
 			return
 		}
 	}
@@ -624,7 +633,7 @@ func (h *Handler) verifyPrint(c *gin.Context) {
 		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "读取打印记录失败", nil)
 		return
 	}
-	if len(attempts) == 0 || attempts[0].Status != printUnknown {
+	if len(attempts) == 0 || !unresolvedPrintStatus(attempts[0].Status) {
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "当前没有待核实的打印记录", nil)
 		return
 	}

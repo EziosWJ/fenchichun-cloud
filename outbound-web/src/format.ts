@@ -117,6 +117,8 @@ export function printSourceLabel(source: string): string {
       return '厂端';
     case 'mobile':
       return '手机端';
+    case 'mobile_history':
+      return '手机网页';
     case 'driver':
       return '司机核实';
     default:

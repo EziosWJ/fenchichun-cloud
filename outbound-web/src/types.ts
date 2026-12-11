@@ -149,6 +149,23 @@ export interface PrintStatus {
   pendingScan?: PrintScan;
 }
 
+export type PrintContext = 'completion' | 'history';
+
+export interface WebHistoryItem {
+  id: number;
+  ticketNo: string;
+  plate: string;
+  partyCode: string;
+  partyName: string;
+  firstWeightMilliTonne: number;
+  secondWeightMilliTonne: number;
+  netMilliTonne: number;
+  firstAt: string;
+  secondAt?: string;
+  printStatus: string;
+  reprintCount: number;
+}
+
 export type Phase =
   | 'select'
   | 'first_qr'

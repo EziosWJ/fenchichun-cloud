@@ -270,7 +270,7 @@ func (id *PlateCandidateID) UnmarshalJSON(data []byte) error {
 
 // PlateCandidate is one deduplicated camera recognition candidate from the local scale.
 type PlateCandidate struct {
-	ID              PlateCandidateID      `json:"id"`
+	ID              PlateCandidateID       `json:"id"`
 	Plate           string                 `json:"plate"`
 	FirstReceivedAt *time.Time             `json:"firstReceivedAt,omitempty"`
 	LastReceivedAt  *time.Time             `json:"lastReceivedAt,omitempty"`
@@ -347,4 +347,25 @@ type WebFirstQRRequest struct {
 // WebSecondQRRequest resumes an existing first weigh by plate.
 type WebSecondQRRequest struct {
 	Plate string `json:"plate"`
+}
+
+// WebHistoryItem is one completed mobile web ticket shown in the driver's
+// recent-ticket reprint sheet.
+type WebHistoryItem struct {
+	ID                     int64      `json:"id"`
+	TicketNo               string     `json:"ticketNo"`
+	Plate                  string     `json:"plate"`
+	PartyCode              string     `json:"partyCode"`
+	PartyName              string     `json:"partyName"`
+	FirstWeightMilliTonne  int64      `json:"firstWeightMilliTonne"`
+	SecondWeightMilliTonne int64      `json:"secondWeightMilliTonne"`
+	NetMilliTonne          int64      `json:"netMilliTonne"`
+	FirstAt                time.Time  `json:"firstAt"`
+	SecondAt               *time.Time `json:"secondAt,omitempty"`
+	PrintStatus            string     `json:"printStatus"`
+	ReprintCount           int64      `json:"reprintCount"`
+}
+
+type WebHistoryResponse struct {
+	Items []WebHistoryItem `json:"items"`
 }

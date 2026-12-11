@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  History,
   Printer,
   Scale,
   Truck,
@@ -24,6 +25,8 @@ import {
   getWeight,
   loadStoredSession,
   resolveEntryKey,
+  startHistoryReprint,
+  startPrint,
 } from './api';
 import type {
   Customer,
@@ -34,6 +37,7 @@ import type {
   ScaleHold,
   ScaleReading,
   View,
+  WebHistoryItem,
   WebSession,
   Weighing,
 } from './types';
@@ -52,6 +56,7 @@ import { PlateSheet } from './components/PlateSheet';
 import { CustomerSheet } from './components/CustomerSheet';
 import { PrintSheet } from './components/PrintSheet';
 import { WeighQrCard } from './components/WeighQrCard';
+import { HistorySheet } from './components/HistorySheet';
 import {
   ConfirmDialog,
   Spinner,
@@ -183,10 +188,15 @@ export default function App() {
   const [actionError, setActionError] = useState('');
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyPrintOpen, setHistoryPrintOpen] = useState(false);
+  const [historyPrintTarget, setHistoryPrintTarget] = useState<Weighing | null>(null);
   const [printSummary, setPrintSummary] = useState<PrintStatus | null>(null);
   const [printSummaryError, setPrintSummaryError] = useState('');
   const [printCompleted, setPrintCompleted] = useState(false);
   const [completionCountdown, setCompletionCountdown] = useState(0);
+  const [printStarting, setPrintStarting] = useState(false);
+  const [printRequested, setPrintRequested] = useState(false);
   const [offline, setOffline] = useState(() => !navigator.onLine);
 
   const sessionRef = useRef<WebSession | null>(null);
@@ -343,8 +353,13 @@ export default function App() {
     setPrintSummary(null);
     setPrintSummaryError('');
     setPrintOpen(false);
+    setHistoryOpen(false);
+    setHistoryPrintOpen(false);
+    setHistoryPrintTarget(null);
     setPrintCompleted(false);
     setCompletionCountdown(0);
+    setPrintStarting(false);
+    setPrintRequested(false);
     printStartedRef.current = false;
     printStartStatusRef.current = '';
     printStartAttemptRef.current = null;
@@ -591,6 +606,14 @@ export default function App() {
         if (!cancelled) {
           setPrintSummary(result);
           setPrintSummaryError('');
+          if (
+            result.activeCommand ||
+            result.needsVerify ||
+            result.printStatus === 'printed' ||
+            result.printStatus === 'failed'
+          ) {
+            setPrintRequested(false);
+          }
           const attemptId = result.lastAttempt?.id ?? null;
           const changedAttempt = attemptId !== printStartAttemptRef.current;
           const startedFromUnprinted = printStartStatusRef.current !== 'printed';
@@ -642,6 +665,63 @@ export default function App() {
     printStartAttemptRef.current = printSummary?.lastAttempt?.id ?? null;
   }, [printSummary]);
 
+  const startInitialPrint = useCallback(async () => {
+    if (!weighing || printStarting || printRequested || printCompleted) return;
+    setPrintStarting(true);
+    setPrintSummaryError('');
+    try {
+      await withAuth((token) => startPrint(token, weighing.id));
+      printStartedRef.current = true;
+      printStartStatusRef.current = printSummary?.printStatus ?? '';
+      printStartAttemptRef.current = printSummary?.lastAttempt?.id ?? null;
+      setPrintRequested(true);
+    } catch (error) {
+      setPrintSummaryError(
+        error instanceof Error ? error.message : '提交打印失败，请稍后重试',
+      );
+    } finally {
+      setPrintStarting(false);
+    }
+  }, [
+    printCompleted,
+    printRequested,
+    printStarting,
+    printSummary,
+    weighing,
+    withAuth,
+  ]);
+
+  const handleHistorySelect = useCallback(
+    async (item: WebHistoryItem) => {
+      if (!session) throw new Error('网页会话已失效，请重新进入');
+      await startHistoryReprint(session.token, item.id);
+      const target: Weighing = {
+        id: item.id,
+        status: 'completed',
+        source: 'web',
+        plate: item.plate,
+        partyCode: item.partyCode,
+        partyName: item.partyName,
+        siteCode: session.siteCode,
+        siteName: session.siteName,
+        scaleCode: session.scaleCode,
+        firstWeightMilliTonne: item.firstWeightMilliTonne,
+        firstAt: item.firstAt,
+        secondWeightMilliTonne: item.secondWeightMilliTonne,
+        secondAt: item.secondAt,
+        netMilliTonne: item.netMilliTonne,
+        ticketNo: item.ticketNo,
+        factoryTaskNo: '',
+        captureStatus: '',
+        message: '',
+      };
+      setHistoryOpen(false);
+      setHistoryPrintTarget(target);
+      setHistoryPrintOpen(true);
+    },
+    [session],
+  );
+
   const lookupPlate = useCallback(
     async (nextPlate: string) => {
       const normalized = normalizePlate(nextPlate);
@@ -688,13 +768,20 @@ export default function App() {
     (nextPlate: string, source: PlateSource) => {
       const normalized = normalizePlate(nextPlate);
       if (!normalized) return;
+      // Plate-first flow: a different plate invalidates the previously chosen
+      // customer. An active trip will immediately bring its own customer back.
+      if (normalizePlate(plate) !== normalized) {
+        partyRef.current = null;
+        partyFromRecordRef.current = false;
+        setParty(null);
+      }
       if (source === 'scale' || source === 'manual' || source === 'recent') {
         setRecentPlates(rememberRecentPlate(normalized));
       }
       setPlateSheetOpen(false);
       void lookupPlate(normalized);
     },
-    [lookupPlate],
+    [lookupPlate, plate],
   );
 
   const handleSelectCustomer = useCallback((customer: Customer) => {
@@ -980,6 +1067,22 @@ export default function App() {
           : printSummary?.printStatus === 'unprinted'
             ? 'warning'
             : 'neutral';
+  const printProgress =
+    !!printSummary?.activeCommand ||
+    !!printSummary?.needsVerify ||
+    printSummary?.printStatus === 'printing';
+  const printBusy =
+    printStarting ||
+    (printRequested &&
+      !printProgress &&
+      printSummary?.printStatus !== 'printed' &&
+      printSummary?.printStatus !== 'failed');
+  const printDirect =
+    !printCompleted &&
+    !printBusy &&
+    !printProgress &&
+    printSummary?.printStatus !== 'printed' &&
+    printSummary?.printStatus !== 'failed';
 
   const activeBanner = (() => {
     if (!weighing || !hasActiveWeighing) return '';
@@ -1049,41 +1152,41 @@ export default function App() {
               <button
                 type="button"
                 className="select-row"
+                onClick={() => setPlateSheetOpen(true)}
+              >
+                <span className="select-icon">
+                  <Truck size={20} />
+                </span>
+                <span className="select-copy">
+                  <small>车牌</small>
+                  <strong className={plateCheck.valid ? 'plate-text' : 'placeholder-text'}>
+                    {plateCheck.valid ? formatPlateDisplay(plate) : '请选择或输入车牌'}
+                  </strong>
+                </span>
+                <span className="select-action">
+                  {plateCheck.valid ? '更换' : '选择'}
+                  <ChevronRight size={17} />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="select-row"
                 onClick={() => setCustomerSheetOpen(true)}
                 disabled={hasActiveWeighing}
               >
-              <span className="select-icon">
-                <UserRound size={20} />
-              </span>
-              <span className="select-copy">
-                <small>客户</small>
-                <strong>{party?.name || '请选择客户'}</strong>
-              </span>
-              <span className="select-action">
-                {hasActiveWeighing ? '已带出' : party ? '更换' : '选择'}
-                <ChevronRight size={17} />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="select-row"
-              onClick={() => setPlateSheetOpen(true)}
-            >
-              <span className="select-icon">
-                <Truck size={20} />
-              </span>
-              <span className="select-copy">
-                <small>车牌</small>
-                <strong className={plateCheck.valid ? 'plate-text' : 'placeholder-text'}>
-                  {plateCheck.valid ? formatPlateDisplay(plate) : '请选择或输入车牌'}
-                </strong>
-              </span>
-              <span className="select-action">
-                {plateCheck.valid ? '更换' : '选择'}
-                <ChevronRight size={17} />
-              </span>
-            </button>
+                <span className="select-icon">
+                  <UserRound size={20} />
+                </span>
+                <span className="select-copy">
+                  <small>客户</small>
+                  <strong>{party?.name || '请选择客户'}</strong>
+                </span>
+                <span className="select-action">
+                  {hasActiveWeighing ? '已带出' : party ? '更换' : '选择'}
+                  <ChevronRight size={17} />
+                </span>
+              </button>
 
               {activeBanner ? <p className="active-banner">{activeBanner}</p> : null}
               {otherHold ? (
@@ -1102,6 +1205,14 @@ export default function App() {
                 {lookupBusy ? '正在查询车牌状态…' : nextLabel}
               </button>
             </div>
+            <button
+              type="button"
+              className="btn btn-secondary history-entry"
+              onClick={() => setHistoryOpen(true)}
+            >
+              <History size={16} />
+              历史补打
+            </button>
           </section>
         ) : view === 'first' ? (
           <section className="step-page">
@@ -1380,6 +1491,8 @@ export default function App() {
                   </div>
                   {printCompleted ? (
                     <StatusBadge tone="success">已打印</StatusBadge>
+                  ) : printBusy ? (
+                    <StatusBadge tone="warning">提交中</StatusBadge>
                   ) : (
                     <StatusBadge tone={printTone}>{printLabel}</StatusBadge>
                   )}
@@ -1391,16 +1504,29 @@ export default function App() {
                   <button
                     type="button"
                     className="btn btn-primary btn-block"
-                    onClick={() => setPrintOpen(true)}
+                    disabled={printBusy}
+                    onClick={() => {
+                      if (printDirect) {
+                        void startInitialPrint();
+                      } else {
+                        setPrintOpen(true);
+                      }
+                    }}
                   >
                     <Printer size={17} />
-                    {printSummary?.activeCommand || printSummary?.needsVerify
-                      ? '查看打印进度'
-                      : printSummary?.printStatus === 'printed'
-                        ? '查看打印记录'
-                        : printSummary?.printStatus === 'failed'
-                          ? '重新打印'
-                          : '打印过磅单'}
+                    {printBusy
+                      ? printStarting
+                        ? '正在提交打印…'
+                        : '已提交，等待打印机状态…'
+                      : printDirect
+                        ? '打印过磅单'
+                        : printProgress
+                          ? '查看打印进度'
+                          : printSummary?.printStatus === 'printed'
+                            ? '查看打印记录'
+                            : printSummary?.printStatus === 'failed'
+                              ? '重新打印'
+                              : '打印过磅单'}
                   </button>
                 ) : null}
               </div>
@@ -1459,6 +1585,15 @@ export default function App() {
         onClose={() => setCustomerSheetOpen(false)}
       />
 
+      <HistorySheet
+        open={historyOpen}
+        token={session?.token || ''}
+        customers={customers}
+        initialPlate={plate}
+        onSelect={handleHistorySelect}
+        onClose={() => setHistoryOpen(false)}
+      />
+
       {weighing && session ? (
         <PrintSheet
           open={printOpen}
@@ -1466,6 +1601,17 @@ export default function App() {
           weighing={weighing}
           onClose={() => setPrintOpen(false)}
           onPrintStarted={handlePrintStarted}
+        />
+      ) : null}
+
+      {historyPrintTarget && session ? (
+        <PrintSheet
+          open={historyPrintOpen}
+          token={session.token}
+          weighing={historyPrintTarget}
+          history
+          onClose={() => setHistoryPrintOpen(false)}
+          onPrintStarted={() => undefined}
         />
       ) : null}
 

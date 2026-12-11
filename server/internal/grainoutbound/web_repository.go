@@ -2,6 +2,7 @@ package grainoutbound
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -379,4 +380,67 @@ func (r *Repository) CancelWeb(ctx context.Context, session *WebSession, plate s
 		}
 		return r.supersedeHandoffs(ctx, tx, hold.WeighingID, hold.Action, now)
 	})
+}
+
+// WebHistory lists completed mobile-web tickets for the reprint sheet. The
+// public page is scoped to the session's site/scale and a short recent window.
+func (r *Repository) WebHistory(ctx context.Context, siteCode, scaleCode string, from time.Time, plate, partyCode string, limit int) ([]WebHistoryItem, error) {
+	if limit < 1 || limit > 100 {
+		limit = 50
+	}
+	query := r.db.WithContext(ctx).Table("grain_outbound_weighing w").
+		Select(`w.id, COALESCE(w.ticket_no, '') AS ticket_no, w.plate,
+			w.party_code, COALESCE(p.name, '') AS party_name,
+			w.first_weight_milli_tonne,
+			COALESCE(w.second_weight_milli_tonne, 0) AS second_weight_milli_tonne,
+			COALESCE(w.net_milli_tonne, 0) AS net_milli_tonne,
+			w.first_at, w.second_at,
+			COALESCE((
+				SELECT a.status FROM wb_cloud_print_attempt a
+				WHERE a.site_code = w.site_code AND a.ticket_no = w.ticket_no
+				ORDER BY a.attempt_no DESC, a.id DESC LIMIT 1
+			), 'unprinted') AS print_status,
+			COALESCE((
+				SELECT COUNT(*) FROM wb_cloud_print_attempt a
+				WHERE a.site_code = w.site_code AND a.ticket_no = w.ticket_no AND a.intent = 'reprint'
+			), 0) AS reprint_count`).
+		Joins("LEFT JOIN wb_cloud_party p ON p.code = w.party_code").
+		Where("w.site_code = ? AND w.scale_code = ? AND w.status = 'completed' AND w.source = 'web'", siteCode, scaleCode).
+		Where("COALESCE(w.ticket_no, '') <> ''").
+		Where("COALESCE(w.second_at, w.first_at) >= ?", from)
+	if plate = NormalizePlate(plate); plate != "" {
+		query = query.Where("w.plate = ?", plate)
+	}
+	if partyCode = strings.TrimSpace(partyCode); partyCode != "" {
+		query = query.Where("w.party_code = ?", partyCode)
+	}
+	var items []WebHistoryItem
+	err := query.Order("COALESCE(w.second_at, w.first_at) DESC, w.id DESC").Limit(limit).Scan(&items).Error
+	if err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// WebHistoryWeighingByID grants the history sheet access to a completed ticket
+// for a limited recent window. It is intentionally separate from
+// WebWeighingByID, which keeps live/completion records session-scoped.
+func (r *Repository) WebHistoryWeighingByID(ctx context.Context, siteCode, scaleCode string, id int64, from time.Time) (*Weighing, error) {
+	var row Weighing
+	result := r.db.WithContext(ctx).Table("grain_outbound_weighing w").
+		Select(webWeighingSelect).
+		Joins("LEFT JOIN wb_cloud_party p ON p.code = w.party_code").
+		Joins("LEFT JOIN wb_cloud_site s ON s.code = w.site_code").
+		Where("w.id = ? AND w.site_code = ? AND w.scale_code = ? AND w.status = 'completed' AND w.source = 'web'",
+			id, siteCode, scaleCode).
+		Where("COALESCE(w.ticket_no, '') <> ''").
+		Where("COALESCE(w.second_at, w.first_at) >= ?", from).
+		Limit(1).Find(&row)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return nil, nil
+	}
+	return &row, nil
 }
