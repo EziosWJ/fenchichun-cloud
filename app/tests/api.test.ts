@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AxiosHeaders } from 'axios';
 import {
   apiClient,
@@ -27,6 +27,8 @@ describe('services/api', () => {
     setUnauthorizedHandler(null);
     vi.restoreAllMocks();
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   it('unwraps code === 200 envelope and avoids duplicate Bearer prefix', async () => {
     setAuthTokenProvider(() => ({
@@ -140,6 +142,12 @@ describe('services/api', () => {
     const secondHeaders = spy.mock.calls[1]?.[0]?.headers as AxiosHeaders;
     expect(secondHeaders.get('Idempotency-Key')).toBe('retry-key-001');
     expect(generateIdempotencyKey()).not.toBe(autoKey);
+  });
+
+  it('generates a UUID v4 when the native runtime has no Web Crypto', () => {
+    vi.stubGlobal('crypto', undefined);
+
+    expect(generateIdempotencyKey()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 
   it('classifies HTTP/business 409 as conflict', async () => {

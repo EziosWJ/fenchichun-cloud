@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AxiosResponse } from 'axios';
+import { submitPaymentRequest } from '../../../src/features/finance/api';
 import {
   apiClient,
   getPage,
@@ -27,6 +28,26 @@ afterEach(() => {
   apiClient.defaults.adapter = originalAdapter;
   setAuthTokenProvider(null);
   setUnauthorizedHandler(null);
+  vi.unstubAllGlobals();
+});
+
+it('sends a new UUID v4 idempotency key for each finance submission over HTTP', async () => {
+  vi.stubGlobal('crypto', { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) });
+  const keys: unknown[] = [];
+  apiClient.defaults.adapter = async (config) => {
+    expect(config.url).toBe('/finance/payment-requests/42/submit');
+    keys.push(config.headers.get('Idempotency-Key'));
+    return { data: { code: 200 }, status: 200, statusText: 'OK', headers: {}, config };
+  };
+
+  await submitPaymentRequest(42);
+  await submitPaymentRequest(42);
+
+  expect(keys).toHaveLength(2);
+  for (const key of keys) {
+    expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  }
+  expect(new Set(keys).size).toBe(2);
 });
 
 describe('API envelope handling', () => {
