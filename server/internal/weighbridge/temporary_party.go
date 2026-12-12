@@ -253,5 +253,15 @@ func (r *Repository) DecideTemporaryParty(ctx context.Context, id int64, in Temp
 const temporaryPartyJoin = `LEFT JOIN wb_cloud_temporary_party tp ON tp.site_code = t.site_code
 	AND tp.temporary_code = t.party_code AND tp.status = 'merged'`
 const reportingPartyCode = "COALESCE(tp.formal_party_code, t.party_code)"
+const scopedReportingPartyCode = `CASE
+	WHEN tp.formal_party_code IS NOT NULL THEN tp.formal_party_code
+	WHEN t.party_code LIKE 'T-P-%' THEN t.site_code || ':' || t.party_code
+	ELSE t.party_code
+END`
 const reportingPartyJoin = "LEFT JOIN wb_cloud_party p ON p.code = " + reportingPartyCode
 const reportingPartyName = "COALESCE(p.name, t.party_name)"
+const scopedReportingPartyOptionName = `CASE
+	WHEN tp.formal_party_code IS NULL AND t.party_code LIKE 'T-P-%' THEN
+		COALESCE(NULLIF(t.party_name, ''), t.party_code) || '（' || COALESCE(NULLIF(s.name, ''), t.site_code) || ' · 临时）'
+	ELSE COALESCE(` + reportingPartyName + `, '')
+END`

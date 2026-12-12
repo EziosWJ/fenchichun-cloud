@@ -289,6 +289,11 @@ func valid(v Input) error {
 		if err != nil || minutes < 1 || minutes > 60 {
 			return ErrInvalid
 		}
+	case "grain.settlement-days":
+		days, err := strconv.Atoi(strings.TrimSpace(v.ConfigValue))
+		if err != nil || days < 1 || days > 36500 {
+			return ErrInvalid
+		}
 	case "grain.outbound-session-ttl-minutes":
 		minutes, err := strconv.Atoi(strings.TrimSpace(v.ConfigValue))
 		if err != nil || minutes < 30 || minutes > 10080 {

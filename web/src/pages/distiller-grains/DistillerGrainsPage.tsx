@@ -32,7 +32,15 @@ import {
   type TicketPrintSheet,
   type TicketRecord,
 } from '../../features/weighbridge/api';
-import { formatBeijingTime } from '../../features/weighbridge/time';
+import {
+  beijingBusinessDateOf,
+  beijingBusinessMonthStart,
+  beijingBusinessToday,
+  beijingClockOf,
+  beijingDateOf,
+  formatBeijingTime,
+  useCurrentBeijingDate,
+} from '../../features/weighbridge/time';
 import { getApiErrorMessage } from '../../lib/api/errors';
 import styles from './DistillerGrainsPage.module.css';
 
@@ -79,38 +87,6 @@ const emptyTitles: Record<Mode, string> = {
   detail: '这段时间没有酒糟出厂',
 };
 const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-const businessCutoverHours = 3;
-
-function pad2(value: number) {
-  return String(value).padStart(2, '0');
-}
-
-// issuedAt 由后端按 +08:00 序列化，直接取字符串，避免受浏览器时区影响。
-function timestampParts(issuedAt: string) {
-  const [date = issuedAt.slice(0, 10), rest = issuedAt.slice(11)] = issuedAt.split('T');
-  return { date, clock: rest.slice(0, 5) };
-}
-
-// 业务日期以凌晨 03:00 为界：00:00-02:59 仍属于前一天。
-function businessDateOf(issuedAt: string) {
-  const { date, clock } = timestampParts(issuedAt);
-  const hour = Number(clock.slice(0, 2));
-  if (!Number.isFinite(hour)) return date;
-  return hour < businessCutoverHours ? dayjs(date).subtract(1, 'day').format('YYYY-MM-DD') : date;
-}
-
-function calendarDateOf(issuedAt: string) {
-  return timestampParts(issuedAt).date;
-}
-
-function businessToday() {
-  const shifted = new Date(Date.now() + (8 - businessCutoverHours) * 60 * 60 * 1000);
-  return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
-}
-
-function businessMonthStart() {
-  return `${businessToday().slice(0, 8)}01`;
-}
 
 function useNarrowViewport() {
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 767px)').matches);
@@ -145,8 +121,7 @@ function shortDate(date: string) {
   return `${value.month() + 1}月${value.date()}日`;
 }
 
-function relativeDayLabel(date: string, dateMode: DateMode) {
-  const today = dateMode === 'business' ? businessToday() : dayjs().format('YYYY-MM-DD');
+function relativeDayLabel(date: string, today: string) {
   if (date === today) return '今天';
   if (date === dayjs(today).subtract(1, 'day').format('YYYY-MM-DD')) return '昨天';
   return '';
@@ -159,7 +134,8 @@ function inclusiveDays(from: string, to: string) {
 function groupRecords(records: DistillerGrainsRecord[], dateMode: DateMode): RecordGroup[] {
   const map = new Map<string, DistillerGrainsRecord[]>();
   records.forEach((record) => {
-    const key = dateMode === 'business' ? businessDateOf(record.issuedAt) : calendarDateOf(record.issuedAt);
+    const key = record.reportDate
+      || (dateMode === 'business' ? beijingBusinessDateOf(record.issuedAt) : beijingDateOf(record.issuedAt));
     const list = map.get(key);
     if (list) list.push(record);
     else map.set(key, [record]);
@@ -174,10 +150,11 @@ function groupRecords(records: DistillerGrainsRecord[], dateMode: DateMode): Rec
     }));
 }
 
-function recordTimeText(record: DistillerGrainsRecord, dateMode: DateMode) {
-  const { date: actualDate, clock } = timestampParts(record.issuedAt);
+function recordTimeText(record: DistillerGrainsRecord, groupDate: string) {
+  const actualDate = beijingDateOf(record.issuedAt);
+  const clock = beijingClockOf(record.issuedAt);
+  if (!actualDate || !clock) return '—';
   // 业务日期跨自然日时保留实际日期，避免凌晨记录只剩时间。
-  const groupDate = dateMode === 'business' ? businessDateOf(record.issuedAt) : actualDate;
   return actualDate === groupDate ? clock : `${shortDate(actualDate)} ${clock}`;
 }
 
@@ -438,14 +415,22 @@ export default function DistillerGrainsPage() {
   const { message } = App.useApp();
   const mode = modeFromPath(pathname);
   const narrow = useNarrowViewport();
+  const { calendarToday, businessToday } = useCurrentBeijingDate();
   const [customer, setCustomer] = useState('');
   const [dateMode, setDateMode] = useState<DateMode>('business');
-  const [range, setRange] = useState<[Dayjs, Dayjs]>(() => [dayjs(businessMonthStart()), dayjs(businessToday())]);
+  const [range, setRange] = useState<[Dayjs, Dayjs]>(() => [
+    dayjs(beijingBusinessMonthStart()),
+    dayjs(beijingBusinessToday()),
+  ]);
   const [detailTicket, setDetailTicket] = useState<DistillerGrainsRecord | null>(null);
   const [sheetTicket, setSheetTicket] = useState<DistillerGrainsRecord | null>(null);
   const [exporting, setExporting] = useState(false);
 
-  const params: Record<string, unknown> = { period: mode === 'detail' ? 'range' : mode };
+  const activeToday = dateMode === 'business' ? businessToday : calendarToday;
+  const params: Record<string, unknown> = {
+    period: mode === 'detail' ? 'range' : mode,
+    dateMode,
+  };
   if (customer) params.customerCode = customer;
   if (mode === 'detail') {
     params.from = range[0].format('YYYY-MM-DD');
@@ -531,10 +516,10 @@ export default function DistillerGrainsPage() {
   const exportExcel = async () => {
     setExporting(true);
     try {
-      const blob = await exportDistillerGrains(params);
+      const blob = await exportDistillerGrains({ ...params, exportVersion: 2 });
       const name = customerName ? `酒糟统计-${customerName}` : '酒糟统计';
-      const from = data?.from ?? dayjs().format('YYYY-MM-DD');
-      const to = data?.to ?? dayjs().format('YYYY-MM-DD');
+      const from = data?.from ?? activeToday;
+      const to = data?.to ?? activeToday;
       downloadBlob(blob, `${name}-${from}至${to}.csv`);
       message.success('已导出，可用 Excel 打开');
     }
@@ -555,7 +540,7 @@ export default function DistillerGrainsPage() {
       onCell: (row) => (row.kind === 'day' ? { colSpan: columnCount } : {}),
       render: (_, row) => {
         if (row.kind === 'day') {
-          const badge = relativeDayLabel(row.date, dateMode);
+          const badge = relativeDayLabel(row.date, activeToday);
           return (
             <div className={styles.dayHeader}>
               <span className={styles.dayTitle}>
@@ -571,7 +556,7 @@ export default function DistillerGrainsPage() {
             </div>
           );
         }
-        return <span className={styles.timeCell}>{recordTimeText(row.record, dateMode)}</span>;
+        return <span className={styles.timeCell}>{recordTimeText(row.record, row.date)}</span>;
       },
     },
     {
@@ -717,7 +702,6 @@ export default function DistillerGrainsPage() {
     <>
       <PageHeader
         title="酒糟统计"
-        description="查看酒糟出厂车次、净重与逐车过磅单，可按业务日（每日 03:00 切日）或自然日分组。"
         extra={(
           <div style={{ display: 'flex', gap: 12, marginBottom: 16 }}>
             <Button

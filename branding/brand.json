@@ -15,12 +15,12 @@
       "outboundFallback": "icons/outbound-fallback.svg"
     },
     "native": {
-      "iosIcon": "icons/ios-fallback.png",
-      "androidForeground": "icons/android-foreground-fallback.png",
-      "androidBackgroundColor": "#239C92",
-      "splashImage": "splash/expo-fallback.png",
-      "splashBackgroundColor": "#FFFFFF",
-      "splashImageWidth": 160
+      "iosIcon": "icons/app-navy-gold-ios.png",
+      "androidForeground": "icons/app-navy-gold-android-foreground.png",
+      "androidBackgroundColor": "#0B192D",
+      "splashImage": "splash/app-navy-gold.png",
+      "splashBackgroundColor": "#0B192D",
+      "splashImageWidth": 184
     }
   },
   "display": {

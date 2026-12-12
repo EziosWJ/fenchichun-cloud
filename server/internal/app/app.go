@@ -26,6 +26,7 @@ import (
 	"fenchichun.local/server/internal/patrol"
 	platformhttp "fenchichun.local/server/internal/platform/http"
 	"fenchichun.local/server/internal/rbac"
+	"fenchichun.local/server/internal/settlement"
 	"fenchichun.local/server/internal/sysconfig"
 	"fenchichun.local/server/internal/usermgmt"
 	"fenchichun.local/server/internal/webui"
@@ -48,6 +49,7 @@ type Dependencies struct {
 	Notification *notification.Service
 	Monitoring   *monitoring.Service
 	Weighbridge  *weighbridge.Handler
+	Settlement   *settlement.Handler
 	Laboratory   *laboratory.Handler
 	GrainIntake  *grainintake.Handler
 	GrainSync    *grainintake.SyncHandler
@@ -110,6 +112,9 @@ func New(cfg config.Config, readiness platformhttp.ReadinessChecker, deps Depend
 	}
 	authenticated := api.Group("")
 	authenticated.Use(auth.BearerMiddleware(deps.Auth))
+	if deps.Settlement != nil {
+		deps.Settlement.Register(authenticated)
+	}
 	if deps.MiniProgram != nil {
 		deps.MiniProgram.Register(authenticated)
 	}

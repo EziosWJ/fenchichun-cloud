@@ -1,10 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   formatDayLabel,
   groupTicketsByDay,
   ticketMoment,
 } from '@/features/weighbridge/display';
-import type { TicketResult } from '@/features/weighbridge/types';
+import { countActiveFilters, type TicketResult } from '@/features/weighbridge/types';
+
+vi.mock('react-native', () => ({
+  AppState: {
+    addEventListener: () => ({ remove: () => {} }),
+  },
+}));
 
 function makeTicket(
   ticketNo: string,
@@ -75,15 +81,69 @@ describe('features/weighbridge/display', () => {
     expect(formatDayLabel('2026-12-07')).toBe('12月07日 周一');
   });
 
-  it('groups by weighing date descending and sums the daily net weight', () => {
-    const groups = groupTicketsByDay([
-      makeTicket('T1', { secondWeighedAt: '2026-12-08T14:32:00+08:00', finalNet: '19.450' }),
-      makeTicket('T2', { secondWeighedAt: '2026-12-08T13:50:00+08:00', finalNet: '31.750' }),
-      makeTicket('T3', { secondWeighedAt: '2026-12-07T16:20:00+08:00', finalNet: '28.600' }),
-    ]);
+  it('groups by issuedAt Beijing date descending, excludes void from valid totals, and prefers server days', () => {
+    const items: TicketResult[] = [
+      makeTicket('T1', { issuedAt: '2026-12-08T14:32:00+08:00', finalNet: '19.450' }),
+      makeTicket('T2', { issuedAt: '2026-12-08T13:50:00+08:00', finalNet: '31.750' }),
+      {
+        ...makeTicket('T_VOID', { issuedAt: '2026-12-08T15:00:00+08:00', finalNet: '10.000' }),
+        status: 'void',
+      },
+      // 2026-12-07T15:20:00Z == 2026-12-07 23:20 +08:00
+      makeTicket('T3', { issuedAt: '2026-12-07T15:20:00Z', finalNet: '28.600' }),
+    ];
 
-    expect(groups.map((group) => group.date)).toEqual(['2026-12-08', '2026-12-07']);
-    expect(groups[0]).toMatchObject({ count: 2, netTons: '51.20' });
-    expect(groups[1]).toMatchObject({ count: 1, netTons: '28.60' });
+    // 旧服务端未返回 days 且未证明已全量加载时，不展示局部日合计。
+    const partialLegacy = groupTicketsByDay(items);
+    expect(partialLegacy.map((group) => group.date)).toEqual(['2026-12-08', '2026-12-07']);
+    expect(partialLegacy[0]).toMatchObject({
+      summaryAvailable: false,
+      count: null,
+      voidCount: null,
+      netTons: null,
+    });
+
+    // 旧服务端未返回 days 但已明确全量加载完成时，才本地汇总且排除作废单。
+    const fullLegacy = groupTicketsByDay(items, undefined, { allLoaded: true });
+    expect(fullLegacy[0]).toMatchObject({
+      summaryAvailable: true,
+      count: 2,
+      voidCount: 1,
+      netTons: '51.20',
+    });
+    expect(fullLegacy[1]).toMatchObject({
+      summaryAvailable: true,
+      count: 1,
+      voidCount: 0,
+      netTons: '28.60',
+    });
+
+    const withServerDays = groupTicketsByDay(items, [
+      {
+        date: '2026-12-08',
+        validCount: 10,
+        voidCount: 2,
+        inbound: { count: 6, netMilliTonne: 120000 },
+        outbound: { count: 4, netMilliTonne: 80000 },
+      },
+    ]);
+    expect(withServerDays[0]).toMatchObject({
+      summaryAvailable: true,
+      count: 10,
+      voidCount: 2,
+      netTons: '200.00',
+    });
+  });
+
+  it('counts independent filter combinations accurately', () => {
+    expect(countActiveFilters({})).toBe(0);
+    expect(
+      countActiveFilters({
+        direction: 'inbound',
+        status: 'valid',
+        entryType: 'manual_supplement',
+        siteCode: 'SITE01',
+      }),
+    ).toBe(4);
   });
 });

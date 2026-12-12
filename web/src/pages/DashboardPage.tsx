@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button, Card, Col, Empty, List, Progress, Row, Skeleton, Space, Tag, Typography } from 'antd';
 import {
   ArrowDownToLine,
@@ -24,7 +24,7 @@ import { getMonitorSnapshot } from '../features/monitoring/api';
 import { analyticsOverview } from '../features/analytics/api';
 import { formatMilliTonne } from '../features/analytics/format';
 import { taskSyncStatus } from '../features/weighbridge/api';
-import { formatBeijingTime } from '../features/weighbridge/time';
+import { beijingMonthRange, formatBeijingTime, useCurrentBeijingDate } from '../features/weighbridge/time';
 import { formatDateTime, formatNumber } from '../utils/format';
 import styles from './DashboardPage.module.css';
 
@@ -40,12 +40,16 @@ export default function DashboardPage() {
   const ticketsAccess = menuPaths.has(paths.weighbridgeTickets);
   const monitorAccess = menuPaths.has('/monitor/server');
 
+  const { calendarToday } = useCurrentBeijingDate();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const monthRange = useMemo(
-    () => ({
-      from: dayjs().startOf('month').format('YYYY-MM-DD'),
-      to: dayjs().endOf('month').format('YYYY-MM-DD'),
-    }),
-    [],
+    () => beijingMonthRange(new Date(`${calendarToday}T12:00:00+08:00`)),
+    [calendarToday],
   );
 
   const unreadQuery = useQuery({
@@ -100,8 +104,25 @@ export default function DashboardPage() {
   const memory = snapshot?.memory.data;
   const summary = overviewQuery.data?.summary;
   const siteStatuses = syncSitesQuery.data ?? [];
-  const totalAwaiting = siteStatuses.reduce((sum, item) => sum + (item.awaitingCount ?? 0), 0);
-  const todayLabel = dayjs().format('YYYY年MM月DD日 dddd');
+  const syncedSites = siteStatuses.filter(
+    (item) => item.lastSyncedAt !== null && item.awaitingCount !== null,
+  );
+  const totalAwaiting = syncedSites.reduce((sum, item) => sum + (item.awaitingCount ?? 0), 0);
+  const awaitingDisplay = syncSitesQuery.isLoading
+    ? '…'
+    : syncedSites.length === 0
+      ? '—'
+      : totalAwaiting;
+  const awaitingFoot = siteStatuses.length === 0
+    ? '覆盖 0 个已接入厂区'
+    : syncedSites.length < siteStatuses.length
+      ? `已同步 ${syncedSites.length}/${siteStatuses.length} 个厂区`
+      : `覆盖 ${siteStatuses.length} 个已接入厂区`;
+  const referenceNow = Math.max(nowMs, syncSitesQuery.dataUpdatedAt || 0);
+  const todayLabel = useMemo(
+    () => dayjs(calendarToday).format('YYYY年MM月DD日 dddd'),
+    [calendarToday],
+  );
 
   return (
     <div className="pageStack">
@@ -238,14 +259,14 @@ export default function DashboardPage() {
               <div className={styles.kpiValueRow}>
                 <span className={styles.kpiValue}>
                   {tasksAccess
-                    ? (syncSitesQuery.isLoading ? '…' : totalAwaiting)
+                    ? awaitingDisplay
                     : (announcementsQuery.isLoading ? '…' : (announcementsQuery.data?.total ?? 0))}
                 </span>
                 <span className={styles.kpiUnit}>{tasksAccess ? '车' : '条'}</span>
               </div>
             </div>
             <div className={styles.kpiFoot}>
-              <span>{tasksAccess ? `覆盖 ${siteStatuses.length} 个已接入厂区` : '站内有效公告'}</span>
+              <span>{tasksAccess ? awaitingFoot : '站内有效公告'}</span>
               <Link to={tasksAccess ? paths.weighbridgeTasks : '/announcements'}>
                 {tasksAccess ? '查看任务' : '查看公告'}
               </Link>
@@ -370,25 +391,39 @@ export default function DashboardPage() {
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无厂区同步记录" />
               ) : (
                 <div className={styles.siteList}>
-                  {siteStatuses.map((site) => (
-                    <button
-                      type="button"
-                      key={site.siteCode}
-                      className={styles.siteTile}
-                      onClick={() => navigate(`${paths.weighbridgeTasks}?siteCode=${encodeURIComponent(site.siteCode)}`)}
-                    >
-                      <div className={styles.siteTop}>
-                        <span className={styles.siteName}>{site.siteName}</span>
-                        <Tag style={{ marginInlineEnd: 0 }}>{site.siteCode}</Tag>
-                      </div>
-                      <div className={styles.siteCount}>
-                        {site.awaitingCount ?? 0} <span className={styles.kpiUnit}>车待回磅</span>
-                      </div>
-                      <div className={styles.siteMeta}>
-                        同步 {formatBeijingTime(site.lastSyncedAt)}
-                      </div>
-                    </button>
-                  ))}
+                  {siteStatuses.map((site) => {
+                    const unsynced = site.lastSyncedAt === null || site.awaitingCount === null;
+                    const syncedAtMs = site.lastSyncedAt ? new Date(site.lastSyncedAt).getTime() : NaN;
+                    const isStale = !unsynced && Number.isFinite(syncedAtMs) && referenceNow - syncedAtMs >= 5 * 60_000;
+                    return (
+                      <button
+                        type="button"
+                        key={site.siteCode}
+                        className={styles.siteTile}
+                        onClick={() => navigate(`${paths.weighbridgeTasks}?siteCode=${encodeURIComponent(site.siteCode)}`)}
+                      >
+                        <div className={styles.siteTop}>
+                          <span className={styles.siteName}>{site.siteName}</span>
+                          <Space size={4}>
+                            {isStale && <Tag color="warning" style={{ marginInlineEnd: 0 }}>滞后</Tag>}
+                            <Tag style={{ marginInlineEnd: 0 }}>{site.siteCode}</Tag>
+                          </Space>
+                        </div>
+                        <div className={styles.siteCount}>
+                          {unsynced ? (
+                            <span className={styles.kpiUnit}>尚未同步</span>
+                          ) : (
+                            <>
+                              {site.awaitingCount} <span className={styles.kpiUnit}>车待回磅</span>
+                            </>
+                          )}
+                        </div>
+                        <div className={styles.siteMeta}>
+                          {unsynced ? '尚未同步' : `同步 ${formatBeijingTime(site.lastSyncedAt)}`}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </Card>

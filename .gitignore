@@ -2,3 +2,5 @@
 .data/
 bin/
 .pnpm-store/
+
+/.deploy.env

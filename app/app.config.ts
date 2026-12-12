@@ -8,6 +8,8 @@ import { AndroidConfig, withAndroidManifest } from 'expo/config-plugins';
 
 const appEnv = process.env.EXPO_PUBLIC_APP_ENV ?? 'development';
 const apiBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
+const { runtimeVersion, updates }: { runtimeVersion: string; updates: ExpoConfig['updates'] } =
+  createRequire(__filename)('./ota-config.cjs').androidOTA(appEnv, process.env);
 
 // Expo 直接解析动态配置或运行 prebuild 时也同步资源。
 const { sync } = createRequire(__filename)('../branding/sync.cjs') as { sync: (targets: string[]) => void };
@@ -26,6 +28,7 @@ const config: ExpoConfig = {
   name: nativeBrand.name,
   slug: 'fenchichun',
   version: '0.1.0',
+  updates,
   orientation: 'default',
   scheme: 'fenchichun',
   userInterfaceStyle: 'automatic',
@@ -36,7 +39,8 @@ const config: ExpoConfig = {
   },
   android: {
     package: 'wang.ezio.fcc.app',
-    versionCode: 2,
+    versionCode: 3,
+    runtimeVersion,
     adaptiveIcon: {
       foregroundImage: nativeBrand.androidForeground,
       backgroundColor: nativeBrand.androidBackgroundColor,

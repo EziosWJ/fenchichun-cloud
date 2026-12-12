@@ -33,21 +33,20 @@ import type {
   MaterialStatsQuery,
 } from '@/features/material-stats/types';
 import {
-  addDays,
-  businessMonthStart,
-  businessToday,
-  calendarMonthStart,
-  calendarToday,
   EMPTY_PREFIXES,
-  filterRecordsByBusinessRange,
-  filterRecordsByCalendarRange,
   groupRecords,
   MATERIAL_MODES,
   mondayOf,
   shortDate,
   summarizeDirection,
-  summarizeRecords,
 } from '@/features/material-stats/utils';
+import {
+  beijingBusinessMonthStart,
+  beijingBusinessToday,
+  beijingMonthStart,
+  beijingToday,
+  useBeijingDayKey,
+} from '@/features/weighbridge/time';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { normalizeApiError } from '@/services/api';
 
@@ -56,37 +55,22 @@ interface BusinessRange {
   to: string;
 }
 
-/** 按页面口径过滤并重算汇总，兼容旧后端按自然日窗口返回的多余记录。 */
-function applyRange(
-  data: MaterialStatsData,
-  range: BusinessRange,
-  businessDate: boolean,
-): MaterialStatsData {
-  const records = businessDate
-    ? filterRecordsByBusinessRange(data.records, range.from, range.to)
-    : filterRecordsByCalendarRange(data.records, range.from, range.to);
-  const summary = summarizeRecords(records);
-  return {
-    ...data,
-    from: range.from,
-    to: range.to,
-    records,
-    ticketCount: summary.ticketCount,
-    totalNetMilliTonne: summary.totalNetMilliTonne,
-  };
-}
-
 export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig }) {
   const router = useRouter();
   const colors = useThemeColors();
   const { isOffline } = useNetworkStatus();
+  const { calendarToday, businessToday: bizToday } = useBeijingDayKey();
 
-  const usesBusinessDate = config.businessDate === true;
+  const usesBusinessDate = config.businessDate === true || config.defaultDateMode === 'business';
   const [mode, setMode] = useState<MaterialStatsMode>('today');
-  const [dateMode, setDateMode] = useState<MaterialDateMode>(usesBusinessDate ? 'business' : 'calendar');
+  const [dateMode, setDateMode] = useState<MaterialDateMode>(config.defaultDateMode);
   const [partyCode, setPartyCode] = useState('');
-  const [from, setFrom] = useState(() => (usesBusinessDate ? businessMonthStart() : calendarMonthStart()));
-  const [to, setTo] = useState(() => (usesBusinessDate ? businessToday() : calendarToday()));
+  const [from, setFrom] = useState(() =>
+    config.defaultDateMode === 'business' ? beijingBusinessMonthStart() : beijingMonthStart(),
+  );
+  const [to, setTo] = useState(() =>
+    config.defaultDateMode === 'business' ? beijingBusinessToday() : beijingToday(),
+  );
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -100,8 +84,8 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
   const requestIdRef = useRef(0);
 
   const resolveRange = useCallback((): BusinessRange => {
-    const today = usesBusinessDate ? businessToday() : calendarToday();
-    const monthStart = usesBusinessDate ? businessMonthStart() : calendarMonthStart();
+    const today = dateMode === 'business' ? bizToday : calendarToday;
+    const monthStart = `${today.slice(0, 8)}01`;
     return mode === 'today'
       ? { from: today, to: today }
       : mode === 'week'
@@ -109,81 +93,27 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
         : mode === 'month'
           ? { from: monthStart, to: today }
           : { from, to };
-  }, [mode, from, to, usesBusinessDate]);
+  }, [mode, from, to, dateMode, bizToday, calendarToday]);
 
   const buildQuery = useCallback((): MaterialStatsQuery => {
     const range = resolveRange();
     const query: MaterialStatsQuery = {
+      report: config.report,
+      dateMode,
       period: 'range',
       from: range.from,
-      // 旧后端按自然日窗口取数，多取一天后再按业务日过滤，保证 03:00 边界一致。
-      to: addDays(range.to, 1),
+      to: range.to,
+      includeRecords: true,
     };
-    if (config.direction) {
-      query.direction = config.direction;
-    }
-    if (config.materialCodes?.length) {
-      query.materialCodes = config.materialCodes.join(',');
-    }
-    if (config.excludeMaterialCodes?.length) {
-      query.excludeMaterialCodes = config.excludeMaterialCodes.join(',');
-    }
     if (partyCode) {
       query.partyCode = partyCode;
     }
     return query;
-  }, [resolveRange, config, partyCode]);
+  }, [resolveRange, config.report, dateMode, partyCode]);
 
-  /**
-   * 单一方向页面直接查询；出入库综合页面分别查询再合并，
-   * 既保证旧后端也能得到方向，也能按方向分别汇总。
-   */
-  const loadReport = useCallback(async (): Promise<MaterialStatsData> => {
-    const range = resolveRange();
-    const query = buildQuery();
-    if (config.direction) {
-      return applyRange(
-        await fetchMaterialStats(query),
-        range,
-        usesBusinessDate,
-      );
-    }
-
-    const [inbound, outbound] = await Promise.all([
-      fetchMaterialStats({ ...query, direction: 'inbound' }),
-      fetchMaterialStats({ ...query, direction: 'outbound' }),
-    ]);
-    const partyMap = new Map<string, MaterialStatsData['parties'][number]>();
-    for (const party of [...inbound.parties, ...outbound.parties]) {
-      partyMap.set(party.code, party);
-    }
-    const dayMap = new Map<string, MaterialStatsData['days'][number]>();
-    for (const day of [...inbound.days, ...outbound.days]) {
-      const current = dayMap.get(day.date);
-      if (current) {
-        current.ticketCount += day.ticketCount;
-        current.netMilliTonne += day.netMilliTonne;
-      } else {
-        dayMap.set(day.date, { ...day });
-      }
-    }
-    return applyRange(
-      {
-        from: range.from,
-        to: range.to,
-        totalNetMilliTonne: inbound.totalNetMilliTonne + outbound.totalNetMilliTonne,
-        ticketCount: inbound.ticketCount + outbound.ticketCount,
-        days: [...dayMap.values()],
-        records: [
-          ...inbound.records.map((record) => ({ ...record, direction: 'inbound' as const })),
-          ...outbound.records.map((record) => ({ ...record, direction: 'outbound' as const })),
-        ],
-        parties: [...partyMap.values()],
-      },
-      range,
-      usesBusinessDate,
-    );
-  }, [buildQuery, resolveRange, usesBusinessDate, config.direction]);
+  const loadReport = useCallback((): Promise<MaterialStatsData> => {
+    return fetchMaterialStats(buildQuery());
+  }, [buildQuery]);
 
   const beginLoad = useCallback(() => {
     setLoading(true);
@@ -265,10 +195,11 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
     if (!stats) return [];
     return groupRecords(
       stats.records,
-      usesBusinessDate ? dateMode : 'calendar',
+      dateMode,
       config.direction,
+      stats.days,
     );
-  }, [stats, dateMode, usesBusinessDate, config.direction]);
+  }, [stats, dateMode, config.direction]);
 
   const flowLabel =
     config.direction === 'inbound'
@@ -278,10 +209,22 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
         : '出入库';
   const showInbound = config.direction !== 'outbound';
   const showOutbound = config.direction !== 'inbound';
-  const flow = useMemo(
-    () => summarizeDirection(stats?.records ?? [], config.direction),
-    [stats?.records, config.direction],
-  );
+  const flow = useMemo(() => {
+    const byDirection = stats?.byDirection;
+    if (byDirection) {
+      return {
+        inbound: {
+          count: byDirection.inbound.count,
+          tonnes: byDirection.inbound.netMilliTonne,
+        },
+        outbound: {
+          count: byDirection.outbound.count,
+          tonnes: byDirection.outbound.netMilliTonne,
+        },
+      };
+    }
+    return summarizeDirection(stats?.records ?? [], config.direction);
+  }, [stats, config.direction]);
 
   const isCards = config.variant === 'cards';
   const showRecordMaterial = !config.materialCodes || config.materialCodes.length !== 1;
@@ -291,13 +234,16 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
   }, []);
 
   const handleSelectDate = (selected: string) => {
-    beginLoad();
     if (datePickerTarget === 'from') {
+      if (selected === from) return;
+      beginLoad();
       setFrom(selected);
       if (selected > to) {
         setTo(selected);
       }
     } else if (datePickerTarget === 'to') {
+      if (selected === to) return;
+      beginLoad();
       setTo(selected);
       if (selected < from) {
         setFrom(selected);
@@ -442,8 +388,29 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
         <LoadingState message={`正在加载${config.title}...`} />
       ) : error && !stats ? (
         <ErrorState message={error} onRetry={() => void handleRefresh()} />
+      ) : stats && !stats.dateMode && dateMode === 'calendar' ? (
+        <ErrorState
+          message="服务端版本较旧，暂不支持自然日口径汇总"
+          onRetry={() => void handleRefresh()}
+        />
       ) : stats ? (
         <>
+          {error ? (
+            <View className="mb-4 flex-row items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger-subtle px-4 py-3">
+              <Text variant="body-sm" tone="danger" className="flex-1">
+                {error}
+              </Text>
+              <Pressable
+                onPress={() => void handleRefresh()}
+                accessibilityRole="button"
+                className="rounded-lg bg-surface px-3 py-1.5 active:bg-surface-secondary"
+              >
+                <Text variant="caption" tone="danger" className="font-semibold">
+                  重试
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
           {stats.ticketCount === 0 ? (
             <EmptyState
               title={emptyTitle}

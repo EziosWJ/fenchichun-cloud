@@ -14,7 +14,8 @@ import { EmptyState, OfflineBanner } from '@/components/feedback';
 import { fetchCashierQueue, fetchPendingApprovals } from '@/features/finance/api';
 import { fmtMoney } from '@/features/finance/format';
 import { fetchGrainTrips, formatGrainStageLabel } from '@/features/grain-intake/api';
-import { fetchWeighbridgeTickets, formatLocalDate } from '@/features/weighbridge/api';
+import { fetchWeighbridgeTickets } from '@/features/weighbridge/api';
+import { useBeijingDayKey } from '@/features/weighbridge/time';
 import { ModuleIcon } from '@/features/workspace/ModuleIcon';
 import {
   getFeaturedWorkspaceModules,
@@ -68,11 +69,18 @@ export default function WorkspaceScreen() {
   const canGrain =
     hasRole(user, ['STORE', 'GUARD', 'ADMIN']) || hasPermission(permissions, ['grain-intake:trips']);
 
-  const todayDate = useMemo(() => formatLocalDate(), []);
+  const { calendarToday: todayDate } = useBeijingDayKey();
 
   const wbTodayQuery = useQuery({
     queryKey: ['app-home-wb-today', todayDate],
-    queryFn: () => fetchWeighbridgeTickets({ page: 1, pageSize: 1, from: todayDate, to: todayDate }),
+    queryFn: () =>
+      fetchWeighbridgeTickets({
+        page: 1,
+        pageSize: 1,
+        status: 'valid',
+        from: todayDate,
+        to: todayDate,
+      }),
     enabled: Boolean(user),
     retry: false,
   });
@@ -109,7 +117,7 @@ export default function WorkspaceScreen() {
   );
 
   const summaryStats = useMemo(() => {
-    const list: { key: string; label: string; value: number; route: Href }[] = [];
+    const list: { key: string; label: string; value: number | string; route: Href }[] = [];
     if (canApprove) {
       list.push({
         key: 'approvals',
@@ -134,10 +142,15 @@ export default function WorkspaceScreen() {
         route: '/grain-intake/flow' as Href,
       });
     }
+    const wbTodayValue: number | string = wbTodayQuery.isPending
+      ? '…'
+      : wbTodayQuery.isError
+        ? '-'
+        : (wbTodayQuery.data?.total ?? 0);
     list.push({
       key: 'weighbridge',
       label: '今日过磅',
-      value: wbTodayQuery.data?.total ?? 0,
+      value: wbTodayValue,
       route: '/weighbridge/records' as Href,
     });
     if (list.length < 3 && !canApprove) {
@@ -156,6 +169,8 @@ export default function WorkspaceScreen() {
     approvalsQuery.data?.total,
     cashierQuery.data?.total,
     activeGrainTrips.length,
+    wbTodayQuery.isPending,
+    wbTodayQuery.isError,
     wbTodayQuery.data?.total,
   ]);
 

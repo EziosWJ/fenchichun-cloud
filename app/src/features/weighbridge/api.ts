@@ -1,13 +1,28 @@
 import type { WeighingRecord } from '@/components/business';
-import { get, getPage, type PaginatedResult } from '@/services/api';
+import { get, toPaginated, type BackendPage } from '@/services/api';
+import {
+  beijingClockOf,
+  beijingDateOf,
+  beijingMonthStart,
+  beijingToday,
+  formatMilliTonne2,
+} from './time';
 import type {
   DirectionTotal,
+  PaginatedTicketResult,
+  TicketDaySummary,
   TicketResult,
+  TicketSummary,
   WeighbridgeMaterial,
   WeighbridgeParty,
   WeighbridgeSite,
   WeighbridgeTicketQuery,
 } from './types';
+
+interface BackendTicketPage extends BackendPage<TicketResult> {
+  summary?: TicketSummary;
+  days?: TicketDaySummary[];
+}
 
 function buildTicketQueryParams(params: WeighbridgeTicketQuery): Record<string, string | number | boolean> {
   return {
@@ -21,18 +36,24 @@ function buildTicketQueryParams(params: WeighbridgeTicketQuery): Record<string, 
     ...(params.partyCode ? { partyCode: params.partyCode } : {}),
     ...(params.entryType ? { entryType: params.entryType } : {}),
     ...(params.businessDate !== undefined ? { businessDate: params.businessDate } : {}),
+    ...(params.includeDailySummary ? { includeDailySummary: true } : {}),
     ...(params.from ? { from: params.from } : {}),
     ...(params.to ? { to: params.to } : {}),
   };
 }
 
-export function fetchWeighbridgeTickets(
+export async function fetchWeighbridgeTickets(
   params: WeighbridgeTicketQuery = {},
-): Promise<PaginatedResult<TicketResult>> {
-  return getPage<TicketResult>(
+): Promise<PaginatedTicketResult> {
+  const page = await get<BackendTicketPage>(
     '/weighbridge/tickets',
     buildTicketQueryParams({ page: 1, pageSize: 20, ...params }),
   );
+  return {
+    ...toPaginated(page),
+    ...(page.summary ? { summary: page.summary } : {}),
+    ...(Array.isArray(page.days) ? { days: page.days } : {}),
+  };
 }
 
 export function fetchWeighbridgeTotals(
@@ -56,10 +77,7 @@ export function fetchWeighbridgeParties(): Promise<WeighbridgeParty[]> {
 export type WeighbridgePeriodMode = 'today' | 'week' | 'month' | 'custom';
 
 export function formatLocalDate(d: Date = new Date()): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return beijingToday(d);
 }
 
 export function formatShortDate(ymd: string): string {
@@ -69,23 +87,31 @@ export function formatShortDate(ymd: string): string {
   return `${parts[1]}月${parts[2]}日`;
 }
 
+function addBeijingDays(ymd: string, days: number): string {
+  const [y = 1970, m = 1, day = 1] = ymd.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1, day + days));
+  const yy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(d.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
 export function getPeriodDateRange(
   mode: WeighbridgePeriodMode,
   customFrom: string,
   customTo: string,
+  now: Date = new Date(),
 ): { from: string; to: string; label: string } {
-  const today = new Date();
-  const todayStr = formatLocalDate(today);
+  const todayStr = beijingToday(now);
 
   if (mode === 'today') {
     return { from: todayStr, to: todayStr, label: formatShortDate(todayStr) };
   }
   if (mode === 'week') {
-    const start = new Date(today);
-    const weekday = start.getDay(); // 0=Sun..6=Sat
+    const [y = 1970, m = 1, day = 1] = todayStr.split('-').map(Number);
+    const weekday = new Date(Date.UTC(y, m - 1, day)).getUTCDay();
     const diffToMonday = weekday === 0 ? 6 : weekday - 1;
-    start.setDate(start.getDate() - diffToMonday);
-    const fromStr = formatLocalDate(start);
+    const fromStr = addBeijingDays(todayStr, -diffToMonday);
     return {
       from: fromStr,
       to: todayStr,
@@ -93,7 +119,7 @@ export function getPeriodDateRange(
     };
   }
   if (mode === 'month') {
-    const fromStr = `${todayStr.slice(0, 8)}01`;
+    const fromStr = beijingMonthStart(now);
     return {
       from: fromStr,
       to: todayStr,
@@ -110,19 +136,14 @@ export function getPeriodDateRange(
 }
 
 export function formatMilliTonne(milliTonne: number): string {
-  if (!Number.isFinite(milliTonne)) return '0.00';
-  return (milliTonne / 1000).toFixed(2);
+  return formatMilliTonne2(milliTonne);
 }
 
 function fmtShortTime(iso?: string): string {
-  if (!iso) return '-';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime()) || d.getFullYear() <= 1970) return '-';
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${m}-${day} ${hh}:${mm}`;
+  const date = beijingDateOf(iso);
+  const clock = beijingClockOf(iso);
+  if (!date || !clock) return '-';
+  return `${date.slice(5)} ${clock}`;
 }
 
 export function calcFinalNet(ticket: TicketResult['ticket']): string {

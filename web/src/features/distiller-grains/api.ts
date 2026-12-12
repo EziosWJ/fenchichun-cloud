@@ -1,16 +1,21 @@
 import { get, getBlob } from '../../lib/api/client';
+import type { MaterialStatsByDirection, MaterialStatsDateMode } from '../material-stats/api';
 
 export interface DistillerGrainsDay {
   date: string;
   ticketCount: number;
   netMilliTonne: number;
+  byDirection?: MaterialStatsByDirection;
 }
 
 export interface DistillerGrainsRecord {
+  reportDate?: string;
   ticketNo: string;
   siteCode?: string;
   issuedAt: string;
   plate: string;
+  reportingPartyCode?: string;
+  reportingPartyName?: string;
   partyCode: string;
   partyName: string;
   netMilliTonne: number;
@@ -24,8 +29,12 @@ export interface DistillerGrainsCustomer {
 export interface DistillerGrainsStats {
   from: string;
   to: string;
+  dateMode?: MaterialStatsDateMode;
+  timeZone?: string;
+  generatedAt?: string;
   totalNetMilliTonne: number;
   ticketCount: number;
+  byDirection?: MaterialStatsByDirection;
   days: DistillerGrainsDay[];
   records: DistillerGrainsRecord[];
   customers: DistillerGrainsCustomer[];

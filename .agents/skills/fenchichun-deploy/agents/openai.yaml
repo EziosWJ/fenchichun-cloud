@@ -1,0 +1,4 @@
+interface:
+  display_name: "汾池春云端部署"
+  short_description: "引导首次配置 SSH 和云端地址，快速发布汾池春管理后台与 API"
+  default_prompt: "使用 $fenchichun-deploy 更新汾池春云端服务，缺少配置时引导我完成初始化。"

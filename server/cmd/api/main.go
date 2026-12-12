@@ -31,6 +31,7 @@ import (
 	"fenchichun.local/server/internal/patrol"
 	platformdatabase "fenchichun.local/server/internal/platform/database"
 	"fenchichun.local/server/internal/rbac"
+	"fenchichun.local/server/internal/settlement"
 	"fenchichun.local/server/internal/sysconfig"
 	"fenchichun.local/server/internal/usermgmt"
 	"fenchichun.local/server/internal/weighbridge"
@@ -158,6 +159,7 @@ func main() {
 		Laboratory:   laboratory.NewHandler(laboratory.NewService(laboratory.NewRepository(database.GORM))),
 		MiniProgram:  miniprogram.NewHandler(miniprogram.NewService(miniprogram.NewRepository(database.GORM))),
 		Weighbridge:  weighbridge.NewHandler(weighService),
+		Settlement:   settlement.New(database.GORM),
 		Outbound:     grainoutbound.NewHandler(database.GORM),
 		Patrol:       patrol.NewHandler(database.GORM).WithFileService(fileService),
 		Workflow:     workflow.NewHandler(workflowService),

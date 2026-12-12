@@ -376,6 +376,17 @@ tasks:
       - pnpm typecheck
       - pnpm build
 
+  app:ota:publish:
+    desc: 导出、签名并发布 Android OTA 到本地发布目录
+    cmds:
+      - task: app:check
+      - bash scripts/app-ota.sh publish
+
+  app:ota:rollback:
+    desc: 按 OTA_ROLLBACK_ID 重新签发同一 runtime 的历史版本
+    cmds:
+      - bash scripts/app-ota.sh rollback
+
   app:apk:
     desc: 打包并签名 ARM64 内测 APK（内置业务 JS，可直接安装启动）
     cmds:
@@ -397,8 +408,8 @@ tasks:
     env:
       FCC_APK_VARIANT: '{{.APK_VARIANT}}'
       EXPO_NO_DOTENV: '1'
-      EXPO_PUBLIC_APP_ENV: staging
-      EXPO_PUBLIC_API_BASE_URL: ''
+      EXPO_PUBLIC_APP_ENV: '{{default "staging" .EXPO_PUBLIC_APP_ENV}}'
+      EXPO_PUBLIC_API_BASE_URL: '{{default "" .EXPO_PUBLIC_API_BASE_URL}}'
     cmds:
       - |
         bash -euo pipefail <<'BASH'
@@ -422,6 +433,9 @@ tasks:
           release)
             gradle_task=assembleRelease
             kind=internal
+            if [[ -n "${OTA_BASE_URL:-}" ]]; then
+              kind="ota-$EXPO_PUBLIC_APP_ENV"
+            fi
             keystore=.fenchichun-internal.jks
             password_file=.env.android-signing.local
             [[ -r "$keystore" && -r "$password_file" ]] || die '缺少本机内测签名密钥或口令文件。'
@@ -464,6 +478,12 @@ tasks:
             --ks-pass "file:$password_file" --out "$candidate" "$work_dir/aligned.apk"
           "$tools/zipalign" -c -P 16 4 "$candidate"
           unzip -l "$candidate" assets/index.android.bundle > /dev/null || die '内测 APK 缺少业务 JS。'
+          if [[ -n "${OTA_BASE_URL:-}" ]]; then
+            unzip -p "$candidate" assets/app.manifest | node -e '
+              const manifest = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+              if (!manifest.id || !Array.isArray(manifest.assets)) process.exit(1);
+            ' || die 'OTA APK 缺少有效的内置更新清单。'
+          fi
         else
           cp android/app/build/outputs/apk/debug/app-debug.apk "$candidate"
         fi
@@ -488,3 +508,47 @@ tasks:
         size="$(wc -c < "$output" | awk '{ printf "%.2f MiB", $1 / 1048576 }')"
         printf 'APK %s\n体积 %s\n' "$output" "$size"
         BASH
+
+  deploy:config:
+    desc: 检查本机部署配置（不连接服务器）
+    cmds:
+      - bash scripts/deploy/run.sh config
+
+  deploy:init:
+    desc: 交互初始化本机部署配置
+    interactive: true
+    cmds:
+      - bash scripts/deploy/run.sh init
+
+  deploy:
+    interactive: true
+    desc: 快速发布云端管理后台与 API（不重复跑测试）
+    cmds:
+      - bash scripts/deploy/run.sh deploy
+
+  deploy:check:
+    desc: 只读预检云端部署
+    cmds:
+      - bash scripts/deploy/run.sh check
+
+  deploy:status:
+    desc: 查询服务和数据库版本
+    cmds:
+      - bash scripts/deploy/run.sh status
+
+  deploy:history:
+    desc: 查看云端发布及备份记录
+    cmds:
+      - bash scripts/deploy/run.sh history
+
+  deploy:backup:
+    desc: 单独备份云端应用和数据库
+    cmds:
+      - bash scripts/deploy/run.sh backup
+
+  deploy:rollback:
+    desc: 回滚数据库兼容版本，可传 VERSION
+    env:
+      FCC_ROLLBACK_ID: '{{.VERSION | default ""}}'
+    cmds:
+      - bash scripts/deploy/run.sh rollback

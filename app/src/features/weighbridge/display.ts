@@ -1,4 +1,10 @@
-import type { TicketResult } from './types';
+import {
+  beijingClockOf,
+  beijingDateOf,
+  formatMilliTonne2,
+  parseToMilliTonne,
+} from './time';
+import type { TicketDaySummary, TicketResult } from './types';
 
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
@@ -14,20 +20,22 @@ export interface WeighMoment {
 export interface WeighSlipDayGroup {
   date: string;
   label: string;
-  count: number;
-  netTons: string;
+  summaryAvailable: boolean;
+  count: number | null;
+  voidCount: number | null;
+  netTons: string | null;
   items: TicketResult[];
 }
 
 function usableTimestamp(value?: string | null): value is string {
-  return Boolean(value && !value.startsWith('0001-01-01'));
+  return Boolean(value && !value.startsWith('0001-01-01') && beijingDateOf(value));
 }
 
 function moment(iso: string, label: WeighMomentLabel): WeighMoment {
   return {
     iso,
-    date: iso.slice(0, 10),
-    time: iso.slice(11, 16),
+    date: beijingDateOf(iso),
+    time: beijingClockOf(iso),
     label,
   };
 }
@@ -41,19 +49,14 @@ export function ticketMoment(ticket: TicketResult['ticket']): WeighMoment {
   return moment(ticket.issuedAt, '出单');
 }
 
-function finalNet(ticket: TicketResult['ticket']): string {
-  if (ticket.finalNet !== undefined && ticket.finalNet !== '') return ticket.finalNet;
-  const gross = Number(ticket.finalGross || 0);
-  const tare = Number(ticket.finalTare || 0);
-  const adjustment = Number(ticket.netAdjustment || 0);
-  const net = gross - tare - adjustment;
-  return Number.isFinite(net) ? net.toFixed(3) : '0.000';
-}
-
-function formatMilliTonne(milliTonne: number): string {
-  const text = (Math.round(milliTonne / 10) / 100).toFixed(2);
-  const [integer = '0', decimal = '00'] = text.split('.');
-  return `${integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${decimal}`;
+export function ticketFinalNetMilliTonne(ticket: TicketResult['ticket']): number {
+  if (ticket.finalNet !== undefined && ticket.finalNet !== '') {
+    return parseToMilliTonne(ticket.finalNet);
+  }
+  const gross = parseToMilliTonne(ticket.finalGross);
+  const tare = parseToMilliTonne(ticket.finalTare);
+  const adjustment = parseToMilliTonne(ticket.netAdjustment);
+  return gross - tare - adjustment;
 }
 
 export function formatDayLabel(date: string): string {
@@ -62,27 +65,81 @@ export function formatDayLabel(date: string): string {
   return `${month}月${String(day).padStart(2, '0')}日 ${weekday}`.trim();
 }
 
-/** 按列表主时间分组；组内保持接口返回顺序，组间按日期倒序。 */
-export function groupTicketsByDay(items: TicketResult[]): WeighSlipDayGroup[] {
+/**
+ * 按 issuedAt 的北京时间自然日分组；
+ * 组内保持接口返回顺序，组间按日期倒序；
+ * 仅在服务端提供 days 汇总，或明确已加载全部记录（allLoaded=true）时才展示日合计，
+ * 避免连接旧服务端分页时把局部记录误报为全天合计。
+ */
+export function groupTicketsByDay(
+  items: TicketResult[],
+  serverDays?: TicketDaySummary[],
+  options?: { allLoaded?: boolean },
+): WeighSlipDayGroup[] {
   const map = new Map<string, TicketResult[]>();
   for (const item of items) {
-    const date = ticketMoment(item.ticket).date;
+    const date = beijingDateOf(item.ticket.issuedAt) || ticketMoment(item.ticket).date;
     const list = map.get(date) ?? [];
     list.push(item);
     map.set(date, list);
   }
+
+  const serverDayMap = new Map<string, TicketDaySummary>();
+  if (serverDays) {
+    for (const day of serverDays) {
+      serverDayMap.set(day.date, day);
+    }
+  }
+
   return [...map.entries()]
     .sort(([left], [right]) => right.localeCompare(left))
     .map(([date, groupItems]) => {
-      const netMilliTonne = groupItems.reduce(
-        (sum, item) => sum + Math.round((Number(finalNet(item.ticket)) || 0) * 1000),
-        0,
-      );
+      const serverDay = serverDayMap.get(date);
+      if (serverDay) {
+        const netMilliTonne =
+          (serverDay.inbound?.netMilliTonne ?? 0) + (serverDay.outbound?.netMilliTonne ?? 0);
+        return {
+          date,
+          label: formatDayLabel(date),
+          summaryAvailable: true,
+          count: serverDay.validCount,
+          voidCount: serverDay.voidCount,
+          netTons: formatMilliTonne2(netMilliTonne),
+          items: groupItems,
+        };
+      }
+
+      if (serverDays || options?.allLoaded !== true) {
+        return {
+          date,
+          label: formatDayLabel(date),
+          summaryAvailable: false,
+          count: null,
+          voidCount: null,
+          netTons: null,
+          items: groupItems,
+        };
+      }
+
+      let validCount = 0;
+      let voidCount = 0;
+      let netMilliTonne = 0;
+      for (const item of groupItems) {
+        if (item.status === 'valid') {
+          validCount += 1;
+          netMilliTonne += ticketFinalNetMilliTonne(item.ticket);
+        } else if (item.status === 'void') {
+          voidCount += 1;
+        }
+      }
+
       return {
         date,
         label: formatDayLabel(date),
-        count: groupItems.length,
-        netTons: formatMilliTonne(netMilliTonne),
+        summaryAvailable: true,
+        count: validCount,
+        voidCount,
+        netTons: formatMilliTonne2(netMilliTonne),
         items: groupItems,
       };
     });

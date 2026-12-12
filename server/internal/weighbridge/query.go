@@ -13,19 +13,33 @@ import (
 )
 
 type TicketQuery struct {
-	Page         int
-	PageSize     int
-	BusinessDate bool
-	EntryType    string
-	SiteCode     string
-	Direction    string
-	Status       string
-	Keyword      string
-	MaterialCode string
-	PartyCode    string
-	Adjusted     *bool
-	From         *time.Time
-	Until        *time.Time
+	Page                int
+	PageSize            int
+	BusinessDate        bool
+	IncludeDailySummary bool
+	EntryType           string
+	SiteCode            string
+	Direction           string
+	Status              string
+	Keyword             string
+	MaterialCode        string
+	PartyCode           string
+	Adjusted            *bool
+	From                *time.Time
+	Until               *time.Time
+}
+type TicketSummary struct {
+	ValidCount int64            `json:"validCount"`
+	VoidCount  int64            `json:"voidCount"`
+	Inbound    DirectionSummary `json:"inbound"`
+	Outbound   DirectionSummary `json:"outbound"`
+}
+type TicketDaySummary struct {
+	Date       string           `json:"date"`
+	ValidCount int64            `json:"validCount"`
+	VoidCount  int64            `json:"voidCount"`
+	Inbound    DirectionSummary `json:"inbound"`
+	Outbound   DirectionSummary `json:"outbound"`
 }
 type TicketResult struct {
 	SiteCode   string         `json:"siteCode"`
@@ -36,10 +50,12 @@ type TicketResult struct {
 	VoidedAt   *time.Time     `json:"voidedAt"`
 }
 type TicketPage struct {
-	Records  []TicketResult `json:"records"`
-	Total    int64          `json:"total"`
-	Page     int            `json:"page"`
-	PageSize int            `json:"pageSize"`
+	Records  []TicketResult     `json:"records"`
+	Total    int64              `json:"total"`
+	Page     int                `json:"page"`
+	PageSize int                `json:"pageSize"`
+	Summary  *TicketSummary     `json:"summary,omitempty"`
+	Days     []TicketDaySummary `json:"days,omitempty"`
 }
 type DirectionTotal struct {
 	Direction     string `json:"direction"`
@@ -132,10 +148,56 @@ func (r *Repository) TicketPage(ctx context.Context, q TicketQuery) (TicketPage,
 			base = base.Joins(temporaryPartyJoin)
 		}
 		base = applyTicketFilter(base, q)
-		if err := base.Count(&page.Total).Error; err != nil {
+		if err := base.Session(&gorm.Session{}).Count(&page.Total).Error; err != nil {
 			return err
 		}
-		return base.Select(ticketRowSelect).
+		if q.IncludeDailySummary {
+			dateExpr := "(t.issued_at AT TIME ZONE 'Asia/Shanghai')::date"
+			if q.BusinessDate {
+				dateExpr = "((" + statementBusinessTime + ") AT TIME ZONE 'Asia/Shanghai')::date"
+			}
+			var dayRows []struct {
+				Date                  time.Time
+				ValidCount            int64
+				VoidCount             int64
+				InboundCount          int64
+				InboundNetMilliTonne  int64
+				OutboundCount         int64
+				OutboundNetMilliTonne int64
+			}
+			err := base.Session(&gorm.Session{}).Select(dateExpr + ` AS date,
+				COUNT(*) FILTER (WHERE t.status = 'valid') AS valid_count,
+				COUNT(*) FILTER (WHERE t.status = 'void') AS void_count,
+				COUNT(*) FILTER (WHERE t.status = 'valid' AND t.direction = 'inbound') AS inbound_count,
+				COALESCE(SUM(t.final_net_milli_tonne) FILTER (WHERE t.status = 'valid' AND t.direction = 'inbound'), 0) AS inbound_net_milli_tonne,
+				COUNT(*) FILTER (WHERE t.status = 'valid' AND t.direction = 'outbound') AS outbound_count,
+				COALESCE(SUM(t.final_net_milli_tonne) FILTER (WHERE t.status = 'valid' AND t.direction = 'outbound'), 0) AS outbound_net_milli_tonne`).
+				Group(dateExpr).Order(dateExpr + " DESC").Scan(&dayRows).Error
+			if err != nil {
+				return err
+			}
+			summary := &TicketSummary{}
+			days := make([]TicketDaySummary, 0, len(dayRows))
+			for _, row := range dayRows {
+				day := TicketDaySummary{
+					Date:       row.Date.Format("2006-01-02"),
+					ValidCount: row.ValidCount,
+					VoidCount:  row.VoidCount,
+					Inbound:    DirectionSummary{Count: row.InboundCount, NetMilliTonne: row.InboundNetMilliTonne},
+					Outbound:   DirectionSummary{Count: row.OutboundCount, NetMilliTonne: row.OutboundNetMilliTonne},
+				}
+				days = append(days, day)
+				summary.ValidCount += day.ValidCount
+				summary.VoidCount += day.VoidCount
+				summary.Inbound.Count += day.Inbound.Count
+				summary.Inbound.NetMilliTonne += day.Inbound.NetMilliTonne
+				summary.Outbound.Count += day.Outbound.Count
+				summary.Outbound.NetMilliTonne += day.Outbound.NetMilliTonne
+			}
+			page.Summary = summary
+			page.Days = days
+		}
+		return base.Session(&gorm.Session{}).Select(ticketRowSelect).
 			Order("t.issued_at DESC, t.id DESC").Limit(q.PageSize).Offset((q.Page - 1) * q.PageSize).Scan(&rows).Error
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {

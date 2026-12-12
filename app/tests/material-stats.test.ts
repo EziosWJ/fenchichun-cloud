@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   businessDateOf,
   businessToday,
@@ -11,6 +11,12 @@ import {
   rangeText,
   summarizeRecords,
 } from '@/features/material-stats/utils';
+
+vi.mock('react-native', () => ({
+  AppState: {
+    addEventListener: () => ({ remove: () => {} }),
+  },
+}));
 
 describe('features/material-stats/utils', () => {
   it('formats milli-tonnes to two decimals with thousands separator', () => {
@@ -190,5 +196,42 @@ describe('features/material-stats/utils', () => {
     );
     expect(fallbackGroups[0]?.inbound).toEqual({ count: 0, tonnes: 0 });
     expect(fallbackGroups[0]?.outbound).toEqual({ count: 1, tonnes: 9800 });
+  });
+
+  it('handles UTC Z timestamps and uses server reportDate / byDirection when provided', () => {
+    expect(businessDateOf('2026-12-06T18:30:00Z')).toBe('2026-12-06');
+    expect(calendarDateOf('2026-12-06T18:30:00Z')).toBe('2026-12-07');
+
+    const groups = groupRecords(
+      [
+        {
+          ticketNo: 'T1',
+          siteCode: 'S1',
+          issuedAt: '2026-12-06T18:30:00Z',
+          reportDate: '2026-12-06',
+          plate: '晋J·11111',
+          direction: 'outbound',
+          partyCode: 'C1',
+          partyName: '客户一',
+          netMilliTonne: 12000,
+        },
+      ],
+      'business',
+      undefined,
+      [
+        {
+          date: '2026-12-06',
+          ticketCount: 3,
+          netMilliTonne: 36000,
+          byDirection: {
+            inbound: { count: 0, netMilliTonne: 0 },
+            outbound: { count: 3, netMilliTonne: 36000 },
+          },
+        },
+      ],
+    );
+    expect(groups[0]?.date).toBe('2026-12-06');
+    expect(groups[0]?.total).toBe('36.00');
+    expect(groups[0]?.outbound).toEqual({ count: 3, tonnes: 36000 });
   });
 });

@@ -6,6 +6,7 @@ import { cn, Text } from '@/components/ui';
 import { StatusBadge } from '@/components/shared';
 import { calcFinalNet } from './api';
 import { ticketMoment } from './display';
+import { beijingClockOf } from './time';
 import type { TicketResult } from './types';
 
 export interface WeighSlipRowProps {
@@ -26,7 +27,9 @@ export function WeighSlipRow({ item, onPress }: WeighSlipRowProps) {
   const colors = useThemeColors();
   const { ticket } = item;
   const moment = ticketMoment(ticket);
+  const issuedClock = beijingClockOf(ticket.issuedAt) || moment.time;
   const status = statusMeta(item);
+  const isManualSupplement = ticket.entryType === 'manual_supplement';
   const net = calcFinalNet(ticket);
   const isOutbound = ticket.direction === 'outbound';
   const directionLabel = isOutbound ? '出厂' : '入厂';
@@ -40,11 +43,19 @@ export function WeighSlipRow({ item, onPress }: WeighSlipRowProps) {
     ? 'border-brand-text/40 bg-brand-subtle'
     : 'border-success-border bg-success-subtle';
 
+  const secondClock = beijingClockOf(ticket.secondWeighedAt ?? ticket.secondConfirmedAt);
+  const firstClock = beijingClockOf(ticket.firstWeighedAt ?? ticket.firstConfirmedAt);
+  const weighHint = secondClock
+    ? `回磅 ${secondClock}`
+    : firstClock
+      ? `首磅 ${firstClock}`
+      : '';
+
   return (
     <Pressable
       onPress={() => onPress?.(item)}
       accessibilityRole="button"
-      accessibilityLabel={`查看过磅单 ${ticket.plate} ${moment.time} 净重 ${net} 吨`}
+      accessibilityLabel={`查看过磅单 ${ticket.plate} ${issuedClock} 净重 ${net} 吨`}
       className={cn('px-3.5 py-2.5 active:bg-surface-secondary', isVoid && 'opacity-70')}
     >
       <View className="flex-row items-center justify-between gap-2">
@@ -56,12 +67,15 @@ export function WeighSlipRow({ item, onPress }: WeighSlipRowProps) {
           {status.label ? (
             <StatusBadge label={status.label} tone={status.tone} className="px-1.5 py-0.5" />
           ) : null}
+          {isManualSupplement ? (
+            <StatusBadge label="补单" tone="warning" className="px-1.5 py-0.5" />
+          ) : null}
         </View>
 
         <View className="flex-none flex-row items-center gap-1 rounded-md bg-surface-secondary px-1.5 py-0.5">
           <Clock size={11} strokeWidth={1.9} color={colors.foregroundSecondary} />
           <Text variant="caption" tone="secondary" tabular>
-            {moment.time}
+            {issuedClock}
           </Text>
         </View>
       </View>
@@ -97,6 +111,7 @@ export function WeighSlipRow({ item, onPress }: WeighSlipRowProps) {
           </View>
           <Text variant="caption" tone="tertiary" numberOfLines={1} className="flex-1">
             {ticket.ticketNo}
+            {weighHint ? ` · ${weighHint}` : ''}
           </Text>
         </View>
         <ChevronRight size={15} strokeWidth={1.8} color={colors.foregroundTertiary} />

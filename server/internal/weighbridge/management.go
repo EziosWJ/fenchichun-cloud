@@ -145,6 +145,12 @@ func ticketQuery(c *gin.Context) (TicketQuery, error) {
 		}
 		q.BusinessDate = v == "true"
 	}
+	if v := c.Query("includeDailySummary"); v != "" {
+		if v != "true" && v != "false" {
+			return q, ErrInvalid
+		}
+		q.IncludeDailySummary = v == "true"
+	}
 	if s := strings.TrimSpace(c.Query("adjusted")); s != "" {
 		switch strings.ToLower(s) {
 		case "true", "1":
@@ -197,6 +203,7 @@ func ticketQuery(c *gin.Context) (TicketQuery, error) {
 // @Summary 查询各厂过磅单
 // @Tags 云端过磅单
 // @Security BearerAuth
+// @Param includeDailySummary query bool false "是否返回全量筛选汇总与每日汇总"
 // @Success 200 {object} ApiEnvelope
 // @Router /api/v1/weighbridge/tickets [get]
 func (h *Handler) ticketPage(c *gin.Context) {

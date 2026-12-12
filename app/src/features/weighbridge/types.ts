@@ -1,3 +1,5 @@
+import type { PaginatedResult } from '@/services/api';
+
 export interface NetAdjustmentItem {
   categoryCode?: string;
   categoryName?: string;
@@ -35,6 +37,10 @@ export interface TicketSnapshot {
   netAdjustmentCategory?: string;
   netAdjustmentCategoryName?: string;
   netAdjustments?: NetAdjustmentItem[];
+  previousFinalGross?: string | null;
+  previousFinalTare?: string | null;
+  previousFinalNet?: string | null;
+  previousNetAdjustment?: string | null;
   grossSource?: string;
   tareSource?: string;
   adjustmentRemark?: string;
@@ -55,6 +61,31 @@ export interface TicketResult {
   voidedAt?: string | null;
 }
 
+export interface TicketDirectionSummary {
+  count: number;
+  netMilliTonne: number;
+}
+
+export interface TicketSummary {
+  validCount: number;
+  voidCount: number;
+  inbound: TicketDirectionSummary;
+  outbound: TicketDirectionSummary;
+}
+
+export interface TicketDaySummary {
+  date: string;
+  validCount: number;
+  voidCount: number;
+  inbound: TicketDirectionSummary;
+  outbound: TicketDirectionSummary;
+}
+
+export interface PaginatedTicketResult extends PaginatedResult<TicketResult> {
+  summary?: TicketSummary;
+  days?: TicketDaySummary[];
+}
+
 export interface WeighbridgeTicketQuery {
   page?: number;
   pageSize?: number;
@@ -66,8 +97,29 @@ export interface WeighbridgeTicketQuery {
   partyCode?: string;
   entryType?: string;
   businessDate?: boolean;
+  includeDailySummary?: boolean;
   from?: string;
   to?: string;
+}
+
+export interface WeighbridgeFilterValues {
+  direction?: 'inbound' | 'outbound';
+  status?: 'valid' | 'void';
+  entryType?: 'manual_supplement';
+  siteCode?: string;
+  materialCode?: string;
+  partyCode?: string;
+}
+
+export function countActiveFilters(values: WeighbridgeFilterValues): number {
+  return (
+    (values.direction ? 1 : 0) +
+    (values.status ? 1 : 0) +
+    (values.entryType ? 1 : 0) +
+    (values.siteCode ? 1 : 0) +
+    (values.materialCode ? 1 : 0) +
+    (values.partyCode ? 1 : 0)
+  );
 }
 
 export interface WeighbridgeSite {

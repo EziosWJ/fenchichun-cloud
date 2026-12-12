@@ -10,18 +10,25 @@ import { paths } from '../../config/paths';
 import { getApiErrorMessage } from '../../lib/api/errors';
 import {
   materialStats,
+  type MaterialStatsByDirection,
   type MaterialStatsRecord,
+  type MaterialStatsReport,
 } from '../../features/material-stats/api';
+import {
+  beijingClockOf,
+  beijingDateOf,
+  beijingToday,
+  useCurrentBeijingDate,
+} from '../../features/weighbridge/time';
 import styles from './MaterialStatsPage.module.css';
 
 type Mode = 'today' | 'yesterday' | 'week' | 'last-week' | 'month' | 'last-month' | 'detail';
 
 interface MaterialStatsConfig {
   key: 'wood-chips' | 'other' | 'koji';
+  report: MaterialStatsReport;
   title: string;
   direction?: 'inbound' | 'outbound';
-  materialCodes?: string[];
-  excludeMaterialCodes?: string[];
   partyLabel: string;
   emptySubject: string;
   emptyAction: string;
@@ -64,9 +71,9 @@ function MetricCard({
 
 export const WOOD_CHIPS_STATS_CONFIG: MaterialStatsConfig = {
   key: 'wood-chips',
+  report: 'woodChips',
   title: '木片统计',
   direction: 'inbound',
-  materialCodes: ['C-M-0008'],
   partyLabel: '供货商',
   emptySubject: '木片',
   emptyAction: '入库',
@@ -74,8 +81,8 @@ export const WOOD_CHIPS_STATS_CONFIG: MaterialStatsConfig = {
 
 export const OTHER_MATERIALS_STATS_CONFIG: MaterialStatsConfig = {
   key: 'other',
+  report: 'grain',
   title: '粮食统计',
-  excludeMaterialCodes: ['C-M-0002', 'C-M-0006', 'C-M-0008'],
   partyLabel: '供收方',
   emptySubject: '粮食',
   emptyAction: '数据',
@@ -84,8 +91,8 @@ export const OTHER_MATERIALS_STATS_CONFIG: MaterialStatsConfig = {
 
 export const KOJI_STATS_CONFIG: MaterialStatsConfig = {
   key: 'koji',
+  report: 'koji',
   title: '酒曲统计',
-  materialCodes: ['C-M-0002'],
   partyLabel: '供收方',
   emptySubject: '酒曲',
   emptyAction: '数据',
@@ -120,10 +127,6 @@ const emptyPrefixes: Record<Mode, string> = {
 };
 const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
-function calendarToday() {
-  return dayjs().format('YYYY-MM-DD');
-}
-
 function mondayOf(date: string) {
   const value = dayjs(date);
   const weekday = value.day() === 0 ? 7 : value.day();
@@ -156,15 +159,16 @@ function inclusiveDays(from: string, to: string) {
 }
 
 function recordTimeText(record: MaterialStatsRecord, groupDate: string) {
-  const actualDate = dayjs(record.issuedAt).format('YYYY-MM-DD');
-  const time = dayjs(record.issuedAt).format('HH:mm');
+  const actualDate = beijingDateOf(record.issuedAt);
+  const time = beijingClockOf(record.issuedAt);
+  if (!actualDate || !time) return '—';
   return actualDate === groupDate ? time : `${shortDate(actualDate)} ${time}`;
 }
 
 function groupRecords(records: MaterialStatsRecord[]): RecordGroup[] {
   const map = new Map<string, MaterialStatsRecord[]>();
   records.forEach((record) => {
-    const key = dayjs(record.issuedAt).format('YYYY-MM-DD');
+    const key = record.reportDate || beijingDateOf(record.issuedAt);
     const list = map.get(key);
     if (list) list.push(record);
     else map.set(key, [record]);
@@ -175,6 +179,19 @@ function groupRecords(records: MaterialStatsRecord[]): RecordGroup[] {
       date,
       records: [...list].sort((left, right) => left.issuedAt.localeCompare(right.issuedAt)),
     }));
+}
+
+function toFlowSummary(byDirection: MaterialStatsByDirection) {
+  return {
+    inbound: {
+      count: byDirection.inbound.count,
+      tonnes: byDirection.inbound.netMilliTonne,
+    },
+    outbound: {
+      count: byDirection.outbound.count,
+      tonnes: byDirection.outbound.netMilliTonne,
+    },
+  };
 }
 
 function summarizeDirection(
@@ -207,8 +224,7 @@ function flowLabelOf(direction?: 'inbound' | 'outbound') {
   return '出入库';
 }
 
-function resolveRange(mode: Mode, range: [Dayjs, Dayjs]): { from: string; to: string } {
-  const today = calendarToday();
+function resolveRange(mode: Mode, range: [Dayjs, Dayjs], today: string): { from: string; to: string } {
   if (mode === 'today') return { from: today, to: today };
   if (mode === 'yesterday') {
     const yesterday = dayjs(today).subtract(1, 'day').format('YYYY-MM-DD');
@@ -237,79 +253,55 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const mode = modeFromPath(pathname);
+  const { calendarToday } = useCurrentBeijingDate();
   const [party, setParty] = useState('');
   const [range, setRange] = useState<[Dayjs, Dayjs]>(() => {
-    const today = calendarToday();
+    const today = beijingToday();
     return [dayjs(`${today.slice(0, 8)}01`), dayjs(today)];
   });
 
-  const { from, to } = resolveRange(mode, range);
-  const baseParams: Record<string, unknown> = {
+  const { from, to } = resolveRange(mode, range, calendarToday);
+  const params: Record<string, unknown> = {
+    report: config.report,
+    dateMode: 'calendar',
     period: 'range',
     from,
     to,
-    ...(config.materialCodes?.length ? { materialCodes: config.materialCodes.join(',') } : {}),
-    ...(config.excludeMaterialCodes?.length
-      ? { excludeMaterialCodes: config.excludeMaterialCodes.join(',') }
-      : {}),
+    includeRecords: true,
     ...(party ? { partyCode: party } : {}),
   };
 
-  // 出入库分别查询：既得到分方向的汇总，也能给每条记录标明方向。
   const flowLabel = flowLabelOf(config.direction);
   const showInbound = config.direction !== 'outbound';
   const showOutbound = config.direction !== 'inbound';
-  const inboundQuery = useQuery({
-    queryKey: ['material-stats', config.title, 'inbound', baseParams],
-    queryFn: () => materialStats({ ...baseParams, direction: 'inbound' }),
-    enabled: showInbound,
-    refetchInterval: 60_000,
-  });
-  const outboundQuery = useQuery({
-    queryKey: ['material-stats', config.title, 'outbound', baseParams],
-    queryFn: () => materialStats({ ...baseParams, direction: 'outbound' }),
-    enabled: showOutbound,
+  const query = useQuery({
+    queryKey: ['material-stats', config.key, params],
+    queryFn: () => materialStats(params),
     refetchInterval: 60_000,
   });
 
-  const inboundData = showInbound ? inboundQuery.data : undefined;
-  const outboundData = showOutbound ? outboundQuery.data : undefined;
-  const isLoading = (showInbound && inboundQuery.isLoading) || (showOutbound && outboundQuery.isLoading);
-  const failedQuery = showInbound && inboundQuery.isError
-    ? inboundQuery
-    : showOutbound && outboundQuery.isError
-      ? outboundQuery
-      : null;
+  const data = query.data;
+  const legacyServer = Boolean(data && !data.dateMode);
+  const isLoading = query.isLoading;
+  const failedQuery = query.isError ? query : null;
   const refetch = () => {
-    if (showInbound) void inboundQuery.refetch();
-    if (showOutbound) void outboundQuery.refetch();
+    void query.refetch();
   };
-  const flow = {
-    inbound: {
-      count: inboundData?.ticketCount ?? 0,
-      tonnes: inboundData?.totalNetMilliTonne ?? 0,
-    },
-    outbound: {
-      count: outboundData?.ticketCount ?? 0,
-      tonnes: outboundData?.totalNetMilliTonne ?? 0,
-    },
-  };
-  const ticketCount = flow.inbound.count + flow.outbound.count;
-  const totalNetMilliTonne = flow.inbound.tonnes + flow.outbound.tonnes;
-  const parties = useMemo(() => {
-    const merged = new Map<string, { code: string; name: string }>();
-    for (const item of [...(inboundData?.parties ?? []), ...(outboundData?.parties ?? [])]) {
-      merged.set(item.code, item);
-    }
-    return [...merged.values()];
-  }, [inboundData?.parties, outboundData?.parties]);
-  const records = useMemo(
-    () => [
-      ...(inboundData?.records ?? []).map((record) => ({ ...record, direction: 'inbound' as const })),
-      ...(outboundData?.records ?? []).map((record) => ({ ...record, direction: 'outbound' as const })),
-    ],
-    [inboundData?.records, outboundData?.records],
+  const records = useMemo(() => data?.records ?? [], [data?.records]);
+  const flow = useMemo(
+    () => (data?.byDirection ? toFlowSummary(data.byDirection) : summarizeDirection(records, config.direction)),
+    [data?.byDirection, records, config.direction],
   );
+  const ticketCount = data?.ticketCount ?? 0;
+  const totalNetMilliTonne = data?.totalNetMilliTonne ?? 0;
+  const parties = useMemo(() => data?.parties ?? [], [data?.parties]);
+  const dayByDirectionMap = useMemo(() => {
+    const map = new Map<string, MaterialStatsByDirection>();
+    for (const day of data?.days ?? []) {
+      if (day.byDirection) map.set(day.date, day.byDirection);
+    }
+    return map;
+  }, [data?.days]);
   const groups = useMemo(() => groupRecords(records), [records]);
   const tabLabel = (value: Mode) => (value === 'detail' ? '详细查询' : `${modeTitles[value]}${flowLabel}`);
   const showParty = !party;
@@ -326,7 +318,7 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
         records: group.records,
       },
       ...group.records.map((record): StatsRow => ({
-        key: `record:${group.date}:${record.ticketNo}`,
+        key: `record:${record.siteCode ?? ''}:${record.ticketNo}`,
         kind: 'record',
         date: group.date,
         record,
@@ -345,7 +337,8 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
       onCell: (row) => (row.kind === 'day' ? { colSpan: columnCount } : {}),
       render: (_, row) => {
         if (row.kind === 'day') {
-          const dayFlow = summarizeDirection(row.records, config.direction);
+          const dayByDir = dayByDirectionMap.get(row.date);
+          const dayFlow = dayByDir ? toFlowSummary(dayByDir) : summarizeDirection(row.records, config.direction);
           return (
             <div className={styles.dayHeader}>
               <span className={styles.dayTitle}>
@@ -443,6 +436,15 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
         action={<Button onClick={refetch}>重试</Button>}
       />
     );
+  } else if (legacyServer) {
+    content = (
+      <Alert
+        type="warning"
+        showIcon
+        title="服务端版本较旧，暂不支持自然日口径汇总"
+        action={<Button onClick={refetch}>重试</Button>}
+      />
+    );
   } else if (ticketCount === 0) {
     content = (
       <div className={styles.empty}>
@@ -459,7 +461,6 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
         <header className={styles.recordsHeader}>
           <div>
             <h2 className={styles.recordsTitle}>每日单据</h2>
-            <p className={styles.recordsHint}>按自然日分组，逐车展示{flowLabel}明细。</p>
           </div>
           <div className={styles.recordsMeta}>
             <span><strong>{groups.length}</strong> 个统计日</span>
@@ -483,10 +484,7 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
 
   return (
     <>
-      <PageHeader
-        title={config.title}
-        description={`按自然日查看${config.emptySubject}${flowLabel}车次、净重与逐车明细。`}
-      />
+      <PageHeader title={config.title} />
       <div className={styles.page}>
         <div className={styles.toolbar}>
           <Segmented
@@ -531,7 +529,7 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
           <MetricCard
             primary
             label={mode === 'detail' ? `所选时段${flowLabel}净重` : `${tabLabel(mode)}净重`}
-            value={formatTonnes(totalNetMilliTonne)}
+            value={legacyServer ? '—' : formatTonnes(totalNetMilliTonne)}
             unit="吨"
             hint={`${rangeText(from, to)}${partyName ? ` · ${partyName}` : ''}`}
           />

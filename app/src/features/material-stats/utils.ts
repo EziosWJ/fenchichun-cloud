@@ -1,6 +1,17 @@
+import {
+  beijingBusinessDateOf,
+  beijingBusinessMonthStart,
+  beijingBusinessToday,
+  beijingClockOf,
+  beijingDateOf,
+  beijingMonthStart,
+  beijingToday,
+  formatMilliTonne2,
+} from '@/features/weighbridge/time';
 import type {
   MaterialDateMode,
   MaterialDirection,
+  MaterialStatsDay,
   MaterialStatsDayGroup,
   MaterialStatsDirectionTotal,
   MaterialStatsMode,
@@ -30,32 +41,28 @@ export const EMPTY_PREFIXES: Record<MaterialStatsMode, string> = {
 
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
-const BUSINESS_CUTOVER_HOURS = 3;
-
 function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
 
 /** 业务日期按北京时间（UTC+8）计算，凌晨 03:00 之前的时刻属于前一天。 */
 export function businessToday(now: Date = new Date()): string {
-  const shifted = new Date(now.getTime() + (8 - BUSINESS_CUTOVER_HOURS) * 60 * 60 * 1000);
-  return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
+  return beijingBusinessToday(now);
 }
 
 /** 业务日期下的本月第一天。 */
 export function businessMonthStart(now: Date = new Date()): string {
-  return `${businessToday(now).slice(0, 8)}01`;
+  return beijingBusinessMonthStart(now);
 }
 
 /** 自然日期按北京时间（UTC+8）计算，不应用凌晨 03:00 的切分。 */
 export function calendarToday(now: Date = new Date()): string {
-  const shifted = new Date(now.getTime() + 8 * 60 * 60 * 1000);
-  return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
+  return beijingToday(now);
 }
 
 /** 自然日期下的本月第一天。 */
 export function calendarMonthStart(now: Date = new Date()): string {
-  return `${calendarToday(now).slice(0, 8)}01`;
+  return beijingMonthStart(now);
 }
 
 export function addDays(date: string, days: number): string {
@@ -99,26 +106,17 @@ export function inclusiveDays(from: string, to: string): number {
 }
 
 export function formatMaterialTonnes(milliTonne: number): string {
-  const text = (Math.round(milliTonne / 10) / 100).toFixed(2);
-  const [integer = '0', decimal = '00'] = text.split('.');
-  return `${integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${decimal}`;
+  return formatMilliTonne2(milliTonne);
 }
 
-function timestampParts(issuedAt: string): { date: string; clock: string } {
-  const [date = issuedAt.slice(0, 10), rest = issuedAt.slice(11)] = issuedAt.split('T');
-  return { date, clock: rest.slice(0, 5) };
-}
-
-/** issuedAt 的自然日期（后端以 +08:00 序列化，直接取字符串避免受设备时区影响）。 */
+/** issuedAt 的北京时间自然日期（正确处理 Z 与 +08:00）。 */
 export function calendarDateOf(issuedAt: string): string {
-  return timestampParts(issuedAt).date;
+  return beijingDateOf(issuedAt);
 }
 
-/** 业务日期：自然日期凌晨 03:00 之前归前一个业务日。 */
+/** 业务日期：北京时间自然日期凌晨 03:00 之前归前一个业务日。 */
 export function businessDateOf(issuedAt: string): string {
-  const { date, clock } = timestampParts(issuedAt);
-  const hour = Number(clock.slice(0, 2));
-  return hour < BUSINESS_CUTOVER_HOURS ? addDays(date, -1) : date;
+  return beijingBusinessDateOf(issuedAt);
 }
 
 /** 按业务日期区间过滤记录；兼容仍按自然日窗口查询的旧后端。 */
@@ -179,31 +177,52 @@ export function groupRecords(
   records: MaterialStatsRecord[],
   dateMode: MaterialDateMode = 'business',
   fallbackDirection?: MaterialDirection,
+  serverDays?: MaterialStatsDay[],
 ): MaterialStatsDayGroup[] {
   // 日期分组最新在前，组内按当天时间正序；凌晨记录从 00:xx 开始排。
   const sorted = [...records].sort((left, right) => left.issuedAt.localeCompare(right.issuedAt));
   const map = new Map<string, MaterialStatsRecord[]>();
   for (const record of sorted) {
-    const key = dateMode === 'business' ? businessDateOf(record.issuedAt) : calendarDateOf(record.issuedAt);
+    const key =
+      record.reportDate ||
+      (dateMode === 'business' ? businessDateOf(record.issuedAt) : calendarDateOf(record.issuedAt));
     const list = map.get(key) ?? [];
     list.push(record);
     map.set(key, list);
   }
+  const dayMap = new Map<string, MaterialStatsDay>();
+  if (serverDays) {
+    for (const day of serverDays) {
+      dayMap.set(day.date, day);
+    }
+  }
   return [...map.entries()]
     .sort(([left], [right]) => right.localeCompare(left))
     .map(([date, list]) => {
-      const flow = summarizeDirection(list, fallbackDirection);
+      const serverDay = dayMap.get(date);
+      const flow = serverDay?.byDirection
+        ? {
+            inbound: {
+              count: serverDay.byDirection.inbound.count,
+              tonnes: serverDay.byDirection.inbound.netMilliTonne,
+            },
+            outbound: {
+              count: serverDay.byDirection.outbound.count,
+              tonnes: serverDay.byDirection.outbound.netMilliTonne,
+            },
+          }
+        : summarizeDirection(list, fallbackDirection);
+      const totalMt =
+        serverDay?.netMilliTonne ?? list.reduce((sum, record) => sum + record.netMilliTonne, 0);
       return {
         date,
         label: dayLabel(date),
-        total: formatMaterialTonnes(
-          list.reduce((sum, record) => sum + record.netMilliTonne, 0),
-        ),
+        total: formatMaterialTonnes(totalMt),
         inbound: flow.inbound,
         outbound: flow.outbound,
         records: list.map((record) => {
           const actualDate = calendarDateOf(record.issuedAt);
-          const clock = timestampParts(record.issuedAt).clock;
+          const clock = beijingClockOf(record.issuedAt);
           return {
             ticketNo: record.ticketNo,
             siteCode: record.siteCode,

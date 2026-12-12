@@ -1,23 +1,38 @@
 export type MaterialStatsMode = 'today' | 'week' | 'month' | 'detail';
 export type MaterialDateMode = 'business' | 'calendar';
 export type MaterialDirection = 'inbound' | 'outbound';
+export type MaterialStatsReport = 'woodChips' | 'grain' | 'koji' | 'distillerGrains';
+
+export interface MaterialStatsDirectionSummary {
+  count: number;
+  netMilliTonne: number;
+}
+
+export interface MaterialStatsByDirection {
+  inbound: MaterialStatsDirectionSummary;
+  outbound: MaterialStatsDirectionSummary;
+}
 
 export interface MaterialStatsDay {
   date: string;
   ticketCount: number;
   netMilliTonne: number;
+  byDirection?: MaterialStatsByDirection;
 }
 
 export interface MaterialStatsRecord {
   ticketNo: string;
   siteCode?: string;
   issuedAt: string;
+  reportDate?: string;
   plate: string;
   materialCode?: string;
   materialName?: string;
   direction?: MaterialDirection;
   partyCode: string;
   partyName: string;
+  reportingPartyCode?: string;
+  reportingPartyName?: string;
   netMilliTonne: number;
 }
 
@@ -29,14 +44,21 @@ export interface MaterialStatsParty {
 export interface MaterialStatsData {
   from: string;
   to: string;
+  dateMode?: MaterialDateMode;
+  timeZone?: string;
+  generatedAt?: string;
   totalNetMilliTonne: number;
   ticketCount: number;
+  byDirection?: MaterialStatsByDirection;
   days: MaterialStatsDay[];
   records: MaterialStatsRecord[];
   parties: MaterialStatsParty[];
 }
 
 export interface MaterialStatsQuery {
+  report?: MaterialStatsReport;
+  dateMode?: MaterialDateMode;
+  includeRecords?: boolean;
   period: 'today' | 'yesterday' | 'week' | 'last-week' | 'month' | 'last-month' | 'range';
   from?: string;
   to?: string;
@@ -50,6 +72,8 @@ export type MaterialStatsVariant = 'classic' | 'cards';
 
 export interface MaterialStatsConfig {
   title: string;
+  report: MaterialStatsReport;
+  defaultDateMode: MaterialDateMode;
   /** 页面版式；默认 classic，cards 用于逐页升级。 */
   variant?: MaterialStatsVariant;
   /** 是否允许从明细行查看厂端过磅单预览。 */

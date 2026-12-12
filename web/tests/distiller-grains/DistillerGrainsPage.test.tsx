@@ -150,13 +150,43 @@ describe('酒糟统计', () => {
     expect(screen.getByText('11月25日 02:10')).toBeInTheDocument();
   });
 
+  it('UTC Z 时间戳按北京时间与 03:00 业务日切分，并传递 dateMode', async () => {
+    api.distillerGrainsStats.mockResolvedValue({
+      ...today,
+      totalNetMilliTonne: 20000,
+      ticketCount: 1,
+      days: [{ date: '2026-11-24', ticketCount: 1, netMilliTonne: 20000 }],
+      records: [
+        {
+          ticketNo: 'TZ1',
+          siteCode: 'F001',
+          // 2026-11-24T18:30:00Z === 2026-11-25 02:30:00+08:00（属 11-24 业务日）
+          issuedAt: '2026-11-24T18:30:00Z',
+          plate: '晋AZ9999',
+          partyCode: 'C-P-0031',
+          partyName: '张帅',
+          netMilliTonne: 20000,
+        },
+      ],
+    });
+    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/today' });
+    expect(await screen.findByText('晋AZ9999')).toBeInTheDocument();
+    expect(screen.getByText('11月24日 周二')).toBeInTheDocument();
+    expect(screen.getByText('11月25日 02:30')).toBeInTheDocument();
+    expect(api.distillerGrainsStats).toHaveBeenCalledWith(
+      expect.objectContaining({ period: 'today', dateMode: 'business' }),
+    );
+  });
+
   it('导出当前筛选为 Excel 可打开的表格', async () => {
     const user = userEvent.setup();
     renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/today' });
     await screen.findAllByText('73.40');
     await user.click(screen.getByRole('button', { name: '导出 Excel' }));
     await waitFor(() => expect(download.downloadBlob).toHaveBeenCalledWith(expect.any(Blob), '酒糟统计-2026-11-24至2026-11-24.csv'));
-    expect(api.exportDistillerGrains).toHaveBeenCalledWith(expect.objectContaining({ period: 'today' }));
+    expect(api.exportDistillerGrains).toHaveBeenCalledWith(
+      expect.objectContaining({ period: 'today', dateMode: 'business', exportVersion: 2 }),
+    );
   });
 
   it('详细查询提供日期范围并按时间段请求', async () => {

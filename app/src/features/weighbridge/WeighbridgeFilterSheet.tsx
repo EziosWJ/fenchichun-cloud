@@ -2,21 +2,25 @@ import React from 'react';
 import { Pressable, View } from 'react-native';
 import { Button, cn, Text } from '@/components/ui';
 import { BottomSheetModal, SearchableSelect, type SelectOption } from '@/components/shared';
+import { countActiveFilters, type WeighbridgeFilterValues } from './types';
 
-export type WeighbridgeFilterType = 'all' | 'inbound' | 'outbound' | 'void';
+export { countActiveFilters, type WeighbridgeFilterValues };
 
-export interface WeighbridgeFilterValues {
-  filter: WeighbridgeFilterType;
-  siteCode?: string;
-  materialCode?: string;
-  partyCode?: string;
-}
-
-const FILTER_OPTIONS: { value: WeighbridgeFilterType; label: string }[] = [
-  { value: 'all', label: '全部' },
+const DIRECTION_OPTIONS: { value: WeighbridgeFilterValues['direction']; label: string }[] = [
+  { value: undefined, label: '全部' },
   { value: 'inbound', label: '入厂' },
   { value: 'outbound', label: '出厂' },
+];
+
+const STATUS_OPTIONS: { value: WeighbridgeFilterValues['status']; label: string }[] = [
+  { value: undefined, label: '全部' },
+  { value: 'valid', label: '有效' },
   { value: 'void', label: '已作废' },
+];
+
+const ENTRY_TYPE_OPTIONS: { value: WeighbridgeFilterValues['entryType']; label: string }[] = [
+  { value: undefined, label: '全部' },
+  { value: 'manual_supplement', label: '仅人工补单' },
 ];
 
 export interface WeighbridgeFilterSheetProps {
@@ -34,6 +38,54 @@ export interface WeighbridgeFilterSheetProps {
   partiesLoading?: boolean;
 }
 
+function FilterChipGroup<T extends string | undefined>({
+  title,
+  options,
+  value,
+  onSelect,
+}: {
+  title: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onSelect: (next: T) => void;
+}) {
+  return (
+    <View className="gap-2">
+      <Text variant="body-sm" className="font-semibold">
+        {title}
+      </Text>
+      <View className="flex-row flex-wrap gap-2">
+        {options.map((option) => {
+          const selected = value === option.value;
+          return (
+            <Pressable
+              key={option.label}
+              onPress={() => onSelect(option.value)}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              className={cn(
+                'min-h-[40px] items-center justify-center rounded-full border px-4',
+                selected
+                  ? 'border-brand-text/40 bg-brand-subtle'
+                  : 'border-border bg-surface active:bg-surface-secondary',
+              )}
+            >
+              <Text
+                variant="body-sm"
+                tone={selected ? 'brand' : 'secondary'}
+                maxFontSizeMultiplier={1.4}
+                className={selected ? 'font-semibold' : undefined}
+              >
+                {option.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 export function WeighbridgeFilterSheet({
   visible,
   values,
@@ -48,17 +100,13 @@ export function WeighbridgeFilterSheet({
   materialsLoading = false,
   partiesLoading = false,
 }: WeighbridgeFilterSheetProps) {
-  const activeCount =
-    (values.filter !== 'all' ? 1 : 0) +
-    (values.siteCode ? 1 : 0) +
-    (values.materialCode ? 1 : 0) +
-    (values.partyCode ? 1 : 0);
+  const activeCount = countActiveFilters(values);
 
   return (
     <BottomSheetModal
       visible={visible}
       title="筛选过磅单"
-      subtitle={activeCount > 0 ? `已选择 ${activeCount} 项条件` : '选择方向、厂区、物料或往来主体'}
+      subtitle={activeCount > 0 ? `已选择 ${activeCount} 项条件` : undefined}
       onClose={onClose}
       footer={
         <View className="flex-row gap-2 pb-1">
@@ -67,42 +115,29 @@ export function WeighbridgeFilterSheet({
         </View>
       }
     >
-      <View className="gap-5 pb-2">
-        <View className="gap-2">
-          <Text variant="body-sm" className="font-semibold">
-            方向 / 状态
-          </Text>
-          <View className="flex-row flex-wrap gap-2">
-            {FILTER_OPTIONS.map((option) => {
-              const selected = values.filter === option.value;
-              return (
-                <Pressable
-                  key={option.value}
-                  onPress={() => onChange({ ...values, filter: option.value })}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  className={cn(
-                    'min-h-[44px] items-center justify-center rounded-full border px-4',
-                    selected
-                      ? 'border-brand-text/40 bg-brand-subtle'
-                      : 'border-border bg-surface active:bg-surface-secondary',
-                  )}
-                >
-                  <Text
-                    variant="body-sm"
-                    tone={selected ? 'brand' : 'secondary'}
-                    maxFontSizeMultiplier={1.4}
-                    className={selected ? 'font-semibold' : undefined}
-                  >
-                    {option.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
+      <View className="gap-4 pb-2">
+        <FilterChipGroup
+          title="方向"
+          options={DIRECTION_OPTIONS}
+          value={values.direction}
+          onSelect={(direction) => onChange({ ...values, direction })}
+        />
 
-        <View className="gap-3">
+        <FilterChipGroup
+          title="状态"
+          options={STATUS_OPTIONS}
+          value={values.status}
+          onSelect={(status) => onChange({ ...values, status })}
+        />
+
+        <FilterChipGroup
+          title="录入方式"
+          options={ENTRY_TYPE_OPTIONS}
+          value={values.entryType}
+          onSelect={(entryType) => onChange({ ...values, entryType })}
+        />
+
+        <View className="gap-3 pt-1">
           <SearchableSelect
             title="选择过磅厂区"
             placeholder="全部厂区"

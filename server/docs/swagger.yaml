@@ -757,6 +757,110 @@ definitions:
       ticketNo:
         type: string
     type: object
+  grainoutbound.FirstQRRequest:
+    properties:
+      plate:
+        type: string
+    type: object
+  grainoutbound.HandoffQR:
+    properties:
+      expiresAt:
+        type: string
+      value:
+        type: string
+    type: object
+  grainoutbound.PlateCandidate:
+    properties:
+      expiresAt:
+        type: string
+      firstReceivedAt:
+        type: string
+      id:
+        type: string
+      lastReceivedAt:
+        type: string
+      plate:
+        type: string
+      sourceEvents:
+        items:
+          $ref: '#/definitions/grainoutbound.PlateCandidateSource'
+        type: array
+    type: object
+  grainoutbound.PlateCandidateSource:
+    properties:
+      cameraId:
+        type: integer
+      cameraName:
+        type: string
+      eventRecordId:
+        type: integer
+      receivedAt:
+        type: string
+      recognizedAt:
+        type: string
+    type: object
+  grainoutbound.PlateCandidatesResponse:
+    properties:
+      available:
+        type: boolean
+      defaultPlate:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/grainoutbound.PlateCandidate'
+        type: array
+      message:
+        type: string
+      recentPlates:
+        items:
+          type: string
+        type: array
+      serverTime:
+        type: string
+    type: object
+  grainoutbound.Weighing:
+    properties:
+      captureStatus:
+        type: string
+      expiresAt:
+        type: string
+      factoryTaskNo:
+        type: string
+      firstAt:
+        type: string
+      firstWeightMilliTonne:
+        type: integer
+      id:
+        type: integer
+      message:
+        type: string
+      netMilliTonne:
+        type: integer
+      partyCode:
+        type: string
+      partyName:
+        type: string
+      plate:
+        type: string
+      qr:
+        $ref: '#/definitions/grainoutbound.HandoffQR'
+      scaleCode:
+        type: string
+      secondAt:
+        type: string
+      secondWeightMilliTonne:
+        type: integer
+      siteCode:
+        type: string
+      siteName:
+        type: string
+      source:
+        type: string
+      status:
+        type: string
+      ticketNo:
+        type: string
+    type: object
   granary.Granary:
     properties:
       createdAt:
@@ -1452,6 +1556,224 @@ definitions:
     properties:
       status:
         type: integer
+    type: object
+  settlement.Access:
+    properties:
+      admin:
+        type: boolean
+      customer:
+        type: boolean
+      finance:
+        type: boolean
+      owner:
+        type: boolean
+      party:
+        type: string
+    type: object
+  settlement.Binding:
+    properties:
+      account:
+        type: string
+      party:
+        type: string
+      userId:
+        type: integer
+      username:
+        type: string
+    type: object
+  settlement.Command:
+    properties:
+      account:
+        type: string
+      action:
+        type: string
+      cents:
+        type: integer
+      day:
+        type: string
+      party:
+        type: string
+      paymentId:
+        type: integer
+      prices:
+        items:
+          type: integer
+        type: array
+      reason:
+        type: string
+      tickets:
+        items:
+          type: integer
+        type: array
+      transfers:
+        items:
+          $ref: '#/definitions/settlement.Transfer'
+        type: array
+      userId:
+        type: integer
+    type: object
+  settlement.Ledger:
+    properties:
+      access:
+        $ref: '#/definitions/settlement.Access'
+      bindings:
+        items:
+          $ref: '#/definitions/settlement.Binding'
+        type: array
+      days:
+        type: integer
+      parties:
+        items:
+          $ref: '#/definitions/settlement.Party'
+        type: array
+      payments:
+        items:
+          $ref: '#/definitions/settlement.Payment'
+        type: array
+      prices:
+        items:
+          $ref: '#/definitions/settlement.Price'
+        type: array
+      start:
+        type: string
+      summary:
+        items:
+          $ref: '#/definitions/settlement.Summary'
+        type: array
+      tickets:
+        items:
+          $ref: '#/definitions/settlement.Ticket'
+        type: array
+      total:
+        $ref: '#/definitions/settlement.Summary'
+    type: object
+  settlement.Party:
+    properties:
+      code:
+        type: string
+      name:
+        type: string
+    type: object
+  settlement.Payment:
+    properties:
+      account:
+        type: string
+      changed:
+        type: boolean
+      createdAt:
+        type: string
+      id:
+        type: integer
+      lines:
+        items:
+          $ref: '#/definitions/settlement.Ticket'
+        type: array
+      name:
+        type: string
+      party:
+        type: string
+      reason:
+        type: string
+      state:
+        type: string
+      transfers:
+        items:
+          $ref: '#/definitions/settlement.Transfer'
+        type: array
+    type: object
+  settlement.Price:
+    properties:
+      cents:
+        type: integer
+      day:
+        type: string
+      party:
+        type: string
+    type: object
+  settlement.Summary:
+    properties:
+      count:
+        type: integer
+      kg:
+        type: integer
+      name:
+        type: string
+      open:
+        type: integer
+      openKg:
+        type: integer
+      overdue:
+        type: integer
+      overdueKg:
+        type: integer
+      paid:
+        type: integer
+      paidKg:
+        type: integer
+      party:
+        type: string
+      pending:
+        type: integer
+      pendingKg:
+        type: integer
+      received:
+        type: integer
+      unpriced:
+        type: integer
+    type: object
+  settlement.Ticket:
+    properties:
+      amount:
+        type: integer
+      cents:
+        type: integer
+      day:
+        type: string
+      id:
+        type: integer
+      kg:
+        type: integer
+      name:
+        type: string
+      number:
+        type: string
+      overdue:
+        type: boolean
+      party:
+        type: string
+      paymentId:
+        type: integer
+      plate:
+        type: string
+      site:
+        type: string
+      state:
+        type: string
+    type: object
+  settlement.Transfer:
+    properties:
+      amount:
+        type: integer
+      id:
+        type: integer
+      paymentId:
+        type: integer
+      proof:
+        items:
+          type: integer
+        type: array
+      received:
+        type: string
+      serial:
+        type: string
+    type: object
+  settlement.response:
+    properties:
+      code:
+        type: integer
+      data: {}
+      message:
+        type: string
     type: object
   sysconfig.ApiEnvelope:
     properties:
@@ -3236,6 +3558,32 @@ paths:
       - 认证
   /api/v1/distiller-grains/export:
     get:
+      parameters:
+      - description: today/yesterday/week/last-week/month/last-month/range
+        in: query
+        name: period
+        required: true
+        type: string
+      - description: business/calendar，默认 business
+        in: query
+        name: dateMode
+        type: string
+      - description: 1(兼容旧列)/2(含归属日、出单厂区、单号、原主体、结算主体与三位吨数)
+        in: query
+        name: exportVersion
+        type: string
+      - description: 开始日期，period=range 时必填
+        in: query
+        name: from
+        type: string
+      - description: 结束日期，period=range 时必填
+        in: query
+        name: to
+        type: string
+      - description: 结算客户编码
+        in: query
+        name: customerCode
+        type: string
       produces:
       - text/csv
       responses: {}
@@ -3246,22 +3594,27 @@ paths:
       - 酒糟统计
   /api/v1/distiller-grains/stats:
     get:
-      description: 按客户筛选酒糟出厂净重，支持本日、昨日、本周、上周、本月、上月与任意业务日期段；业务日期以每天 03:00 为界，并返回逐车记录供页面按日展开。
+      description: 按结算客户筛选酒糟出厂净重，支持本日、昨日、本周、上周、本月、上月与任意日期段；支持 dateMode=business(03:00切日)
+        或 calendar(00:00切日)。
       parameters:
       - description: today/yesterday/week/last-week/month/last-month/range
         in: query
         name: period
         required: true
         type: string
-      - description: 业务开始日期，period=range 时必填
+      - description: business/calendar，默认 business
+        in: query
+        name: dateMode
+        type: string
+      - description: 开始日期，period=range 时必填
         in: query
         name: from
         type: string
-      - description: 业务结束日期，period=range 时必填
+      - description: 结束日期，period=range 时必填
         in: query
         name: to
         type: string
-      - description: 客户编码
+      - description: 结算客户编码
         in: query
         name: customerCode
         type: string
@@ -3674,6 +4027,128 @@ paths:
       summary: 查询本趟可关联的正式磅单
       tags:
       - 原粮流转
+  /api/v1/grain-outbound/plate-candidates:
+    get:
+      description: 代理厂端地磅识别候选并合并账号近期使用过的车牌与默认车牌
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/grainoutbound.PlateCandidatesResponse'
+      summary: 获取酒糟过磅车牌识别候选
+      tags:
+      - 酒糟手机过磅
+  /api/v1/grain-outbound/weighings/first-qr:
+    post:
+      consumes:
+      - application/json
+      description: 按选定车牌与当前地磅稳定读数生成首磅二维码；已持有本人首磅占用时原地更新车牌与读数而不释放称重台
+      parameters:
+      - description: 可选车牌号
+        in: body
+        name: body
+        schema:
+          $ref: '#/definitions/grainoutbound.FirstQRRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/grainoutbound.Weighing'
+      summary: 生成或原地刷新首磅二维码
+      tags:
+      - 酒糟手机过磅
+  /api/v1/grain-settlement/commands:
+    post:
+      parameters:
+      - description: 请求 UUID
+        in: header
+        name: Idempotency-Key
+        required: true
+        type: string
+      - description: 结算操作
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/settlement.Command'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/settlement.response'
+            - properties:
+                data:
+                  additionalProperties:
+                    type: boolean
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 酒糟结算操作（绑定、启用、定价、申报、审核、下账）
+      tags:
+      - 酒糟结算
+  /api/v1/grain-settlement/ledger:
+    get:
+      parameters:
+      - description: 起始日
+        in: query
+        name: from
+        type: string
+      - description: 截止日
+        in: query
+        name: to
+        type: string
+      - description: 正式客户编码
+        in: query
+        name: party
+        type: string
+      - description: 启用前历史磅单
+        in: query
+        name: history
+        type: boolean
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/settlement.response'
+            - properties:
+                data:
+                  $ref: '#/definitions/settlement.Ledger'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 酒糟结算台账（过磅业务日及到账自然日）
+      tags:
+      - 酒糟结算
+  /api/v1/grain-settlement/proofs/{id}:
+    get:
+      parameters:
+      - description: 转账记录 ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/settlement.response'
+            - properties:
+                data:
+                  $ref: '#/definitions/settlement.Transfer'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 查看本人或财务核对的付款截图
+      tags:
+      - 酒糟结算
   /api/v1/granaries:
     get:
       parameters:
@@ -3828,18 +4303,26 @@ paths:
       - 化验室
   /api/v1/material-stats:
     get:
-      description: 按方向、物料或排除物料统计业务日净重，支持本日、昨日、本周、上周、本月、上月与任意业务日期段；业务日期以每天 03:00 为界。
+      description: 按报表类型或方向、物料统计净重与车次，支持自然日(calendar)与业务日(business)窗口及临时主体归并口径。
       parameters:
       - description: today/yesterday/week/last-week/month/last-month/range
         in: query
         name: period
         required: true
         type: string
-      - description: 业务开始日期，period=range 时必填
+      - description: woodChips/grain/koji/distillerGrains
+        in: query
+        name: report
+        type: string
+      - description: calendar/business
+        in: query
+        name: dateMode
+        type: string
+      - description: 开始日期，period=range 时必填
         in: query
         name: from
         type: string
-      - description: 业务结束日期，period=range 时必填
+      - description: 结束日期，period=range 时必填
         in: query
         name: to
         type: string
@@ -3847,18 +4330,22 @@ paths:
         in: query
         name: direction
         type: string
-      - description: 物料编码，逗号分隔
+      - description: 物料编码，逗号分隔（不能与 report 同传）
         in: query
         name: materialCodes
         type: string
-      - description: 排除的物料编码，逗号分隔
+      - description: 排除的物料编码，逗号分隔（不能与 report 同传）
         in: query
         name: excludeMaterialCodes
         type: string
-      - description: 供收方编码
+      - description: 结算供收方编码
         in: query
         name: partyCode
         type: string
+      - description: 是否返回逐车明细
+        in: query
+        name: includeRecords
+        type: boolean
       responses:
         "200":
           description: OK
@@ -7300,6 +7787,11 @@ paths:
       - 云端过磅单
   /api/v1/weighbridge/tickets:
     get:
+      parameters:
+      - description: 是否返回全量筛选汇总与每日汇总
+        in: query
+        name: includeDailySummary
+        type: boolean
       responses:
         "200":
           description: OK

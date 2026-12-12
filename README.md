@@ -41,6 +41,39 @@ Go 1.26 · Gin · GORM · PostgreSQL · Goose migration · Koanf 配置 · JWT �
 
 ## 内嵌前端的单二进制发布
 
+### 云端一键更新
+
+针对已有的汾池春 systemd 服务，发布 Go API 和内嵌管理后台。首次在 Linux 或 WSL 配置，使用与生产一致的 CPU 架构。需要 Task、Git、Go、pnpm、tar、OpenSSH 和 Python 3.9+。
+
+```bash
+pnpm --dir web install --frozen-lockfile  # 新环境首次安装依赖
+task deploy                             # 未配置时自动进入向导
+```
+
+在 Codex 中打开本仓库，输入「更新部署云端服务」或 `$fenchichun-deploy` 即可使用项目技能。首次按提示提供 SSH 主机、用户名、端口、两个 HTTPS 地址和可选的密钥路径。默认目录、服务与数据库参数见 `.deploy.env.example`。只想配置时执行 `task deploy:init`，只检查本机配置用 `task deploy:config`。向导保留有效字段，切换目标时直接编辑本机 `.deploy.env`。
+
+本机配置已忽略。SSH 使用已验证的 known_hosts 和密钥，可配置 DEPLOY_KEY 绝对路径。服务器需要 Python 3、PyYAML、Docker、免交互 sudo、systemd-run 和支持 renameat2 的 Linux 文件系统。服务工作目录应为 DEPLOY_DIR，生产配置指向本机 PostgreSQL 容器映射的端口，应用角色为业务库所有者。备份通过容器内 postgres 角色执行。配置文件、密钥及上传目录不随程序发布。
+
+| 命令 | 行为 |
+|---|---|
+| `task deploy:check` | 只读检查服务、数据库、空间、HTTP 和迁移差异 |
+| `task deploy:status` | 查询当前发布、运行程序摘要和数据库版本 |
+| `task deploy:history` | 查看发布 ID、阶段、备份及工作区标记 |
+| `task deploy:backup` | 独立备份程序、SQL 和数据库，手动备份单独保留 |
+| `task deploy:rollback` | 使用最近一次成功切换前的不同程序备份 |
+| `task deploy:rollback VERSION=发布ID` | 使用仍保留的指定成功部署产物 |
+
+`task deploy` 快速发布当前工作区，包含未提交内容。发布前的测试由开发者完成，部署不重复运行测试、类型检查或 go vet。复用未变化的前端资源，Go 仅增量构建 API 和迁移程序。只上传变化的二进制文件。程序一致且没有待执行迁移时直接结束，不备份、不重启。执行前确认目标并避免同时修改源文件。远端核对 SHA-256 和部署前状态，持锁执行，已有 SQL 被改写或删除时拒绝发布。每次在线备份业务库，有待执行迁移时先停服、检查其他连接、备份并试恢复，再按 schema、seed 顺序迁移。可在 server 目录用 `APP_ENV=prod ../bin/base-go-migrate status` 只读查看两个流的 applied 和 pending JSON。
+
+部署目录下的 `.deployment/` 保存 current.json、releases、backups 以及 staging/发布ID/deploy.log。默认保留最近 7 次成功切换的备份和对应产物，失败现场及手工备份另行保留。备份仅在同一主机，需按运维策略另做异地备份。SSH 中断后远端任务继续，先检查 history、status 和对应日志。Ops Wiki 写入失败只告警。
+
+- 未迁移时验证失败会自动恢复旧程序。手动回滚要求迁移版本及 SQL 内容完全匹配。
+- 迁移失败且尚未启动新程序时，用已经验证的恢复库切回，保留带 failed 后缀的故障库。恢复失败保持停服。
+- 启动迁移后的新程序前记录 writes-possible。此后出错保留当前库，禁止自动还原。出现 blocked.json 时核对日志、实际库名、迁移版本、服务状态与写入记录，修复并验证后由运维人员归档阻塞标记，再恢复发布。
+- 本地验证可运行 `python3 -B scripts/deploy/test_deploy.py`。构建迁移工具后，设置 `DEPLOY_TEST_POSTGRES=postgres:18` 可额外运行一次性 Docker 数据库恢复测试。
+
+### 本地构建
+
 在仓库根目录安装前端构建依赖并构建：
 
 ```bash
@@ -144,6 +177,7 @@ pnpm dev   # 默认 http://localhost:5173
 
 ## 文档
 
+- 过磅统计见 [多端一致性审查](docs/requirements/weighbridge-stats-audit.md) 和 [修订规格](docs/requirements/weighbridge-stats-spec.md)（待评审）。
 - 三端品牌资源与 Logo 展示见 [品牌资源规格](docs/requirements/branding-spec.md) 与 [素材维护与发布](branding/README.md)。
 - 前端说明：[web/README.md](web/README.md)
 - 后端启动与调试细节：[server/README.md](server/README.md)

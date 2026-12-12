@@ -25,6 +25,7 @@ func splitMaterialCodes(raw string) []string {
 
 func materialStatsQuery(c *gin.Context) (MaterialStatsQuery, error) {
 	query := MaterialStatsQuery{
+		Report:               strings.TrimSpace(c.Query("report")),
 		Direction:            strings.TrimSpace(c.Query("direction")),
 		PartyCode:            strings.TrimSpace(c.Query("partyCode")),
 		MaterialCodes:        splitMaterialCodes(c.Query("materialCodes")),
@@ -33,6 +34,32 @@ func materialStatsQuery(c *gin.Context) (MaterialStatsQuery, error) {
 	if query.Direction != "" && query.Direction != "inbound" && query.Direction != "outbound" {
 		return query, ErrInvalid
 	}
+
+	defaultDateMode := DateModeBusiness
+	if query.Report != "" {
+		spec, ok := ResolveMaterialReport(query.Report)
+		if !ok {
+			return query, ErrInvalid
+		}
+		if len(query.MaterialCodes) > 0 || len(query.ExcludeMaterialCodes) > 0 {
+			return query, ErrInvalid
+		}
+		if spec.Direction != "" {
+			if query.Direction != "" && query.Direction != spec.Direction {
+				return query, ErrInvalid
+			}
+			query.Direction = spec.Direction
+		}
+		query.MaterialCodes = append([]string(nil), spec.MaterialCodes...)
+		query.ExcludeMaterialCodes = append([]string(nil), spec.ExcludeMaterialCodes...)
+		defaultDateMode = spec.DefaultDateMode
+	}
+
+	dateMode, err := ParseDateMode(c.Query("dateMode"), defaultDateMode)
+	if err != nil {
+		return query, ErrInvalid
+	}
+	query.DateMode = dateMode
 
 	period := strings.TrimSpace(c.Query("period"))
 	if period == "range" {
@@ -52,31 +79,46 @@ func materialStatsQuery(c *gin.Context) (MaterialStatsQuery, error) {
 		if to.Sub(from) > materialStatsMaxRangeDays*24*time.Hour {
 			return query, ErrInvalid
 		}
-		query.From, query.To, query.IncludeRecords = from, to, true
-		return query, nil
+		query.From, query.To = from, to
+		query.IncludeRecords = true
+	} else {
+		from, to, ok := StatsRange(time.Now(), period, query.DateMode)
+		if !ok {
+			return query, ErrInvalid
+		}
+		query.From, query.To = from, to
+		query.IncludeRecords = query.Report != "" || period == "today" || period == "yesterday"
 	}
 
-	from, to, ok := DistillerGrainsRange(time.Now(), period)
-	if !ok {
-		return query, ErrInvalid
+	if rawInclude := strings.TrimSpace(c.Query("includeRecords")); rawInclude != "" {
+		switch rawInclude {
+		case "true":
+			query.IncludeRecords = true
+		case "false":
+			query.IncludeRecords = false
+		default:
+			return query, ErrInvalid
+		}
 	}
-	query.From, query.To = from, to
-	query.IncludeRecords = period == "today" || period == "yesterday"
+
 	return query, nil
 }
 
 // materialStats godoc
 // @Summary 通用物料统计
-// @Description 按方向、物料或排除物料统计业务日净重，支持本日、昨日、本周、上周、本月、上月与任意业务日期段；业务日期以每天 03:00 为界。
+// @Description 按报表类型或方向、物料统计净重与车次，支持自然日(calendar)与业务日(business)窗口及临时主体归并口径。
 // @Tags 酒糟统计
 // @Security BearerAuth
 // @Param period query string true "today/yesterday/week/last-week/month/last-month/range"
-// @Param from query string false "业务开始日期，period=range 时必填"
-// @Param to query string false "业务结束日期，period=range 时必填"
+// @Param report query string false "woodChips/grain/koji/distillerGrains"
+// @Param dateMode query string false "calendar/business"
+// @Param from query string false "开始日期，period=range 时必填"
+// @Param to query string false "结束日期，period=range 时必填"
 // @Param direction query string false "inbound/outbound"
-// @Param materialCodes query string false "物料编码，逗号分隔"
-// @Param excludeMaterialCodes query string false "排除的物料编码，逗号分隔"
-// @Param partyCode query string false "供收方编码"
+// @Param materialCodes query string false "物料编码，逗号分隔（不能与 report 同传）"
+// @Param excludeMaterialCodes query string false "排除的物料编码，逗号分隔（不能与 report 同传）"
+// @Param partyCode query string false "结算供收方编码"
+// @Param includeRecords query bool false "是否返回逐车明细"
 // @Success 200 {object} ApiEnvelope
 // @Router /api/v1/material-stats [get]
 func (h *Handler) materialStats(c *gin.Context) {

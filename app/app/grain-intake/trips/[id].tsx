@@ -38,6 +38,7 @@ import {
 } from '@/features/grain-intake/api';
 import type { GrainCommandPayload, TicketCandidate } from '@/features/grain-intake/types';
 import { calcFinalNet } from '@/features/weighbridge/api';
+import { beijingClockOf, beijingDateOf } from '@/features/weighbridge/time';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { canAccessModule } from '@/services/permissions';
 import { useAuthStore } from '@/stores/auth';
@@ -47,6 +48,43 @@ type ReasonSheet = {
   placeholder: string;
   onConfirm: (reason: string) => Promise<void>;
 } | null;
+
+function formatCandidateTimestamp(iso?: string): string {
+  const date = beijingDateOf(iso);
+  const clock = beijingClockOf(iso);
+  if (!date || !clock) return '—';
+  return `${date.slice(5)} ${clock}`;
+}
+
+function getCandidateDifferences(
+  candidate: TicketCandidate,
+  tripMaterialCode?: string,
+  tripMaterialName?: string,
+  tripPartyCode?: string,
+  tripPartyName?: string,
+): string[] {
+  const diffs: string[] = [...(candidate.differences ?? [])];
+  if (
+    tripMaterialCode &&
+    candidate.materialCode &&
+    candidate.materialCode !== tripMaterialCode &&
+    !diffs.some((d) => d.includes('粮种') || d.includes('物料'))
+  ) {
+    diffs.push(
+      `粮种：${tripMaterialName || tripMaterialCode} → ${candidate.materialName || candidate.materialCode}`,
+    );
+  }
+  if (
+    candidate.partyCode &&
+    candidate.partyCode !== (tripPartyCode || '') &&
+    !diffs.some((d) => d.includes('供应商'))
+  ) {
+    diffs.push(
+      `供应商：${tripPartyName || tripPartyCode || '未核实供应商'} → ${candidate.partyName || candidate.partyCode}`,
+    );
+  }
+  return diffs;
+}
 
 export default function GrainTripDetailScreen() {
   const router = useRouter();
@@ -68,7 +106,11 @@ export default function GrainTripDetailScreen() {
   const [unloadOpen, setUnloadOpen] = useState(false);
   const [unloadLocation, setUnloadLocation] = useState('');
   const [ticketSheetOpen, setTicketSheetOpen] = useState(false);
-  const [syncFromTicket, setSyncFromTicket] = useState(true);
+  const [syncFromTicket, setSyncFromTicket] = useState(false);
+  const [pendingCandidate, setPendingCandidate] = useState<{
+    candidate: TicketCandidate;
+    diffs: string[];
+  } | null>(null);
   const [visualOpen, setVisualOpen] = useState(false);
   const [visualConclusion, setVisualConclusion] = useState<'accept' | 'reject'>('accept');
   const [visualReason, setVisualReason] = useState('');
@@ -667,64 +709,186 @@ export default function GrainTripDetailScreen() {
       </BottomSheetModal>
 
       {/* 候选磅单关联弹窗 */}
-      <BottomSheetModal visible={ticketSheetOpen} title="关联正式磅单" onClose={() => setTicketSheetOpen(false)}>
-        <View className="gap-3 pb-4">
-          <Pressable
-            onPress={() => setSyncFromTicket((v) => !v)}
-            className="flex-row items-center gap-2 rounded-xl border border-border bg-surface-secondary p-3"
-          >
-            <View
-              className={`h-4 w-4 items-center justify-center rounded border ${
-                syncFromTicket ? 'border-brand bg-brand' : 'border-border bg-surface'
-              }`}
-            >
-              {syncFromTicket ? <Check size={12} color={colors.brandForeground} /> : null}
+      <BottomSheetModal
+        visible={ticketSheetOpen}
+        title={pendingCandidate ? '确认信息差异' : '关联正式磅单'}
+        onClose={() => {
+          setPendingCandidate(null);
+          setTicketSheetOpen(false);
+        }}
+      >
+        {pendingCandidate ? (
+          <View className="gap-3 pb-4">
+            <View className="gap-1 rounded-xl border border-border bg-surface p-3.5">
+              <Text variant="body-strong" tabular>
+                {pendingCandidate.candidate.ticketNo}
+              </Text>
+              <Text variant="caption" tone="secondary" tabular>
+                出单 {formatCandidateTimestamp(pendingCandidate.candidate.issuedAt)} · 净重{' '}
+                {pendingCandidate.candidate.finalNet} 吨
+              </Text>
             </View>
-            <Text variant="caption" className="flex-1">
-              若粮种/供应商与磅单有差异，自动以磅单为准同步流转单信息
-            </Text>
-          </Pressable>
-          {candidatesQuery.isLoading ? (
-            <LoadingState message="正在查询候选磅单..." />
-          ) : (candidatesQuery.data ?? []).length === 0 ? (
-            <EmptyState title="暂无可关联磅单" description="未查询到同厂区同车牌的未占用入库磅单。" />
-          ) : (
-            <View className="gap-2">
-              {(candidatesQuery.data ?? []).map((c: TicketCandidate) => (
-                <Pressable
-                  key={`${c.siteCode}-${c.ticketNo}`}
-                  disabled={cmdMutation.isPending}
-                  onPress={() =>
-                    cmdMutation
-                      .mutateAsync({
-                        action: 'link-ticket',
-                        payload: {
-                          ticketSiteCode: c.siteCode,
-                          ticketNo: c.ticketNo,
-                          syncFromTicket,
-                        },
-                      })
-                      .then(() => setTicketSheetOpen(false))
-                  }
-                  className="gap-1 rounded-xl border border-border bg-surface p-3.5 active:bg-surface-secondary"
-                >
-                  <View className="flex-row items-center justify-between">
-                    <Text variant="body-strong" tabular>{c.ticketNo}</Text>
-                    <Text variant="caption" tone="brand" className="font-semibold">点击关联</Text>
-                  </View>
-                  <Text variant="caption" tone="secondary" tabular>
-                    {c.materialName} · {c.partyName || '无供应商'} · 净重 {c.finalNet}t
-                  </Text>
-                  {(c.differences?.length || c.timeWarning) ? (
-                    <Text variant="caption" tone="warning">
-                      {[...(c.differences ?? []), c.timeWarning].filter(Boolean).join('；')}
-                    </Text>
-                  ) : null}
-                </Pressable>
+            <View className="gap-1.5 rounded-xl border border-warning-border bg-warning-subtle p-3.5">
+              <Text variant="caption" tone="warning" className="font-semibold">
+                流转单与磅单存在以下差异
+              </Text>
+              {pendingCandidate.diffs.map((diff, idx) => (
+                <Text key={idx} variant="body-sm" tone="warning">
+                  • {diff}
+                </Text>
               ))}
             </View>
-          )}
-        </View>
+            <View className="gap-2 pt-1">
+              <Button
+                loading={cmdMutation.isPending}
+                onPress={() => {
+                  cmdMutation
+                    .mutateAsync({
+                      action: 'link-ticket',
+                      payload: {
+                        ticketSiteCode: pendingCandidate.candidate.siteCode,
+                        ticketNo: pendingCandidate.candidate.ticketNo,
+                        syncFromTicket: true,
+                      },
+                    })
+                    .then(() => {
+                      setPendingCandidate(null);
+                      setTicketSheetOpen(false);
+                    })
+                    .catch(() => {
+                      void candidatesQuery.refetch();
+                      void query.refetch();
+                    });
+                }}
+              >
+                同步并关联
+              </Button>
+              <Button
+                variant="secondary"
+                loading={cmdMutation.isPending}
+                onPress={() => {
+                  cmdMutation
+                    .mutateAsync({
+                      action: 'link-ticket',
+                      payload: {
+                        ticketSiteCode: pendingCandidate.candidate.siteCode,
+                        ticketNo: pendingCandidate.candidate.ticketNo,
+                        syncFromTicket: false,
+                      },
+                    })
+                    .then(() => {
+                      setPendingCandidate(null);
+                      setTicketSheetOpen(false);
+                    })
+                    .catch(() => {
+                      void candidatesQuery.refetch();
+                      void query.refetch();
+                    });
+                }}
+              >
+                仅关联不覆盖
+              </Button>
+              <Button
+                variant="outline"
+                disabled={cmdMutation.isPending}
+                onPress={() => setPendingCandidate(null)}
+              >
+                返回重选
+              </Button>
+            </View>
+          </View>
+        ) : (
+          <View className="gap-3 pb-4">
+            <Pressable
+              onPress={() => setSyncFromTicket((v) => !v)}
+              className="flex-row items-center gap-2 rounded-xl border border-border bg-surface-secondary p-3"
+            >
+              <View
+                className={`h-4 w-4 items-center justify-center rounded border ${
+                  syncFromTicket ? 'border-brand bg-brand' : 'border-border bg-surface'
+                }`}
+              >
+                {syncFromTicket ? <Check size={12} color={colors.brandForeground} /> : null}
+              </View>
+              <Text variant="caption" className="flex-1">
+                若粮种/供应商与磅单有差异，自动以磅单为准同步流转单信息
+              </Text>
+            </Pressable>
+            {candidatesQuery.isLoading ? (
+              <LoadingState message="正在查询候选磅单..." />
+            ) : candidatesQuery.isError ? (
+              <ErrorState
+                title="候选磅单加载失败"
+                message={
+                  candidatesQuery.error instanceof Error
+                    ? candidatesQuery.error.message
+                    : '请确认网络后重试'
+                }
+                onRetry={() => void candidatesQuery.refetch()}
+              />
+            ) : (candidatesQuery.data ?? []).length === 0 ? (
+              <EmptyState title="暂无可关联磅单" description="未查询到同厂区同车牌的未占用入库磅单。" />
+            ) : (
+              <View className="gap-2">
+                {(candidatesQuery.data ?? []).map((c: TicketCandidate) => {
+                  const issuedLabel = formatCandidateTimestamp(c.issuedAt);
+                  const secondLabel = formatCandidateTimestamp(c.secondConfirmedAt);
+                  return (
+                    <Pressable
+                      key={`${c.siteCode}-${c.ticketNo}`}
+                      disabled={cmdMutation.isPending}
+                      onPress={() => {
+                        const diffs = getCandidateDifferences(
+                          c,
+                          trip?.materialCode,
+                          trip?.materialName,
+                          trip?.partyCode,
+                          trip?.partyName,
+                        );
+                        if (diffs.length > 0) {
+                          setPendingCandidate({ candidate: c, diffs });
+                          return;
+                        }
+                        cmdMutation
+                          .mutateAsync({
+                            action: 'link-ticket',
+                            payload: {
+                              ticketSiteCode: c.siteCode,
+                              ticketNo: c.ticketNo,
+                              syncFromTicket,
+                            },
+                          })
+                          .then(() => setTicketSheetOpen(false))
+                          .catch(() => {
+                            void candidatesQuery.refetch();
+                            void query.refetch();
+                          });
+                      }}
+                      className="gap-1 rounded-xl border border-border bg-surface p-3.5 active:bg-surface-secondary"
+                    >
+                      <View className="flex-row items-center justify-between">
+                        <Text variant="body-strong" tabular>{c.ticketNo}</Text>
+                        <Text variant="caption" tone="brand" className="font-semibold">点击关联</Text>
+                      </View>
+                      <Text variant="caption" tone="secondary" tabular>
+                        {c.materialName} · {c.partyName || '无供应商'} · 净重 {c.finalNet} 吨
+                      </Text>
+                      <Text variant="caption" tone="tertiary" tabular>
+                        出单 {issuedLabel}
+                        {secondLabel !== '—' ? ` · 回磅 ${secondLabel}` : ''}
+                      </Text>
+                      {(c.differences?.length || c.timeWarning) ? (
+                        <Text variant="caption" tone="warning">
+                          {[...(c.differences ?? []), c.timeWarning].filter(Boolean).join('；')}
+                        </Text>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        )}
       </BottomSheetModal>
 
       {/* 目测录入/更正弹窗 */}

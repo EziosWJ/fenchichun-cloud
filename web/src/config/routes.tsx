@@ -258,6 +258,15 @@ export const routeDefinitions: AppRouteDefinition[] = [
     component: lazy(() => import('../pages/analytics/StatementDetailPage')),
   },
   {
+    path: '/grain-settlement',
+    label: '酒糟结算',
+    title: '酒糟结算',
+    icon: ReceiptText,
+    menuComponent: 'grain-settlement/index',
+    menuPath: '/grain-settlement',
+    component: lazy(() => import('../pages/settlement/SettlementPage')),
+  },
+  {
     path: paths.distillerGrainsToday,
     label: '本日出库',
     title: '本日出库',

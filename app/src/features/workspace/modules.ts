@@ -112,6 +112,17 @@ export const APP_MODULES: AppModuleDefinition[] = [
     requiredRoles: ['FINANCE', 'ADMIN'],
   },
   {
+    id: 'grain-settlement',
+    domain: 'finance',
+    title: '酒糟结算',
+    subtitle: '磅单、付款记录与收款汇总',
+    iconName: 'ReceiptText',
+    status: 'ready',
+    route: '/finance/grain-settlement' as Href,
+    featuredOnWorkspace: true,
+    requiredRoles: ['DG_OWNER', 'FINANCE'],
+  },
+  {
     id: 'finance-distiller-grains',
     domain: 'finance',
     title: '酒糟统计',

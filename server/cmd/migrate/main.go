@@ -40,6 +40,10 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
+	status := len(args) == 1 && args[0] == "status"
+	if status {
+		args = []string{"up", "--kind", "all"}
+	}
 	kind, err := parseArguments(args)
 	if err != nil {
 		return err
@@ -59,6 +63,9 @@ func run(ctx context.Context, args []string) error {
 		}
 	}()
 
+	if status {
+		return printStatus(ctx, db.SQL)
+	}
 	for _, migrationKind := range migrationKinds(kind) {
 		previousVersion, currentVersion, err := applyMigrationsForDriver(ctx, db.SQL, cfg.Database.Driver, migrationKind)
 		if err != nil {
@@ -159,7 +166,7 @@ func hasSQLMigrations(directory string) (bool, error) {
 
 func parseArguments(args []string) (string, error) {
 	if len(args) == 0 || args[0] != "up" {
-		return "", errors.New("usage: migrate up [--kind schema|seed|all]")
+		return "", errors.New("usage: migrate status | up [--kind schema|seed|all]")
 	}
 
 	flags := flag.NewFlagSet("migrate up", flag.ContinueOnError)
@@ -169,7 +176,7 @@ func parseArguments(args []string) (string, error) {
 		return "", fmt.Errorf("parse migration flags: %w", err)
 	}
 	if flags.NArg() != 0 {
-		return "", errors.New("usage: migrate up [--kind schema|seed|all]")
+		return "", errors.New("usage: migrate status | up [--kind schema|seed|all]")
 	}
 	if *kind != migrationKindSchema && *kind != migrationKindSeed && *kind != migrationKindAll {
 		return "", fmt.Errorf("migration kind must be %q, %q, or %q", migrationKindSchema, migrationKindSeed, migrationKindAll)

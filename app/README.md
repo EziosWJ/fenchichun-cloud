@@ -72,6 +72,10 @@ cd android && ./gradlew assembleDebug
 
 3. 启动开发服务器：`task app:dev`，在真机安装好的 `汾池春` Development Build 中扫码连接即可测试登录、权限过滤、双主题切换与重启会话恢复。
 
+### Android OTA 热更新
+
+默认关闭。首次接入需覆盖安装带更新源和验签证书的 Release APK。兼容更新使用 `task app:ota:publish`，回滚使用 `task app:ota:rollback`。详见[规格](../docs/requirements/app-ota-spec.md)和[发布手册](../docs/deployment-app-ota.md)。
+
 ### 本地构建 ARM64 内测 APK
 
 内测包使用 Android Release 构建，包名为 `wang.ezio.fcc.app`，仅支持 `arm64-v8a`，JS 已内嵌，安装后可以直接启动。签名和分发约定见 [ADR-0015](../docs/adr/0015-android-internal-apk-signing.md)。

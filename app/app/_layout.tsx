@@ -1,6 +1,6 @@
 import '../global.css';
 import React, { useEffect } from 'react';
-import { Stack, useRouter, useSegments } from 'expo-router';
+import { Stack, useRouter, useSegments, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -14,7 +14,9 @@ import { useThemeStore } from '@/stores/theme';
 
 function AuthNavigationGate({ children }: { children: React.ReactNode }) {
   const status = useAuthStore((state) => state.status);
+  const customer = useAuthStore((state) => state.user?.roles.some((r) => r.roleCode === 'DG_CUSTOMER'));
   const segments = useSegments();
+  const customerRoute = segments.join('/') === 'finance/grain-settlement';
   const router = useRouter();
 
   useEffect(() => {
@@ -22,10 +24,12 @@ function AuthNavigationGate({ children }: { children: React.ReactNode }) {
     const inAuthGroup = segments[0] === '(auth)';
     if (status === 'unauthenticated' && !inAuthGroup) {
       router.replace('/(auth)/login');
+    } else if (status === 'authenticated' && customer && !customerRoute) {
+      router.replace('/finance/grain-settlement' as Href);
     } else if (status === 'authenticated' && inAuthGroup) {
       router.replace('/(tabs)');
     }
-  }, [status, segments, router]);
+  }, [status, segments, router, customer, customerRoute]);
 
   if (status === 'hydrating') {
     return (
@@ -56,6 +60,7 @@ function RootNavigator() {
           <Stack.Screen name="weighbridge/records" />
           <Stack.Screen name="finance/expense-form" />
           <Stack.Screen name="finance/distiller-grains" />
+          <Stack.Screen name="finance/grain-settlement" />
           <Stack.Screen name="business/wood-chips" />
           <Stack.Screen name="business/other-materials" />
           <Stack.Screen name="business/koji-stats" />

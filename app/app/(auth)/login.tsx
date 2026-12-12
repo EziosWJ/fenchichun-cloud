@@ -157,10 +157,10 @@ export default function LoginScreen() {
             <Card className="gap-4 rounded-2xl p-5">
               <View className="mb-1">
                 <Text variant="title-sm" className="font-semibold">
-                  员工登录
+                  账号登录
                 </Text>
                 <Text variant="caption" tone="secondary" className="mt-1">
-                  请使用公司分配的员工账号和密码
+                  请使用公司分配的账号和密码
                 </Text>
               </View>
 
@@ -184,7 +184,7 @@ export default function LoginScreen() {
                 control={control}
                 name="username"
                 render={({ field: { onChange, onBlur, value } }) => (
-                  <FormField label="员工账号" required error={errors.username?.message}>
+                  <FormField label="账号" required error={errors.username?.message}>
                     <Input
                       placeholder="请输入账号"
                       autoCapitalize="none"

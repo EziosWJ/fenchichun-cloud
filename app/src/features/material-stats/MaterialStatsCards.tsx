@@ -252,7 +252,7 @@ export function MaterialStatsClassicGroups({
             {group.records.map((record, index) => {
               const recordDirection = record.direction ?? direction;
               return (
-                <React.Fragment key={record.ticketNo}>
+                <React.Fragment key={`${record.siteCode ?? ''}:${record.ticketNo}`}>
                   {index > 0 ? <Separator /> : null}
                   <View className="flex-row items-center justify-between gap-3 px-4 py-3">
                     <View className="flex-1">
@@ -337,7 +337,7 @@ export function MaterialStatsDayCards({
             const secondary = showParty ? record.customer : '';
             const recordDirection = record.direction ?? direction;
             return (
-              <React.Fragment key={record.ticketNo}>
+              <React.Fragment key={`${record.siteCode ?? ''}:${record.ticketNo}`}>
                 {index > 0 ? <Separator className="mx-4" /> : null}
                 <Pressable
                   onPress={onOpenTicket ? () => onOpenTicket(record) : undefined}
