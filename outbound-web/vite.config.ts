@@ -1,8 +1,13 @@
+import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+
+const { viteBranding } = createRequire(import.meta.url)('../branding/sync.cjs') as {
+  viteBranding: (target: 'outbound-web') => Plugin;
+};
 
 const defaultWeighbridgeRoot = fileURLToPath(new URL('../../weigh-bridge', import.meta.url));
 
@@ -106,8 +111,10 @@ function devFactoryScanPlugin(): Plugin {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
   const proxyTarget = env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:8101';
+  const segment = (env.VITE_BASE_PATH || '').trim().replace(/^\/+|\/+$/g, '');
   return {
-    plugins: [react(), devFactoryScanPlugin()],
+    base: segment ? '/' + segment + '/' : '/',
+    plugins: [viteBranding('outbound-web'), react(), devFactoryScanPlugin()],
     server: {
       host: '0.0.0.0',
       port: 8091,

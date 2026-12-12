@@ -4,7 +4,7 @@ const expoConfig = require('eslint-config-expo/flat');
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ['dist/*', '.expo/*'],
+    ignores: ['dist/*', '.expo/*', 'src/generated/branding/*'],
   },
   // 1. Design System 层禁止反向依赖组件、业务与数据层
   {

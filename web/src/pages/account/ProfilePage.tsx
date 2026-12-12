@@ -56,7 +56,7 @@ export default function ProfilePage() {
             {avatarUrl ? (
               <Avatar size={88} src={avatarUrl} alt="当前用户头像" />
             ) : (
-              <Avatar size={88} style={{ background: appConfig.brandColor, fontSize: 32 }}>
+              <Avatar size={88} style={{ background: appConfig.platformColor, fontSize: 32 }}>
                 {(user?.nickname || user?.username || 'U').slice(0, 1)}
               </Avatar>
             )}

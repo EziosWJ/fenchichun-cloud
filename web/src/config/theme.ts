@@ -166,8 +166,8 @@ export function createAppTheme(mode: ThemeMode, reducedMotion = false): ThemeCon
     cssVar: { prefix: 'ant' },
     token: {
       motion: !reducedMotion,
-      colorPrimary: appConfig.brandColor,
-      colorInfo: appConfig.brandColor,
+      colorPrimary: appConfig.platformColor,
+      colorInfo: appConfig.platformColor,
       colorLink: palette.brandText,
       colorLinkHover: palette.brandTextHover,
       colorBgBase: palette.colorBgBase,
@@ -277,7 +277,7 @@ export function createAppTheme(mode: ThemeMode, reducedMotion = false): ThemeCon
         titleFontSizeSM: 13,
         itemColor: palette.colorTextSecondary,
         itemActiveColor: palette.brandText,
-        itemHoverColor: appConfig.brandColor,
+        itemHoverColor: appConfig.platformColor,
         itemSelectedColor: palette.brandText,
       },
       Button: {
@@ -291,7 +291,7 @@ export function createAppTheme(mode: ThemeMode, reducedMotion = false): ThemeCon
         defaultBorderColor: palette.colorBorder,
         defaultHoverBg: palette.colorBgContainer,
         defaultHoverColor: palette.brandText,
-        defaultHoverBorderColor: appConfig.brandColor,
+        defaultHoverBorderColor: appConfig.platformColor,
         textTextColor: palette.colorTextSecondary,
         textTextHoverColor: palette.brandText,
         textTextActiveColor: palette.brandText,
@@ -299,7 +299,7 @@ export function createAppTheme(mode: ThemeMode, reducedMotion = false): ThemeCon
       Input: {
         activeBg: palette.colorBgContainer,
         hoverBg: palette.colorBgContainer,
-        activeBorderColor: appConfig.brandColor,
+        activeBorderColor: appConfig.platformColor,
         hoverBorderColor: palette.inputHoverBorder,
         inputFontSize: 14,
         paddingBlock: 6,
@@ -308,7 +308,7 @@ export function createAppTheme(mode: ThemeMode, reducedMotion = false): ThemeCon
       Select: {
         selectorBg: palette.colorBgContainer,
         clearBg: palette.colorBgContainer,
-        activeBorderColor: appConfig.brandColor,
+        activeBorderColor: appConfig.platformColor,
         hoverBorderColor: palette.inputHoverBorder,
         optionHeight: 34,
         optionSelectedBg: palette.optionSelectedBg,
@@ -370,7 +370,7 @@ export function createAppTheme(mode: ThemeMode, reducedMotion = false): ThemeCon
         itemActiveColor: palette.brandText,
       },
       Progress: {
-        defaultColor: appConfig.brandColor,
+        defaultColor: appConfig.platformColor,
         remainingColor: palette.colorFillSecondary,
         lineBorderRadius: 999,
       },

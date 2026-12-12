@@ -1,3 +1,4 @@
+import { BrandLogo } from './generated/branding/BrandLogo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -1124,7 +1125,10 @@ export default function App() {
   return (
     <div className="app">
       <header className="flow-head">
-        <h1>{pageTitle}</h1>
+        <h1>
+          <BrandLogo placement="outbound.header" background="light" fallbackClassName="flow-brand-fallback" />
+          {pageTitle}
+        </h1>
         <div className="flow-track" aria-hidden="true">
           {Array.from({ length: TOTAL_STEPS }, (_, index) => {
             const step = index + 1;

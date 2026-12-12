@@ -5,6 +5,7 @@ on:
     paths:
       - "server/**"
       - "web/**"
+      - "branding/**"
       - "Taskfile.yml"
       - "scripts/prepare-webui.mjs"
       - ".github/workflows/database-compatibility.yml"
@@ -12,6 +13,7 @@ on:
     paths:
       - "server/**"
       - "web/**"
+      - "branding/**"
       - "Taskfile.yml"
       - "scripts/prepare-webui.mjs"
       - ".github/workflows/database-compatibility.yml"

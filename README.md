@@ -144,6 +144,7 @@ pnpm dev   # 默认 http://localhost:5173
 
 ## 文档
 
+- 三端品牌资源与 Logo 展示见 [品牌资源规格](docs/requirements/branding-spec.md) 与 [素材维护与发布](branding/README.md)。
 - 前端说明：[web/README.md](web/README.md)
 - 后端启动与调试细节：[server/README.md](server/README.md)
 - 侧边栏模板接入决策：[docs/adr/0014-sidebar-template-integration.md](docs/adr/0014-sidebar-template-integration.md)

@@ -7,6 +7,7 @@ WORKDIR /web
 COPY web/package.json web/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web/ ./
+COPY branding/ /branding/
 RUN pnpm run build
 
 FROM golang:1.26.5-alpine AS build

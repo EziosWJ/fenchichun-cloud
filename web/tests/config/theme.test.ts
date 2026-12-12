@@ -35,11 +35,11 @@ describe('theme tokens', () => {
     }
   });
 
-  it('derives both themes from the single brand configuration', () => {
+  it('keeps both themes on the platform palette independently of logo configuration', () => {
     for (const mode of ['light', 'dark'] as const) {
       const config = createAppTheme(mode);
-      expect(config.token?.colorPrimary).toBe(appConfig.brandColor);
-      expect(config.token?.colorInfo).toBe(appConfig.brandColor);
+      expect(config.token?.colorPrimary).toBe(appConfig.platformColor);
+      expect(config.token?.colorInfo).toBe(appConfig.platformColor);
       expect(config.token?.colorLink).toBe(appPalette[mode].brandText);
       expect(config.components?.Button?.defaultHoverColor).toBe(appPalette[mode].brandText);
     }

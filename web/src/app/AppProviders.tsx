@@ -72,7 +72,7 @@ export function AppProviders({ children, client = defaultQueryClient }: AppProvi
     const themeColor = document.querySelector('meta[name="theme-color"]');
     themeColor?.setAttribute(
       'content',
-      themeMode === 'dark' ? appPalette.dark.colorBgLayout : appConfig.brandColor,
+      themeMode === 'dark' ? appPalette.dark.colorBgLayout : appConfig.platformColor,
     );
   }, [themeMode]);
 

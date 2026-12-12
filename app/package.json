@@ -8,10 +8,10 @@
     "web": "expo start --web",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "lint": "node ../branding/sync.cjs app && eslint .",
+    "typecheck": "node ../branding/sync.cjs app && tsc --noEmit",
+    "test": "node ../branding/sync.cjs app && vitest run",
+    "test:watch": "node ../branding/sync.cjs app && vitest",
     "export:android": "expo export --platform android",
     "check": "npm run lint && npm run typecheck && npm run test"
   },
@@ -32,6 +32,7 @@
     "expo-linking": "^58.0.17",
     "expo-router": "^58.0.34",
     "expo-secure-store": "^58.0.3",
+    "expo-splash-screen": "~58.0.15",
     "expo-sqlite": "^58.0.18",
     "expo-status-bar": "^58.0.5",
     "lucide-react-native": "^1.87.0",
@@ -51,6 +52,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@types/node": "26.6.11",
     "@types/react": "^19.3.3",
     "drizzle-kit": "^0.31.11",
     "eslint": "^9.39.4",

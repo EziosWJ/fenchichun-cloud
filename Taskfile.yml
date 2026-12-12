@@ -164,6 +164,16 @@ tasks:
       - go test ./...
       - go vet ./...
 
+  branding:sync:
+    desc: 同步品牌资源，可指定 web、outbound-web 或 app
+    cmds:
+      - node branding/sync.cjs {{.CLI_ARGS}}
+
+  branding:check:
+    desc: 只读校验品牌配置和临时生成结果
+    cmds:
+      - node branding/sync.cjs --check
+
   frontend:install:
     desc: 安装前端依赖
     dir: web

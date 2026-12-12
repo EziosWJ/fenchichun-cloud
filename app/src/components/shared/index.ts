@@ -1,3 +1,4 @@
+export { BrandLogo } from './BrandLogo';
 export { BottomSheetModal } from './BottomSheetModal';
 export type { BottomSheetModalProps } from './BottomSheetModal';
 export { Cascader } from './Cascader';

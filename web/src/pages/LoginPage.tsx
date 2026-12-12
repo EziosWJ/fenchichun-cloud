@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Checkbox, Form, Input, Typography } from 'antd';
 import { BarChart3, LockKeyhole, Moon, Scale, Sun, UserRound, Wheat } from 'lucide-react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { BrandLogo } from '../generated/branding/BrandLogo';
 import { appConfig } from '../config/app.config';
 import { useAppPreferences } from '../app/AppProviders';
 import { getApiErrorMessage } from '../lib/api/errors';
@@ -79,7 +80,7 @@ export default function LoginPage() {
     <div className={styles.page}>
       <section className={styles.brandPanel} aria-label="平台介绍">
         <div className={styles.brandMark}>
-          <span className={styles.brandLogo}>{appConfig.logoText}</span>
+          <BrandLogo placement="web.loginWide" background="dark" decorative fallbackClassName={styles.brandLogo} />
           <div className={styles.brandMeta}>
             <span className={styles.brandName}>{appConfig.brandName}</span>
             <span className={styles.brandSub}>{appConfig.brandSubtitle}</span>
@@ -109,7 +110,7 @@ export default function LoginPage() {
         />
         <Card variant="borderless" className={styles.formCard}>
           <div className={styles.mobileBrand}>
-            <span className={styles.mobileBrandLogo}>{appConfig.logoText}</span>
+            <BrandLogo placement="web.loginNarrow" background={themeMode} decorative fallbackClassName={styles.mobileBrandLogo} />
             <span className={styles.mobileBrandName}>{appConfig.brandName}</span>
           </div>
           <Typography.Title level={2} className={styles.formTitle}>

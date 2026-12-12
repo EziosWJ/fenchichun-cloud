@@ -1,0 +1,35 @@
+{
+  "brandName": "汾池春酒业",
+  "shortName": "汾池春",
+  "primaryColor": "#9E3B2C",
+  "assets": {
+    "full": { "light": null, "dark": null },
+    "mark": { "light": null, "dark": null },
+    "app": {
+      "full": { "light": null, "dark": null },
+      "mark": { "light": null, "dark": null }
+    },
+    "favicon": {
+      "mark": null,
+      "webFallback": "icons/web-fallback.svg",
+      "outboundFallback": "icons/outbound-fallback.svg"
+    },
+    "native": {
+      "iosIcon": "icons/ios-fallback.png",
+      "androidForeground": "icons/android-foreground-fallback.png",
+      "androidBackgroundColor": "#239C92",
+      "splashImage": "splash/expo-fallback.png",
+      "splashBackgroundColor": "#FFFFFF",
+      "splashImageWidth": 160
+    }
+  },
+  "display": {
+    "web.loginWide": { "variant": "full", "size": 46, "tone": "auto" },
+    "web.loginNarrow": { "variant": "mark", "size": 34, "tone": "auto" },
+    "web.sidebar": { "variant": "mark", "size": 34, "tone": "auto" },
+    "web.sidebarCollapsed": { "variant": "mark", "size": 32, "tone": "auto" },
+    "web.drawer": { "variant": "mark", "size": 32, "tone": "auto" },
+    "outbound.header": { "variant": "mark", "size": 24, "tone": "auto" },
+    "app.login": { "variant": "full", "size": 56, "tone": "white" }
+  }
+}

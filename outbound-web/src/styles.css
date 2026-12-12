@@ -1523,12 +1523,23 @@ body {
 }
 
 .flow-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-top: 2px;
   color: var(--text);
   font-size: clamp(28px, 8vw, 36px);
   line-height: 1.15;
   font-weight: 800;
   letter-spacing: -0.02em;
+}
+
+.flow-brand-fallback {
+  border-radius: 6px;
+  background: var(--brand);
+  color: var(--brand-foreground);
+  font-size: 0.5em;
+  letter-spacing: 0;
 }
 
 .flow-track {

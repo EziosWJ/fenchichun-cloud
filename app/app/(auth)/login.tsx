@@ -13,9 +13,10 @@ import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Lock, Server, User } from 'lucide-react-native';
 import { env } from '@/config/env';
+import { brand } from '@/generated/branding/brand';
 import { useThemeColors } from '@/design-system';
 import { Button, Card, Input, Text } from '@/components/ui';
-import { FormField, PageContainer } from '@/components/shared';
+import { BrandLogo, FormField, PageContainer } from '@/components/shared';
 import { loginFormSchema, type LoginFormValues } from '@/features/auth/schema';
 import { normalizeApiError } from '@/services/api';
 import { kvStorage } from '@/services/storage';
@@ -130,17 +131,13 @@ export default function LoginScreen() {
 
                 <View className="mb-2 mt-6">
                   <View className="flex-row items-center gap-4">
-                    <View className="h-14 w-14 items-center justify-center rounded-2xl border border-brand-foreground/25 bg-brand-foreground/15">
-                      <Text variant="title-lg" tone="brand-foreground" className="font-bold">
-                        汾
-                      </Text>
-                    </View>
+                    <BrandLogo placement="app.login" background="dark" decorative />
                     <View className="flex-1">
                       <Text
                         variant="caption"
                         className="font-semibold tracking-widest text-brand-foreground/80"
                       >
-                        汾池春酒业
+                        {brand.brandName}
                       </Text>
                       <Text variant="title-lg" tone="brand-foreground" className="mt-0.5 font-bold">
                         移动工作台
@@ -241,7 +238,7 @@ export default function LoginScreen() {
 
             <SafeAreaView edges={['bottom']} className="mt-auto items-center pt-8">
               <Text variant="caption" tone="tertiary">
-                汾池春酒业 · 内部办公系统 · v{env.appVersion}
+                {brand.brandName} · 内部办公系统 · v{env.appVersion}
               </Text>
             </SafeAreaView>
           </PageContainer>

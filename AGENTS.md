@@ -18,6 +18,11 @@
 - 跨端字段、同步、重试、版本及联调场景见 [README 的文档入口](README.md#文档)。领域术语和 ADR 的维护方式见 [docs/agents/domain.md](docs/agents/domain.md)。
 - 工作项使用本仓库 GitHub Issues，见 [Issue tracker](docs/agents/issue-tracker.md) 和 [分流标签](docs/agents/triage-labels.md)。
 
+## 品牌资源（web、outbound-web、app）
+
+- 按[品牌资源规格](docs/requirements/branding-spec.md)的展示位置接入 `BrandLogo`。配置与素材统一维护在 [branding/](branding/README.md)，页面传位置键与实际容器明暗，旁边有品牌名称时将标志标为装饰。
+- 修改源素材后执行 `task branding:check`，需要手动生成时执行 `task branding:sync`。各端构建读取生成物，页面不要硬编码素材路径，也不要提交生成物或发布未确认的商标衍生图。
+
 ## Web 开发
 
 - 使用 React、Ant Design、CSS Modules 与 Ant Design Design Token，复用现有图标库和 Axios 客户端。MSW 用于测试，真实开发和生产默认关闭。

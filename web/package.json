@@ -10,13 +10,13 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "node ../branding/sync.cjs web && tsc -b && vite build",
     "preview": "vite preview",
-    "lint": "eslint .",
-    "typecheck": "tsc -b --pretty",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "lint": "node ../branding/sync.cjs web && eslint .",
+    "typecheck": "node ../branding/sync.cjs web && tsc -b --pretty",
+    "test": "node ../branding/sync.cjs web && vitest run",
+    "test:watch": "node ../branding/sync.cjs web && vitest",
+    "test:coverage": "node ../branding/sync.cjs web && vitest run --coverage"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.90.5",

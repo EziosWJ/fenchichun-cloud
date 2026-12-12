@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { BrandLogo } from '../generated/branding/BrandLogo';
 import { appConfig } from '../config/app.config';
 import { paths } from '../config/paths';
 import { layoutTokens } from '../config/theme';
@@ -400,7 +401,12 @@ export default function AppLayout() {
           aria-label="侧边导航"
         >
           <div className={`${styles.brand} ${collapsed ? styles.brandCollapsed : ''}`}>
-            <span className={styles.brandMark}>{appConfig.logoText}</span>
+            <BrandLogo
+              placement={collapsed ? 'web.sidebarCollapsed' : 'web.sidebar'}
+              background={themeMode}
+              decorative={!collapsed}
+              fallbackClassName={styles.brandMark}
+            />
             {!collapsed && (
               <div className={styles.brandText}>
                 <span className={styles.brandName} title={appConfig.brandName}>
@@ -470,7 +476,7 @@ export default function AppLayout() {
               <Dropdown menu={{ items: userMenuItems, onClick: handleUserMenuClick }} trigger={['click']} placement="bottomRight">
                 <Button type="text" className={styles.headerIconButton} aria-label="账号菜单" style={{ width: 'auto', paddingInline: 8 }}>
                   <Space size={8}>
-                    <Avatar size={28} style={{ background: appConfig.brandColor }}>
+                    <Avatar size={28} style={{ background: appConfig.platformColor }}>
                       {(user?.nickname || user?.username || 'U').slice(0, 1)}
                     </Avatar>
                     <span style={{ maxWidth: 96, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -553,7 +559,7 @@ export default function AppLayout() {
         <Drawer
           title={
             <div className={styles.drawerBrand}>
-              <span className={styles.brandMark}>{appConfig.logoText}</span>
+              <BrandLogo placement="web.drawer" background={themeMode} decorative fallbackClassName={styles.brandMark} />
               <div className={styles.brandText}>
                 <span className={styles.brandName}>{appConfig.brandName}</span>
                 <span className={styles.brandSubtitle}>{appConfig.brandSubtitle}</span>

@@ -9,9 +9,9 @@
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 8091 --strictPort",
-    "build": "tsc --noEmit && vite build",
+    "build": "node ../branding/sync.cjs outbound-web && tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 8092",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "node ../branding/sync.cjs outbound-web && tsc --noEmit"
   },
   "dependencies": {
     "lucide-react": "^0.545.0",
