@@ -21,7 +21,6 @@ import { fetchMaterialStats } from '@/features/material-stats/api';
 import {
   MaterialStatsClassicGroups,
   MaterialStatsDayCards,
-  MaterialStatsFlowSummary,
 } from '@/features/material-stats/MaterialStatsCards';
 import { TicketPreviewModal } from '@/features/material-stats/TicketPreviewModal';
 import type {
@@ -38,7 +37,6 @@ import {
   MATERIAL_MODES,
   mondayOf,
   shortDate,
-  summarizeDirection,
 } from '@/features/material-stats/utils';
 import {
   beijingBusinessMonthStart,
@@ -201,31 +199,8 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
     );
   }, [stats, dateMode, config.direction]);
 
-  const flowLabel =
-    config.direction === 'inbound'
-      ? '入库'
-      : config.direction === 'outbound'
-        ? '出库'
-        : '出入库';
   const showInbound = config.direction !== 'outbound';
   const showOutbound = config.direction !== 'inbound';
-  const flow = useMemo(() => {
-    const byDirection = stats?.byDirection;
-    if (byDirection) {
-      return {
-        inbound: {
-          count: byDirection.inbound.count,
-          tonnes: byDirection.inbound.netMilliTonne,
-        },
-        outbound: {
-          count: byDirection.outbound.count,
-          tonnes: byDirection.outbound.netMilliTonne,
-        },
-      };
-    }
-    return summarizeDirection(stats?.records ?? [], config.direction);
-  }, [stats, config.direction]);
-
   const isCards = config.variant === 'cards';
   const showRecordMaterial = !config.materialCodes || config.materialCodes.length !== 1;
 
@@ -264,8 +239,6 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
       <View className="mb-4 flex-row rounded-xl border border-border bg-surface p-1">
         {MATERIAL_MODES.map((item) => {
           const active = mode === item.value;
-          const label =
-            item.value === 'detail' ? '详细查询' : `${item.label}${flowLabel}`;
           return (
             <Pressable
               key={item.value}
@@ -273,16 +246,19 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               className={cn(
-                'min-h-[40px] flex-1 items-center justify-center rounded-lg px-2',
+                'min-h-[48px] items-center justify-center rounded-lg px-1',
+                item.value === 'detail' ? 'flex-[1.5]' : 'flex-1',
                 active ? 'bg-brand' : 'active:bg-surface-secondary',
               )}
             >
               <Text
                 variant="body-sm"
+                numberOfLines={1}
+                adjustsFontSizeToFit
                 tone={active ? 'brand-foreground' : 'secondary'}
                 className={cn(active && 'font-semibold')}
               >
-                {label}
+                {item.label}
               </Text>
             </Pressable>
           );
@@ -418,12 +394,6 @@ export function MaterialStatsScreen({ config }: { config: MaterialStatsConfig })
             />
           ) : (
             <View>
-              <MaterialStatsFlowSummary
-                inbound={flow.inbound}
-                outbound={flow.outbound}
-                showInbound={showInbound}
-                showOutbound={showOutbound}
-              />
               <SectionHeader title="单据明细" />
               {isCards ? (
                 <MaterialStatsDayCards

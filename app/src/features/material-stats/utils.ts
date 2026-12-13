@@ -22,7 +22,7 @@ export const MATERIAL_MODES: { value: MaterialStatsMode; label: string }[] = [
   { value: 'today', label: '本日' },
   { value: 'week', label: '本周' },
   { value: 'month', label: '本月' },
-  { value: 'detail', label: '详细' },
+  { value: 'detail', label: '详细查询' },
 ];
 
 export const MODE_LABELS: Record<MaterialStatsMode, string> = {

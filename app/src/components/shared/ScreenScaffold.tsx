@@ -6,6 +6,7 @@ import { cn } from '@/components/ui';
 import { PageContainer, type PageMaxWidth } from './PageContainer';
 
 export interface ScreenScaffoldProps extends ViewProps {
+  branded?: boolean;
   scroll?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
@@ -18,6 +19,7 @@ export interface ScreenScaffoldProps extends ViewProps {
 
 export function ScreenScaffold({
   children,
+  branded = false,
   scroll = false,
   refreshing = false,
   onRefresh,
@@ -32,11 +34,16 @@ export function ScreenScaffold({
   const colors = useThemeColors();
 
   return (
-    <SafeAreaView edges={edges} className={cn('flex-1 bg-background', className)} {...rest}>
+    <SafeAreaView
+      edges={edges}
+      className={cn('flex-1 bg-background', className)}
+      style={branded ? { backgroundColor: colors.navy } : undefined}
+      {...rest}
+    >
       {scroll ? (
         <ScrollView
-          className="flex-1"
-          contentContainerClassName="py-4 pb-8 flex-grow"
+          className="flex-1 bg-background"
+          contentContainerClassName={cn('pb-8 flex-grow', !branded && 'pt-4')}
           keyboardShouldPersistTaps="handled"
           refreshControl={
             onRefresh ? (

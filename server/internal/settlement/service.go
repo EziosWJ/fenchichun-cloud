@@ -84,6 +84,9 @@ func execute(db *gorm.DB, user int64, key string, in Command) error {
 		if err := apply(tx, a, user, &in); err != nil {
 			return err
 		}
+		if err := recordPaymentMessage(tx, user, key, in); err != nil {
+			return err
+		}
 		for i := range in.Transfers {
 			in.Transfers[i].Proof = nil
 		}

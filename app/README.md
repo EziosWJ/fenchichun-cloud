@@ -1,8 +1,12 @@
 # 汾池春移动客户端（`app/`）
 
-面向公司内部员工的统一移动工作台（Android 优先，保留 iOS 兼容性），基于 **Expo Development Build + React Native + TypeScript + Expo Router + NativeWind + Zustand + TanStack Query + Axios + Expo SQLite (Drizzle ORM)** 搭建。
+面向内部员工和酒糟结算客户的移动客户端（Android 优先，保留 iOS 兼容性），基于 **Expo Development Build + React Native + TypeScript + Expo Router + NativeWind + Zustand + TanStack Query + Axios + Expo SQLite (Drizzle ORM)** 搭建。
 
 > 当前在 `fenchichun/app/` 独立自包含孵化（独立 `package.json` 与 `package-lock.json`），设计契约与前端工程规范以 [fenchichun-design-system](../fenchichun-app-architecture/fenchichun-design-system/README.md) 及 [app/AGENTS.md](AGENTS.md) 为唯一数据源（SSOT）。
+
+## 产品化 V1
+
+当前员工使用工作台、应用和我的，酒糟客户登录后直达本户结算。已定稿的升级方案将为客户提供独立的首页、酒糟账单和我的，员工按岗位组织工作台。开发前查看[实施规格](../docs/requirements/app-productization-spec.md)、[定稿记录](../docs/requirements/app-prototype/README.md)和[交互原型](../docs/requirements/app-prototype/index.html)。
 
 ## 1. 目录结构
 
@@ -11,7 +15,7 @@ app/
 ├── AGENTS.md                    # 移动端开发与 UI 验收强制规范入口
 ├── app/                         # Expo Router 路由入口（仅负责路由与页面装配）
 │   ├── _layout.tsx              # 启动恢复会话与主题、全局 ErrorBoundary、认证重定向守卫
-│   ├── (auth)/login.tsx         # 员工登录页（支持切换局域网/生产服务器地址）
+│   ├── (auth)/login.tsx         # 共用登录页（支持切换局域网/生产服务器地址）
 │   └── (tabs)/                  # 工作台 / 应用 / 我的
 ├── src/
 │   ├── design-system/           # Layer 1: Tokens、Light/Dark 双主题 Provider、唯一响应式断点
@@ -50,7 +54,7 @@ npx expo-doctor          # 核验 Expo SDK 依赖一致性
 
 ### 酒糟过磅 Web
 
-酒糟过磅已经从移动 APP 彻底迁出，独立为仓库根目录的 `outbound-web/` React 手机网页项目。APP 仅保留员工工作台，不再包含酒糟司机页面、司机构建模式或 `GRAIN_OUT` 登录后路由。
+酒糟过磅已经从移动 APP 彻底迁出，独立为仓库根目录的 `outbound-web/` React 手机网页项目。APP 保留员工工作台和酒糟客户结算，不再包含酒糟司机页面、司机构建模式或 `GRAIN_OUT` 登录后路由。
 
 ```bash
 # 仓库根目录

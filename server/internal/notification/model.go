@@ -79,13 +79,14 @@ type Service struct {
 	store         Store
 	announcements announcementStore
 	hub           *Hub
+	customerHub   *Hub
 }
 
 func NewService(store Store) (*Service, error) {
 	if store == nil {
 		return nil, ErrInvalid
 	}
-	s := &Service{store: store, hub: NewHub()}
+	s := &Service{store: store, hub: NewHub(), customerHub: NewHub()}
 	s.announcements, _ = store.(announcementStore)
 	if repository, ok := store.(*Repository); ok {
 		repository.hub = s.hub

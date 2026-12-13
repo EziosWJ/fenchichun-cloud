@@ -1,5 +1,5 @@
 import type { Ticket } from './types';
-export const money = (n: number) => '¥' + (n / 100).toFixed(2);
+export const money = (n: number) => '¥' + (n / 100).toFixed(2).replace(/\B(?=(\d{3})+\.)/g, ',');
 export const tons = (n: number) => (n / 1000).toFixed(3) + ' 吨';
 export const status: Record<string, string> = {
   open: '待付款',

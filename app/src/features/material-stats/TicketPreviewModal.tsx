@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { Maximize2, Minimize2, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useThemeColors } from '@/design-system';
+import { useBreakpoint, useThemeColors } from '@/design-system';
 import { Button, cn, Text } from '@/components/ui';
 import { normalizeApiError } from '@/services/api';
 import { fetchTicketPrintSheet } from './api';
@@ -18,7 +17,7 @@ export interface TicketPreviewModalProps {
 
 function PaperSheet({ sheet }: { sheet: TicketPrintSheet }) {
   return (
-    <View className="w-full max-w-[520px] self-center border border-paper-border bg-paper p-3">
+    <View className="w-full max-w-[1024px] self-center border border-paper-border bg-paper p-3">
       <Text
         variant="title-sm"
         tone="paper"
@@ -37,7 +36,7 @@ function PaperSheet({ sheet }: { sheet: TicketPrintSheet }) {
           {sheet.marks.join(' · ')}
         </Text>
       ) : (
-        <View className="h-4" />
+        null
       )}
 
       <View className="mt-1 border border-paper-border">
@@ -53,9 +52,8 @@ function PaperSheet({ sheet }: { sheet: TicketPrintSheet }) {
                 <View
                   key={`${field.label}-${fieldIndex}`}
                   className={cn(
-                    'flex-1 p-2',
+                    'flex-1 flex-row items-center justify-center gap-1 px-2 py-1',
                     fieldIndex > 0 && 'border-l border-paper-border',
-                    isWeights && 'items-center',
                   )}
                 >
                   <PaperField field={field} emphasize={isWeights} />
@@ -95,59 +93,13 @@ function PaperField({ field, emphasize }: { field: TicketPrintField; emphasize: 
         tabular
         className={cn(
           'font-semibold',
-          emphasize ? 'mt-1 text-center' : 'mt-0.5',
+          emphasize ? 'shrink text-center' : 'flex-1',
         )}
         maxFontSizeMultiplier={1.2}
       >
         {field.value}
       </Text>
     </>
-  );
-}
-
-function DialogHeader({
-  title,
-  onClose,
-  fullscreen,
-  onToggleFullscreen,
-  closeIconColor,
-  toggleIconColor,
-}: {
-  title: string;
-  onClose: () => void;
-  fullscreen: boolean;
-  onToggleFullscreen: () => void;
-  closeIconColor: string;
-  toggleIconColor: string;
-}) {
-  return (
-    <View className="min-h-[52px] flex-row items-center gap-2 border-b border-border bg-surface px-3">
-      <Text variant="title-sm" className="flex-1 font-semibold">
-        {title}
-      </Text>
-      <Pressable
-        onPress={onToggleFullscreen}
-        accessibilityRole="button"
-        accessibilityLabel={fullscreen ? '退出全屏' : '全屏查看'}
-        hitSlop={6}
-        className="h-10 w-10 items-center justify-center rounded-lg active:bg-surface-secondary"
-      >
-        {fullscreen ? (
-          <Minimize2 size={19} color={toggleIconColor} />
-        ) : (
-          <Maximize2 size={19} color={toggleIconColor} />
-        )}
-      </Pressable>
-      <Pressable
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel="关闭过磅单预览"
-        hitSlop={6}
-        className="h-10 w-10 items-center justify-center rounded-lg active:bg-surface-secondary"
-      >
-        <X size={20} color={closeIconColor} />
-      </Pressable>
-    </View>
   );
 }
 
@@ -159,12 +111,11 @@ export function TicketPreviewModal({
 }: TicketPreviewModalProps) {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
-  const [fullscreen, setFullscreen] = useState(false);
-
-  const handleClose = () => {
-    setFullscreen(false);
-    onClose();
-  };
+  const { width, height, isCompact } = useBreakpoint();
+  const [bounds, setBounds] = useState({ width, height });
+  const rotate = isCompact && height > width;
+  const safeWidth = bounds.width - insets.left - insets.right;
+  const safeHeight = bounds.height - insets.top - insets.bottom;
 
   const query = useQuery({
     queryKey: ['ticket-print-sheet', siteCode, ticketNo],
@@ -177,113 +128,82 @@ export function TicketPreviewModal({
   const { data: sheet } = query;
   const missingIdentity = !siteCode || !ticketNo;
 
-  const body = (
-    <ScrollView
-      className="flex-1"
-      contentContainerClassName="p-4"
-      showsVerticalScrollIndicator={false}
-    >
-      {missingIdentity ? (
-        <View className="items-center justify-center gap-3 py-16">
-          <Text variant="body" className="text-center font-semibold">
-            缺少单据厂区信息
-          </Text>
-          <Text variant="body-sm" tone="secondary" className="text-center">
-            请刷新列表后重试。
-          </Text>
-        </View>
-      ) : query.isLoading ? (
-        <View className="items-center justify-center gap-3 py-16">
-          <ActivityIndicator color={colors.brandText} />
-          <Text variant="body-sm" tone="secondary">
-            正在读取过磅单…
-          </Text>
-        </View>
-      ) : query.isError ? (
-        <View className="items-center justify-center gap-3 py-16">
-          <Text variant="body" className="text-center font-semibold">
-            过磅单读取失败
-          </Text>
-          <Text variant="body-sm" tone="secondary" className="text-center">
-            {normalizeApiError(query.error).message}
-          </Text>
-          <Button
-            label="重新加载"
-            variant="secondary"
-            size="sm"
-            onPress={() => void query.refetch()}
-          />
-        </View>
-      ) : sheet ? (
-        <PaperSheet sheet={sheet} />
-      ) : null}
-    </ScrollView>
-  );
-
-  const actions = sheet ? (
-    <View
-      className="flex-row gap-2 border-t border-border bg-surface px-3 py-2.5"
-      style={{ paddingBottom: Math.max(insets.bottom, 10) }}
-    >
-      <Button label="关闭" variant="secondary" className="flex-1" onPress={handleClose} />
-      <Button
-        label={fullscreen ? '退出全屏' : '全屏查看'}
-        variant="primary"
-        className="flex-1"
-        onPress={() => setFullscreen((value) => !value)}
-      />
-    </View>
-  ) : null;
-
   return (
     <Modal
       visible={visible}
-      transparent
       animationType="fade"
       statusBarTranslucent
-      onRequestClose={() => {
-        if (fullscreen) setFullscreen(false);
-        else handleClose();
-      }}
+      navigationBarTranslucent
+      onRequestClose={onClose}
     >
-      {fullscreen ? (
-        <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
-          <DialogHeader
-            title="过磅单预览"
-            onClose={handleClose}
-            fullscreen
-            onToggleFullscreen={() => setFullscreen(false)}
-            closeIconColor={colors.foreground}
-            toggleIconColor={colors.foregroundSecondary}
-          />
-          {body}
-          {actions}
+      <View
+        className="flex-1 items-center justify-center bg-background"
+        onLayout={({ nativeEvent: { layout } }) => setBounds(layout)}
+        style={{
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        }}
+      >
+        <Pressable className="absolute inset-0" accessible={false} onPress={onClose} />
+        {/* 旋转只改变绘制方向，布局尺寸需按弹窗实际安全区交换。 */}
+        <View
+          className="shrink-0"
+          style={{
+            width: rotate ? safeHeight : safeWidth,
+            height: rotate ? safeWidth : safeHeight,
+            transform: rotate ? [{ rotate: '90deg' }] : undefined,
+          }}
+        >
+          <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
+            <Pressable
+              className="grow items-center justify-center p-2"
+              accessibilityRole="button"
+              accessibilityHint="点击关闭过磅单预览"
+              onPress={onClose}
+            >
+              {missingIdentity ? (
+                <View className="items-center justify-center gap-3 py-16">
+                  <Text variant="body" className="text-center font-semibold">
+                    缺少单据厂区信息
+                  </Text>
+                  <Text variant="body-sm" tone="secondary" className="text-center">
+                    请刷新列表后重试。
+                  </Text>
+                </View>
+              ) : query.isLoading ? (
+                <View className="items-center justify-center gap-3 py-16">
+                  <ActivityIndicator color={colors.brandText} />
+                  <Text variant="body-sm" tone="secondary">
+                    正在读取过磅单…
+                  </Text>
+                </View>
+              ) : query.isError ? (
+                <View className="items-center justify-center gap-3 py-16">
+                  <Text variant="body" className="text-center font-semibold">
+                    过磅单读取失败
+                  </Text>
+                  <Text variant="body-sm" tone="secondary" className="text-center">
+                    {normalizeApiError(query.error).message}
+                  </Text>
+                  <Button
+                    label="重新加载"
+                    variant="secondary"
+                    size="sm"
+                    onPress={(event) => {
+                      event.stopPropagation();
+                      void query.refetch();
+                    }}
+                  />
+                </View>
+              ) : sheet ? (
+                <PaperSheet sheet={sheet} />
+              ) : null}
+            </Pressable>
+          </ScrollView>
         </View>
-      ) : (
-        <View className="flex-1 items-center justify-center bg-black/50 px-4">
-          <Pressable
-            className="absolute inset-0"
-            onPress={handleClose}
-            accessibilityRole="button"
-            accessibilityLabel="关闭过磅单预览"
-          />
-          <View
-            className="w-full max-w-[358px] overflow-hidden rounded-2xl bg-background"
-            style={{ maxHeight: '82%' }}
-          >
-            <DialogHeader
-              title="过磅单预览"
-              onClose={handleClose}
-              fullscreen={false}
-              onToggleFullscreen={() => setFullscreen(true)}
-              closeIconColor={colors.foreground}
-              toggleIconColor={colors.foregroundSecondary}
-            />
-            {body}
-            {actions}
-          </View>
-        </View>
-      )}
+      </View>
     </Modal>
   );
 }

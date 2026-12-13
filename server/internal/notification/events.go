@@ -70,4 +70,16 @@ func (h *Hub) Close() {
 		delete(h.subscribers, s)
 	}
 }
-func (s *Service) Close() { s.hub.Close() }
+func (s *Service) Close() { s.hub.Close(); s.customerHub.Close() }
+
+// InboxChanged publishes a hint only after the database transaction commits.
+func (s *Service) InboxChanged(ids []int64, customer bool) {
+	if s == nil || len(ids) == 0 {
+		return
+	}
+	if customer {
+		s.customerHub.Notify(ids, Change{Type: "settlement"})
+		return
+	}
+	s.hub.Notify(ids, Change{Type: "read"})
+}

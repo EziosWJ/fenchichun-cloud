@@ -16,6 +16,297 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/api/v1/app/me/preferences": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "APP"
+                ],
+                "summary": "当前员工应用偏好（未设置时 moduleIds 为 null）",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/mobile.envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/mobile.Preferences"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "APP"
+                ],
+                "summary": "保存当前员工常用模块及首选操作",
+                "parameters": [
+                    {
+                        "description": "有序模块数组（允许空数组），首选操作为可用模块 ID 或 null",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/mobile.Preferences"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/mobile.envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/mobile.Preferences"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/mobile.envelope"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/mobile.envelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/app/messages": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "APP 消息"
+                ],
+                "summary": "当前身份消息及全部分类合计未读数",
+                "parameters": [
+                    {
+                        "enum": [
+                            "business",
+                            "notice",
+                            "system"
+                        ],
+                        "type": "string",
+                        "description": "分类，不传为全部",
+                        "name": "category",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "仅未读",
+                        "name": "unread",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码，默认 1",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页 1 至 100 条，默认 20",
+                        "name": "pageSize",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/settlement.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/settlement.MessagePage"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/app/messages/read-all": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "APP 消息"
+                ],
+                "summary": "将当前身份全部分类可见消息标记为已读",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/settlement.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "type": "boolean"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/app/messages/{source}/{id}/read": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "APP 消息"
+                ],
+                "summary": "查看消息详情并标记已读",
+                "parameters": [
+                    {
+                        "enum": [
+                            "notification",
+                            "announcement",
+                            "settlement"
+                        ],
+                        "type": "string",
+                        "description": "消息来源",
+                        "name": "source",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "来源内的消息编号",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/settlement.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/settlement.Message"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/app/workspace": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "APP"
+                ],
+                "summary": "员工岗位队列总数与前两条预览",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "仅过滤原粮队列，缺省为所有启用厂区",
+                        "name": "siteCode",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/mobile.envelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/mobile.Workspace"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/mobile.envelope"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/auth/login": {
             "post": {
                 "consumes": [
@@ -104,7 +395,7 @@ const docTemplate = `{
                 "tags": [
                     "认证"
                 ],
-                "summary": "当前用户信息",
+                "summary": "当前用户信息及实时 APP 身份、绑定主体和可用模块",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -254,6 +545,166 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/weighbridge.ApiEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/finance/payment-records": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "业财一体化"
+                ],
+                "summary": "实付流水与红冲记录",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "按北京时间当月付款日过滤",
+                        "name": "currentMonth",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "公司",
+                        "name": "companyId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "申请",
+                        "name": "requestId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "资金账户",
+                        "name": "bankAccountId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "付款方式",
+                        "name": "paymentMethod",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "记账状态",
+                        "name": "bookkeepingStatus",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页条数",
+                        "name": "pageSize",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/finance.paymentRecordsResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/finance/payment-requests": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "业财一体化"
+                ],
+                "summary": "付款申请列表（可仅查本人）",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "仅当前登录人发起，默认按数据权限",
+                        "name": "mine",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页条数",
+                        "name": "pageSize",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "公司",
+                        "name": "companyId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "合同",
+                        "name": "contractId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "收款方",
+                        "name": "partyId",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "审批状态",
+                        "name": "auditStatus",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "付款状态",
+                        "name": "payStatus",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "发票状态",
+                        "name": "invoiceStatus",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "超预算",
+                        "name": "isOverBudget",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "关键词",
+                        "name": "keyword",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/finance.paymentPageResponse"
                         }
                     }
                 }
@@ -696,6 +1147,17 @@ const docTemplate = `{
                         "description": "办理阶段",
                         "name": "stage",
                         "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "guard",
+                            "store",
+                            "lab"
+                        ],
+                        "type": "string",
+                        "description": "APP 岗位队列，仅启用厂区",
+                        "name": "queue",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -1054,6 +1516,184 @@ const docTemplate = `{
                                     "properties": {
                                         "data": {
                                             "$ref": "#/definitions/settlement.Ledger"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/grain-settlement/messages": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "APP 消息"
+                ],
+                "summary": "当前身份消息及全部分类合计未读数",
+                "parameters": [
+                    {
+                        "enum": [
+                            "business",
+                            "notice",
+                            "system"
+                        ],
+                        "type": "string",
+                        "description": "分类，不传为全部",
+                        "name": "category",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "仅未读",
+                        "name": "unread",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码，默认 1",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页 1 至 100 条，默认 20",
+                        "name": "pageSize",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/settlement.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/settlement.MessagePage"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/grain-settlement/messages/events": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "text/event-stream"
+                ],
+                "tags": [
+                    "APP 消息"
+                ],
+                "summary": "当前酒糟客户消息变化提示 SSE",
+                "responses": {
+                    "200": {
+                        "description": "ready/settlement/heartbeat",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/grain-settlement/messages/read-all": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "APP 消息"
+                ],
+                "summary": "将当前身份全部分类可见消息标记为已读",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/settlement.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "type": "boolean"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/grain-settlement/messages/{source}/{id}/read": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "APP 消息"
+                ],
+                "summary": "查看消息详情并标记已读",
+                "parameters": [
+                    {
+                        "enum": [
+                            "notification",
+                            "announcement",
+                            "settlement"
+                        ],
+                        "type": "string",
+                        "description": "消息来源",
+                        "name": "source",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "来源内的消息编号",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/settlement.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/settlement.Message"
                                         }
                                     }
                                 }
@@ -7200,7 +7840,21 @@ const docTemplate = `{
         "auth.currentUserResponse": {
             "type": "object",
             "properties": {
+                "appIdentity": {
+                    "type": "string",
+                    "enum": [
+                        "employee",
+                        "customer",
+                        "restricted"
+                    ]
+                },
                 "avatar": {
+                    "type": "string"
+                },
+                "customerName": {
+                    "type": "string"
+                },
+                "customerParty": {
                     "type": "string"
                 },
                 "dept": {
@@ -7217,6 +7871,12 @@ const docTemplate = `{
                 },
                 "lastLoginTime": {
                     "type": "string"
+                },
+                "moduleIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "nickname": {
                     "type": "string"
@@ -7667,6 +8327,338 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "remark": {
+                    "type": "string"
+                }
+            }
+        },
+        "finance.ContractRiskBrief": {
+            "type": "object",
+            "properties": {
+                "contractId": {
+                    "type": "integer"
+                },
+                "contractNo": {
+                    "type": "string"
+                },
+                "invoicedAmount": {
+                    "type": "string"
+                },
+                "paidAmount": {
+                    "type": "string"
+                },
+                "paidRatio": {
+                    "type": "number"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "totalAmount": {
+                    "type": "string"
+                },
+                "unbilledAmount": {
+                    "type": "string"
+                }
+            }
+        },
+        "finance.InvoiceAllocation": {
+            "type": "object",
+            "properties": {
+                "allocatedAmount": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "invoiceCode": {
+                    "type": "string"
+                },
+                "invoiceDate": {
+                    "type": "string"
+                },
+                "invoiceId": {
+                    "type": "integer"
+                },
+                "invoiceNo": {
+                    "type": "string"
+                },
+                "invoiceTotal": {
+                    "type": "string"
+                },
+                "operatorId": {
+                    "type": "integer"
+                },
+                "remark": {
+                    "type": "string"
+                },
+                "requestId": {
+                    "type": "integer"
+                },
+                "requestNo": {
+                    "type": "string"
+                },
+                "sellerName": {
+                    "type": "string"
+                }
+            }
+        },
+        "finance.Page-finance_PaymentRecord": {
+            "type": "object",
+            "properties": {
+                "page": {
+                    "type": "integer"
+                },
+                "pageSize": {
+                    "type": "integer"
+                },
+                "records": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/finance.PaymentRecord"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "finance.Page-finance_PaymentRequest": {
+            "type": "object",
+            "properties": {
+                "page": {
+                    "type": "integer"
+                },
+                "pageSize": {
+                    "type": "integer"
+                },
+                "records": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/finance.PaymentRequest"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "finance.PaymentRecord": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "bankAccountId": {
+                    "type": "integer"
+                },
+                "bankAccountName": {
+                    "type": "string"
+                },
+                "billNo": {
+                    "type": "string"
+                },
+                "bookkeepingStatus": {
+                    "type": "string"
+                },
+                "cashierId": {
+                    "type": "integer"
+                },
+                "cashierName": {
+                    "type": "string"
+                },
+                "companyId": {
+                    "type": "integer"
+                },
+                "confirmedAt": {
+                    "type": "string"
+                },
+                "confirmedBy": {
+                    "type": "integer"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "lockedAt": {
+                    "type": "string"
+                },
+                "maturityDate": {
+                    "type": "string"
+                },
+                "payDate": {
+                    "type": "string"
+                },
+                "payeeName": {
+                    "type": "string"
+                },
+                "paymentMethod": {
+                    "type": "string"
+                },
+                "receiptFileIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "recordType": {
+                    "type": "string"
+                },
+                "remark": {
+                    "type": "string"
+                },
+                "requestId": {
+                    "type": "integer"
+                },
+                "requestNo": {
+                    "type": "string"
+                },
+                "reversalOfId": {
+                    "type": "integer"
+                }
+            }
+        },
+        "finance.PaymentRequest": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "applicantId": {
+                    "type": "integer"
+                },
+                "applicantName": {
+                    "type": "string"
+                },
+                "attachmentFileIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "auditStatus": {
+                    "type": "string"
+                },
+                "companyId": {
+                    "type": "integer"
+                },
+                "companyName": {
+                    "description": "Aggregated detail fields (populated on GetPaymentRequest)",
+                    "type": "string"
+                },
+                "contractBrief": {
+                    "$ref": "#/definitions/finance.ContractRiskBrief"
+                },
+                "contractId": {
+                    "type": "integer"
+                },
+                "contractNo": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "currentInstanceId": {
+                    "type": "integer"
+                },
+                "deptId": {
+                    "type": "integer"
+                },
+                "deptName": {
+                    "type": "string"
+                },
+                "expenseTypeId": {
+                    "type": "integer"
+                },
+                "expenseTypeName": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "invoiceAllocations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/finance.InvoiceAllocation"
+                    }
+                },
+                "invoiceStatus": {
+                    "type": "string"
+                },
+                "invoicedAmount": {
+                    "type": "string"
+                },
+                "isOverBudget": {
+                    "type": "boolean"
+                },
+                "overBudgetReason": {
+                    "type": "string"
+                },
+                "paidAmount": {
+                    "type": "string"
+                },
+                "partyId": {
+                    "type": "integer"
+                },
+                "payStatus": {
+                    "type": "string"
+                },
+                "payeeAccountSnapshot": {
+                    "type": "string"
+                },
+                "payeeBankSnapshot": {
+                    "type": "string"
+                },
+                "payeeNameSnapshot": {
+                    "type": "string"
+                },
+                "paymentRecords": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/finance.PaymentRecord"
+                    }
+                },
+                "planId": {
+                    "type": "integer"
+                },
+                "purpose": {
+                    "type": "string"
+                },
+                "requestNo": {
+                    "type": "string"
+                },
+                "workflowInstance": {
+                    "$ref": "#/definitions/workflow.Instance"
+                }
+            }
+        },
+        "finance.paymentPageResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/finance.Page-finance_PaymentRequest"
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "finance.paymentRecordsResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {
+                    "$ref": "#/definitions/finance.Page-finance_PaymentRecord"
+                },
+                "message": {
                     "type": "string"
                 }
             }
@@ -8736,6 +9728,83 @@ const docTemplate = `{
                 }
             }
         },
+        "mobile.Item": {
+            "type": "object",
+            "properties": {
+                "amountFen": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "siteCode": {
+                    "type": "string"
+                },
+                "subtitle": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "mobile.Preferences": {
+            "type": "object",
+            "properties": {
+                "moduleIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "primaryAction": {
+                    "type": "string"
+                }
+            }
+        },
+        "mobile.Queue": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/mobile.Item"
+                    }
+                },
+                "moduleId": {
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "mobile.Workspace": {
+            "type": "object",
+            "properties": {
+                "queues": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/mobile.Queue"
+                    }
+                }
+            }
+        },
+        "mobile.envelope": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "integer"
+                },
+                "data": {},
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
         "monitoring.CPU": {
             "type": "object",
             "properties": {
@@ -9624,6 +10693,58 @@ const docTemplate = `{
                 },
                 "total": {
                     "$ref": "#/definitions/settlement.Summary"
+                }
+            }
+        },
+        "settlement.Message": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "content": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "isRead": {
+                    "type": "boolean"
+                },
+                "publishedAt": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "settlement.MessagePage": {
+            "type": "object",
+            "properties": {
+                "page": {
+                    "type": "integer"
+                },
+                "pageSize": {
+                    "type": "integer"
+                },
+                "records": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/settlement.Message"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "unreadCount": {
+                    "type": "integer"
                 }
             }
         },
@@ -12398,6 +13519,94 @@ const docTemplate = `{
                 },
                 "reason": {
                     "type": "string"
+                }
+            }
+        },
+        "workflow.Instance": {
+            "type": "object",
+            "properties": {
+                "applicantId": {
+                    "type": "integer"
+                },
+                "bizId": {
+                    "type": "integer"
+                },
+                "bizType": {
+                    "type": "string"
+                },
+                "createTime": {
+                    "type": "string"
+                },
+                "currentStep": {
+                    "type": "integer"
+                },
+                "finishedAt": {
+                    "type": "string"
+                },
+                "flowDefId": {
+                    "type": "integer"
+                },
+                "flowVersion": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "nodeSnapshot": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "startedAt": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "tasks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/workflow.Task"
+                    }
+                },
+                "updateTime": {
+                    "type": "string"
+                }
+            }
+        },
+        "workflow.Task": {
+            "type": "object",
+            "properties": {
+                "actedAt": {
+                    "type": "string"
+                },
+                "assigneeId": {
+                    "type": "integer"
+                },
+                "assigneeName": {
+                    "type": "string"
+                },
+                "comment": {
+                    "type": "string"
+                },
+                "createTime": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "instanceId": {
+                    "type": "integer"
+                },
+                "nodeName": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "stepOrder": {
+                    "type": "integer"
                 }
             }
         }

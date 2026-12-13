@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo } from 'react';
-import { useColorScheme as useRNColorScheme } from 'react-native';
+import { Platform, useColorScheme as useRNColorScheme } from 'react-native';
 import { useColorScheme as useNativeWindColorScheme } from 'nativewind';
 import {
   getThemeColors,
@@ -32,17 +32,19 @@ export interface ThemeProviderProps {
   children: React.ReactNode;
 }
 
-export function ThemeProvider({
-  preference,
-  onPreferenceChange,
-  children,
-}: ThemeProviderProps) {
+export function ThemeProvider({ preference, onPreferenceChange, children }: ThemeProviderProps) {
   const systemScheme = useRNColorScheme();
   const { colorScheme: nwColorScheme, setColorScheme } = useNativeWindColorScheme();
 
   useEffect(() => {
-    setColorScheme(preference);
-  }, [preference, setColorScheme]);
+    setColorScheme(
+      Platform.OS === 'web' && preference === 'system'
+        ? systemScheme === 'dark'
+          ? 'dark'
+          : 'light'
+        : preference,
+    );
+  }, [preference, setColorScheme, systemScheme]);
 
   const resolvedScheme: ResolvedColorScheme =
     preference === 'system'

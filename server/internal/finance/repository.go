@@ -3,6 +3,7 @@ package finance
 import (
 	"context"
 	"errors"
+	"fenchichun.local/server/internal/notification"
 	"fmt"
 	"strings"
 	"time"
@@ -11,8 +12,11 @@ import (
 )
 
 type Repository struct {
-	db *gorm.DB
+	messages *notification.Repository
+	db       *gorm.DB
 }
+
+func (r *Repository) WithMessages(m *notification.Repository) *Repository { r.messages = m; return r }
 
 func NewRepository(db *gorm.DB) *Repository {
 	return &Repository{db: db}
@@ -428,7 +432,9 @@ func (r *Repository) SumPlanEffectiveRequests(ctx context.Context, planID, exclu
 
 func (r *Repository) ListPaymentRequests(ctx context.Context, q PaymentRequestQuery, scope ActorScope) (Page[PaymentRequest], error) {
 	dbq := r.db.WithContext(ctx).Table("fin_payment_request r").Where("r.deleted = 0")
-	if !scope.GlobalView {
+	if q.Mine {
+		dbq = dbq.Where("r.applicant_id = ?", scope.UserID)
+	} else if !scope.GlobalView {
 		if scope.DeptID != nil {
 			dbq = dbq.Where("(r.applicant_id = ? OR r.dept_id = ?)", scope.UserID, *scope.DeptID)
 		} else {

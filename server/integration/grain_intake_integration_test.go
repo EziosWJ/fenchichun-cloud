@@ -79,13 +79,15 @@ func exerciseGrainIntake(t *testing.T, db *gorm.DB) {
 	if pending.Trip.PartyCode != "" || pending.Trip.PartyName != "" || pending.Trip.Stage != "pending_inspection" {
 		t.Fatalf("unverified registration: supplier %q/%q, stage %s", pending.Trip.PartyCode, pending.Trip.PartyName, pending.Trip.Stage)
 	}
-	if _, err := lab.Create(ctx, laboratory.Input{TripID: &pending.Trip.ID, Moisture: "14.1", BulkDensity: "720", Conclusion: "accept"}, e); !errors.Is(err, laboratory.ErrInvalid) {
-		t.Fatalf("acceptance without verified supplier: %v", err)
-	}
+	early := createInspection(pending, "accept")
+	pending, err = flow.Detail(ctx, 1, pending.Trip.ID, grainintake.TripPermission)
+	check(err)
 	pendingInput.PartyCode = "C-P-0001"
 	verified, err := flow.Save(ctx, pending.Trip.ID, pending.Trip.Version, pendingInput, e)
 	check(err)
-	createInspection(verified, "accept")
+	if verified.Trip.EffectiveInspectionID == nil || *verified.Trip.EffectiveInspectionID != early.ID {
+		t.Fatal("supplier edit lost inspection")
+	}
 
 	read := func(id int64) grainintake.Detail {
 		v, err := flow.Detail(ctx, 1, id, grainintake.TripPermission)
@@ -113,10 +115,6 @@ func exerciseGrainIntake(t *testing.T, db *gorm.DB) {
 		change := weighbridge.Change{SchemaVersion: 2, ChangeID: no, SiteCode: "GRAIN-TEST", TicketNo: no, Type: "issue", Ticket: &weighbridge.TicketSnapshot{TicketNo: no, Title: "验证磅单", Plate: plate, Direction: "inbound", MaterialCode: v.Trip.MaterialCode, MaterialName: v.Trip.MaterialName, PartyCode: v.Trip.PartyCode, PartyName: v.Trip.PartyName, FirstConfirmedAt: first, SecondConfirmedAt: second, IssuedAt: second, IssuerName: "验证库管", OriginalGross: "30", OriginalTare: "10", FinalGross: "30", FinalTare: "10"}}
 		_, err := wb.ApplyChange(ctx, change)
 		check(err)
-		_, err = lab.Void(ctx, 1, *v.Trip.EffectiveInspectionID, v.Inspections[0].Version, "不能改", e)
-		if !errors.Is(err, laboratory.ErrConflict) {
-			t.Fatalf("generated ticket must block inspection void: %v", err)
-		}
 		v = command(v, "link-ticket", grainintake.Command{TicketSiteCode: "GRAIN-TEST", TicketNo: no})
 		if v.Trip.Stage != "ready" {
 			t.Fatalf("ready stage: %s", v.Trip.Stage)
@@ -186,7 +184,11 @@ func exerciseGrainIntake(t *testing.T, db *gorm.DB) {
 	if !errors.Is(err, grainintake.ErrForbidden) {
 		t.Fatalf("gate can approve: %v", err)
 	}
-	normal = command(normal, "approve-permit", grainintake.Command{PermitID: normal.Permit.ID})
+	queue, err := flow.Trips(ctx, gateActor, grainintake.Query{Queue: "guard"})
+	check(err)
+	if queue.Total != 1 || queue.Records[0].ID != normal.Trip.ID {
+		t.Fatal("guard queue mismatch")
+	}
 	if normal.Trip.Stage != "permit_approved" || normal.Trip.ExitedAt != nil {
 		t.Fatal("approval marked departure")
 	}
@@ -205,14 +207,14 @@ func exerciseGrainIntake(t *testing.T, db *gorm.DB) {
 	// A void received after approval blocks the gate; no new ticket or override is fabricated.
 	blocked, change := makeReady("晋A80008")
 	blocked = command(blocked, "issue-permit", grainintake.Command{})
-	blocked = command(blocked, "approve-permit", grainintake.Command{PermitID: blocked.Permit.ID})
+	permitID := blocked.Permit.ID
 	_, err = wb.ApplyChange(ctx, weighbridge.Change{SchemaVersion: 2, ChangeID: change.ChangeID + "-void", SiteCode: change.SiteCode, TicketNo: change.TicketNo, Type: "void", Void: &weighbridge.VoidInfo{Reason: "验证作废", Actor: "库管", At: time.Now().UTC()}})
 	check(err)
 	blocked = read(blocked.Trip.ID)
-	if blocked.Trip.Stage != "blocked" {
+	if blocked.Trip.Stage != "pending_ticket" || blocked.Trip.TicketID != nil {
 		t.Fatalf("invalid ticket stage: %s", blocked.Trip.Stage)
 	}
-	_, err = flow.Command(ctx, blocked.Trip.ID, "confirm-exit", grainintake.Command{Version: blocked.Trip.Version, Basis: "permit", PermitID: blocked.Permit.ID}, gateEvent)
+	_, err = flow.Command(ctx, blocked.Trip.ID, "confirm-exit", grainintake.Command{Version: blocked.Trip.Version, Basis: "permit", PermitID: permitID}, gateEvent)
 	if !errors.Is(err, grainintake.ErrConflict) {
 		t.Fatalf("void ticket released: %v", err)
 	}
@@ -239,7 +241,7 @@ func exerciseGrainIntake(t *testing.T, db *gorm.DB) {
 	}
 	permits, err := flow.Permits(ctx, gateActor, grainintake.Query{})
 	check(err)
-	if permits.Total != 2 {
+	if permits.Total != 1 {
 		t.Fatalf("permit list: %d", permits.Total)
 	}
 	// Visual inspection supports both rejection at the gate and the normal permit path.
@@ -257,10 +259,8 @@ func exerciseGrainIntake(t *testing.T, db *gorm.DB) {
 	if !errors.Is(err, grainintake.ErrInvalid) {
 		t.Fatalf("missing rejection reason: %v", err)
 	}
-	_, err = flow.Command(ctx, wood.Trip.ID, "confirm-unloading", grainintake.Command{Version: wood.Trip.Version, Location: "仓库"}, e)
-	if !errors.Is(err, grainintake.ErrConflict) {
-		t.Fatalf("uninspected unloading: %v", err)
-	}
+	wood = command(wood, "confirm-unloading", grainintake.Command{Location: "仓库"})
+	wood = command(wood, "revoke-unloading", grainintake.Command{Reason: "误操作"})
 	wood = command(wood, "record-visual", grainintake.Command{Conclusion: "reject", Reason: "夹杂异物"})
 	if wood.Trip.Stage != "rejected" {
 		t.Fatalf("visual rejection stage: %s", wood.Trip.Stage)
@@ -289,7 +289,9 @@ func exerciseGrainIntake(t *testing.T, db *gorm.DB) {
 	if wood.Permit.InspectionID != nil {
 		t.Fatal("visual permit has lab evidence")
 	}
-	wood = command(wood, "approve-permit", grainintake.Command{PermitID: wood.Permit.ID})
+	if wood.Permit.Status != "approved" {
+		t.Fatal("visual permit not effective")
+	}
 	wood, err = flow.Command(ctx, wood.Trip.ID, "confirm-exit", grainintake.Command{Version: wood.Trip.Version, Basis: "permit", PermitID: wood.Permit.ID}, gateEvent)
 	check(err)
 	if wood.Trip.ExitedAt == nil {

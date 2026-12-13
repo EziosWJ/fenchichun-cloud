@@ -136,7 +136,7 @@ func (h *Handler) Logout(c *gin.Context) {
 }
 
 // CurrentUser returns the authenticated user's profile.
-// @Summary 当前用户信息
+// @Summary 当前用户信息及实时 APP 身份、绑定主体和可用模块
 // @Tags 认证
 // @Security BearerAuth
 // @Success 200 {object} currentUserResponseEnvelope
@@ -153,6 +153,7 @@ func (h *Handler) CurrentUser(c *gin.Context) {
 		handleProtectedError(c, err)
 		return
 	}
+	c.Header("Cache-Control", "no-store")
 	platformhttp.OK(c, toCurrentUserResponse(user))
 }
 
@@ -242,6 +243,10 @@ func writeUnauthenticated(c *gin.Context) {
 }
 
 type currentUserResponse struct {
+	AppIdentity   string                    `json:"appIdentity" enums:"employee,customer,restricted"`
+	CustomerParty string                    `json:"customerParty,omitempty"`
+	CustomerName  string                    `json:"customerName,omitempty"`
+	ModuleIDs     []string                  `json:"moduleIds"`
 	ID            int64                     `json:"id"`
 	Username      string                    `json:"username"`
 	Nickname      string                    `json:"nickname"`
@@ -301,6 +306,7 @@ func toCurrentUserResponse(user *CurrentUser) currentUserResponse {
 	}
 
 	response := currentUserResponse{
+		AppIdentity: user.AppIdentity, CustomerParty: user.CustomerParty, CustomerName: user.CustomerName, ModuleIDs: user.ModuleIDs,
 		ID:            user.ID,
 		Username:      user.Username,
 		Nickname:      user.Nickname,

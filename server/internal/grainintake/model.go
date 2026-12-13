@@ -178,6 +178,7 @@ type TicketCandidate struct {
 }
 
 type Query struct {
+	Queue          string
 	Page, PageSize int
 	Keyword, Stage string
 	Order          string

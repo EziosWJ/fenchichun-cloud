@@ -27,7 +27,7 @@ export function fetchCurrentUserPermissionsApi(): Promise<string[]> {
   return get<string[]>('/auth/permissions');
 }
 
-/** 修改当前登录账号密码；成功后当前会话保持有效。 */
+/** 修改当前登录账号密码；成功后旧会话失效。 */
 export function changePasswordApi(input: ChangePasswordInput): Promise<void> {
-  return put<void>('/system/user/me/password', input);
+  return put<void>('/system/user/me/password', input, { idempotencyKey: true });
 }

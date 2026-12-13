@@ -17,7 +17,7 @@
 ├── web/   # 前端管理后台（React + Ant Design SPA）
 ├── server/   # 后端 REST API（Go）
 ├── miniprogram/   # 微信小程序（已放弃归档，不再维护）
-├── app/   # 移动客户端 APP（Expo + React Native + TypeScript，员工工作台）
+├── app/   # 移动客户端 APP（Expo + React Native + TypeScript，员工工作台及酒糟客户结算）
 ├── outbound-web/   # 酒糟过磅独立手机网页（React + Vite + TypeScript，免登录）
 ├── docs/
 │   ├── adr/       # 架构决策记录
@@ -176,6 +176,9 @@ pnpm dev   # 默认 http://localhost:5173
 前端登录后从 `/api/v1/auth/menus` 获取当前账号菜单，并与 `web/src/config/routes.tsx` 的本地页面注册匹配；未注册组件不会出现在侧边栏，无菜单权限的直接访问显示 403。通知管理、公告管理仅对 `ADMIN` 角色开放，但前端控制不代表服务端授权。
 
 ## 文档
+
+- 移动 APP 产品化 V1 已定稿，待实施。见[实施规格与验收矩阵](docs/requirements/app-productization-spec.md)、[交互原型](docs/requirements/app-prototype/index.html)和[开发提示词](docs/requirements/app-prototype/implementation-prompt.md)。
+- 酒糟客户登录 APP 办理[酒糟结算](docs/requirements/grain-settlement.md)，司机使用独立手机过磅网页。
 
 - 过磅统计见 [多端一致性审查](docs/requirements/weighbridge-stats-audit.md) 和 [修订规格](docs/requirements/weighbridge-stats-spec.md)（待评审）。
 - 三端品牌资源与 Logo 展示见 [品牌资源规格](docs/requirements/branding-spec.md) 与 [素材维护与发布](branding/README.md)。

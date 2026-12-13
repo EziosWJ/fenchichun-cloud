@@ -1,380 +1,378 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback } from 'react';
 import { Pressable, View } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
-import { ChevronRight } from 'lucide-react-native';
-import { useBreakpoint, useThemeColors } from '@/design-system';
-import { Separator, Text } from '@/components/ui';
-import {
-  ScreenScaffold,
-  SectionHeader,
-  StatusBadge,
-} from '@/components/shared';
-import { EmptyState, OfflineBanner } from '@/components/feedback';
-import { fetchCashierQueue, fetchPendingApprovals } from '@/features/finance/api';
-import { fmtMoney } from '@/features/finance/format';
-import { fetchGrainTrips, formatGrainStageLabel } from '@/features/grain-intake/api';
-import { fetchWeighbridgeTickets } from '@/features/weighbridge/api';
-import { useBeijingDayKey } from '@/features/weighbridge/time';
-import { ModuleIcon } from '@/features/workspace/ModuleIcon';
-import {
-  getFeaturedWorkspaceModules,
-  getModuleDomainVisual,
-  type AppModuleDefinition,
-} from '@/features/workspace/modules';
+import { useFocusEffect, useRouter, type Href } from 'expo-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ClipboardCheck, Truck, Wallet, ReceiptText } from 'lucide-react-native';
+import { ScreenScaffold } from '@/components/shared';
+import { BrandHeader, LeadAction } from '@/components/shared/BrandHeader';
+import { ActionRow } from '@/components/shared/ActionRow';
+import { Button, Text } from '@/components/ui';
+import { ErrorState, OfflineBanner } from '@/components/feedback';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
-import { hasPermission, hasRole } from '@/services/permissions';
+import { useThemeColors } from '@/design-system';
 import { useAuthStore } from '@/stores/auth';
-import { useWorkspaceStore } from '@/stores/workspace';
+import { MessageBell } from '@/features/messages';
+import {
+  fetchQueues,
+  usePreferences,
+  workspaceKey,
+  type WorkspaceQueue,
+} from '@/features/workspace/api';
+import { ModuleGrid, WorkspaceGroup } from '@/features/workspace/ModuleGrid';
+import { resolvePreferences, getAccessibleModules, type ModuleId } from '@/features/workspace/modules';
+import {
+  fetchPendingApprovals,
+  fetchFinanceDashboard,
+  fetchCashierQueue,
+  fetchPaymentRequests,
+} from '@/features/finance/api';
+import { fmtMoney } from '@/features/finance/format';
+import { brand } from '@/generated/branding/brand';
 
-function getTimeGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 9) return '早上好';
-  if (hour < 12) return '上午好';
-  if (hour < 14) return '中午好';
-  if (hour < 18) return '下午好';
-  return '晚上好';
-}
-
-interface PendingTask {
-  id: string;
-  title: string;
-  meta: string;
-  badge: string;
-  tone: 'warning' | 'info' | 'brand';
-  route: Href;
-}
-
-const TASK_DOT_CLASS: Record<PendingTask['tone'], string> = {
-  warning: 'bg-warning',
-  info: 'bg-info',
-  brand: 'bg-brand',
+const labels: Partial<Record<ModuleId, string>> = {
+  'finance-approvals': '待我审批',
+  'finance-cashier': '待付款',
+  'grain-settlement': '待确认收款',
+  'finance-requests': '我的申请',
+  'grain-intake-store': '待卸粮确认',
+  'grain-intake-guard': '待出厂核验',
+  'grain-intake-lab': '待化验',
 };
+const actions: Partial<Record<ModuleId, string>> = {
+  'finance-approvals': '去审批',
+  'finance-cashier': '去付款',
+  'grain-settlement': '去确认',
+  'finance-requests': '查看申请',
+  'grain-intake-store': '原粮入厂',
+  'grain-intake-guard': '出厂核验',
+  'grain-intake-lab': '原粮化验',
+};
+function target(id: ModuleId, item?: WorkspaceQueue['items'][number]) {
+  if (id.startsWith('grain-intake-')) {
+    const queue = id.slice('grain-intake-'.length);
+    if (!item) return '/queue?queue=' + queue;
+    if (queue === 'guard')
+      return (
+        '/grain-intake/exit-check?trip=' +
+        item.id +
+        (item.subtitle.includes('拒收退厂') ? '&rejected=1' : '')
+      );
+    return '/grain-intake/trips/' + item.id;
+  }
+  if (id === 'grain-settlement')
+    return '/finance/grain-settlement?pending=1' + (item ? '&payment=' + item.id : '');
+  if (item) return '/finance/requests/' + item.id;
+  return id === 'finance-approvals'
+    ? '/finance/approvals'
+    : id === 'finance-cashier'
+      ? '/finance/cashier'
+      : '/finance/requests?mine=1';
+}
 
 export default function WorkspaceScreen() {
   const router = useRouter();
-  const colors = useThemeColors();
-  const { isCompact } = useBreakpoint();
-  const user = useAuthStore((state) => state.user);
-  const permissions = useAuthStore((state) => state.permissions);
-  const refreshContext = useAuthStore((state) => state.refreshContext);
-  const activeFactoryName = useWorkspaceStore((state) => state.activeFactoryName);
+  const c = useThemeColors();
+  const { user, sessionVersion, permissions } = useAuthStore();
+  const ids = user?.moduleIds ?? [];
   const { isOffline } = useNetworkStatus();
-  const [refreshing, setRefreshing] = useState(false);
-
-  const canApprove =
-    hasRole(user, ['BOSS', 'ADMIN']) || hasPermission(permissions, ['finance:approvals']);
-  const canCashier =
-    hasRole(user, ['CASHIER', 'ADMIN']) || hasPermission(permissions, ['finance:cashier']);
-  const canGrain =
-    hasRole(user, ['STORE', 'GUARD', 'ADMIN']) || hasPermission(permissions, ['grain-intake:trips']);
-
-  const { calendarToday: todayDate } = useBeijingDayKey();
-
-  const wbTodayQuery = useQuery({
-    queryKey: ['app-home-wb-today', todayDate],
-    queryFn: () =>
-      fetchWeighbridgeTickets({
-        page: 1,
-        pageSize: 1,
-        status: 'valid',
-        from: todayDate,
-        to: todayDate,
-      }),
-    enabled: Boolean(user),
+  const prefs = usePreferences();
+  const key = workspaceKey(sessionVersion);
+  const client = useQueryClient();
+  const refresh = useCallback(() => {
+    void client.invalidateQueries({ queryKey: workspaceKey(sessionVersion) });
+    void client.invalidateQueries({ queryKey: ['messages'] });
+  }, [client, sessionVersion]);
+  useFocusEffect(refresh);
+  const field = useQuery({
+    queryKey: [...key, 'field'],
+    queryFn: ({ signal }) => fetchQueues(signal),
+    enabled: ids.some((id) => id.startsWith('grain-intake-')) || ids.includes('grain-settlement'),
     retry: false,
   });
-
-  const approvalsQuery = useQuery({
-    queryKey: ['app-home-approvals'],
-    queryFn: () => fetchPendingApprovals(1),
-    enabled: Boolean(user) && canApprove,
+  const approval = useQuery({
+    queryKey: [...key, 'approve'],
+    queryFn: () => fetchPendingApprovals(),
+    enabled: ids.includes('finance-approvals'),
     retry: false,
   });
-
-  const cashierQuery = useQuery({
-    queryKey: ['app-home-cashier'],
-    queryFn: () => fetchCashierQueue(1),
-    enabled: Boolean(user) && canCashier,
+  const cash = useQuery({
+    queryKey: [...key, 'cashier'],
+    queryFn: () => fetchCashierQueue(),
+    enabled:
+      ids.includes('finance-cashier') &&
+      (permissions.includes('finance:cashier') || prefs.data?.primaryAction === 'finance-cashier'),
     retry: false,
   });
-
-  const grainQuery = useQuery({
-    queryKey: ['app-home-grain'],
-    queryFn: () => fetchGrainTrips({ page: 1, pageSize: 5 }),
-    enabled: Boolean(user) && canGrain,
+  const mine = useQuery({
+    queryKey: [...key, 'mine'],
+    queryFn: () => fetchPaymentRequests({ mine: true, pageSize: 2 }),
+    enabled: ids.includes('finance-requests'),
     retry: false,
   });
-
-  const featuredModules = useMemo(
-    () => getFeaturedWorkspaceModules(user, permissions),
-    [user, permissions],
+  const funds = useQuery({
+    queryKey: [...key, 'funds'],
+    queryFn: () => fetchFinanceDashboard(),
+    enabled: ids.includes('finance-dashboard'),
+    retry: false,
+  });
+  if (!user) return null;
+  const { favorites, primary } = resolvePreferences(
+    user,
+    prefs.data ?? { moduleIds: null, primaryAction: null },
   );
-
-  const activeGrainTrips = useMemo(
-    () => (grainQuery.data?.items ?? []).filter((t) => !t.exitedAt),
-    [grainQuery.data?.items],
-  );
-
-  const summaryStats = useMemo(() => {
-    const list: { key: string; label: string; value: number | string; route: Href }[] = [];
-    if (canApprove) {
-      list.push({
-        key: 'approvals',
-        label: '待我审批',
-        value: approvalsQuery.data?.total ?? 0,
-        route: '/finance/approvals' as Href,
-      });
-    }
-    if (canCashier) {
-      list.push({
-        key: 'cashier',
-        label: '待付队列',
-        value: cashierQuery.data?.total ?? 0,
-        route: '/finance/cashier' as Href,
-      });
-    }
-    if (canGrain) {
-      list.push({
-        key: 'grain',
-        label: '在场原粮',
-        value: activeGrainTrips.length,
-        route: '/grain-intake/flow' as Href,
-      });
-    }
-    const wbTodayValue: number | string = wbTodayQuery.isPending
-      ? '…'
-      : wbTodayQuery.isError
-        ? '-'
-        : (wbTodayQuery.data?.total ?? 0);
-    list.push({
-      key: 'weighbridge',
-      label: '今日过磅',
-      value: wbTodayValue,
-      route: '/weighbridge/records' as Href,
+  const progress: Record<string, string> = {
+    DRAFT: '草稿',
+    PENDING: '审批中',
+    REJECTED: '已驳回',
+    WITHDRAWN: '已撤回',
+    UNPAID: '待付款',
+    PAID: '已付清',
+    PARTIAL_PAID: '部分付款',
+  };
+  const queues: WorkspaceQueue[] = [];
+  if (approval.data && !approval.error)
+    queues.push({
+      moduleId: 'finance-approvals',
+      available: true,
+      total: approval.data.total,
+      items: approval.data.items.slice(0, 2).map((t) => ({
+        id: t.bizId,
+        title: t.riskContext?.partyName || t.nodeName,
+        subtitle: t.riskContext?.purpose || t.nodeName,
+        amountFen: t.riskContext ? Math.round(Number(t.riskContext.requestAmount) * 100) : undefined,
+      })),
     });
-    if (list.length < 3 && !canApprove) {
-      list.unshift({
-        key: 'requests',
-        label: '付款申请',
-        value: 0,
-        route: '/finance/requests' as Href,
+  const add = (q: typeof mine | typeof cash, moduleId: ModuleId) => {
+    if (q.data && !q.error)
+      queues.push({
+        moduleId,
+        available: true,
+        total: q.data.total,
+        items: q.data.items.slice(0, 2).map((r) => ({
+          id: r.id,
+          title: r.payeeNameSnapshot,
+          subtitle:
+            moduleId === 'finance-requests'
+              ? [progress[r.auditStatus === 'APPROVED' ? r.payStatus : r.auditStatus], r.purpose]
+                  .filter(Boolean)
+                  .join(' · ')
+              : r.purpose,
+          amountFen:
+            Math.round(Number(r.amount) * 100) -
+            (moduleId === 'finance-cashier' ? Math.round(Number(r.paidAmount) * 100) : 0),
+        })),
       });
-    }
-    return list.slice(0, 3);
-  }, [
-    canApprove,
-    canCashier,
-    canGrain,
-    approvalsQuery.data?.total,
-    cashierQuery.data?.total,
-    activeGrainTrips.length,
-    wbTodayQuery.isPending,
-    wbTodayQuery.isError,
-    wbTodayQuery.data?.total,
-  ]);
-
-  const pendingTasks = useMemo<PendingTask[]>(() => {
-    const tasks: PendingTask[] = [];
-    for (const item of (approvalsQuery.data?.items ?? []).slice(0, 3)) {
-      const rc = item.riskContext;
-      tasks.push({
-        id: `wf-${item.taskId}`,
-        title: rc ? `${rc.partyName} · ¥${fmtMoney(rc.requestAmount)}` : `${item.nodeName} · 单据 #${item.bizId}`,
-        meta: rc ? `${rc.requestNo} · ${rc.applicantName} · ${rc.purpose}` : item.nodeName,
-        badge: '待审批',
-        tone: 'brand',
-        route: `/finance/requests/${item.bizId}?taskId=${item.taskId}` as Href,
-      });
-    }
-    for (const req of (cashierQuery.data?.items ?? []).slice(0, 2)) {
-      tasks.push({
-        id: `cashier-${req.id}`,
-        title: `${req.payeeNameSnapshot} · 待付 ¥${fmtMoney(Number(req.amount) - Number(req.paidAmount))}`,
-        meta: `${req.requestNo} · ${req.purpose}`,
-        badge: '待付款',
-        tone: 'info',
-        route: `/finance/requests/${req.id}` as Href,
-      });
-    }
-    for (const trip of activeGrainTrips.slice(0, 2)) {
-      tasks.push({
-        id: `grain-${trip.id}`,
-        title: `${trip.plate} · ${trip.materialName || trip.materialCode}`,
-        meta: `${trip.number} · ${trip.partyName || '未核实供应商'} · ${trip.siteCode}`,
-        badge: formatGrainStageLabel(trip.stage, trip.inspectionMethod),
-        tone: 'warning',
-        route: `/grain-intake/trips/${trip.id}` as Href,
-      });
-    }
-    return tasks;
-  }, [approvalsQuery.data?.items, cashierQuery.data?.items, activeGrainTrips]);
-
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    try {
-      await Promise.all([
-        refreshContext(),
-        canApprove ? approvalsQuery.refetch() : Promise.resolve(),
-        canCashier ? cashierQuery.refetch() : Promise.resolve(),
-        canGrain ? grainQuery.refetch() : Promise.resolve(),
-        wbTodayQuery.refetch(),
-      ]);
-    } finally {
-      setRefreshing(false);
-    }
   };
-
-  const handleModulePress = (mod: AppModuleDefinition) => {
-    if (mod.route) {
-      router.push(mod.route);
-    }
+  const extra = field.error ? [] : (field.data?.queues ?? []);
+  queues.push(...extra.filter((q) => q.moduleId === 'grain-settlement'));
+  if (permissions.includes('finance:cashier') || primary?.id === 'finance-cashier')
+    add(cash, 'finance-cashier');
+  const roles = new Set(user.roles.map((r) => r.roleCode));
+  const fieldRoles: Record<string, string> = {
+    'grain-intake-guard': 'GUARD',
+    'grain-intake-store': 'STORE',
+    'grain-intake-lab': 'LAB',
   };
-
-  const roleLabels = user?.roles.map((r) => r.roleName).join(' / ') || '员工';
-  const subtitle = `${user?.dept?.deptName ? `${user.dept.deptName} · ` : ''}${roleLabels}`;
-
-  return (
-    <ScreenScaffold
-      scroll
-      refreshing={refreshing}
-      onRefresh={() => void handleRefresh()}
-      banner={isOffline ? <OfflineBanner /> : null}
-    >
-      <View className="mb-6 rounded-2xl bg-brand p-5">
-        <View className="flex-row items-start justify-between gap-3">
-          <View className="flex-1">
-            <Text variant="title" tone="brand-foreground" className="font-semibold">
-              {`${getTimeGreeting()}，${user?.nickname || user?.username || '同事'}`}
-            </Text>
-            <Text variant="body-sm" className="mt-1 text-brand-foreground/80">
-              {subtitle}
-            </Text>
-          </View>
-          <View className="flex-row items-center gap-1.5">
-            {isOffline ? (
-              <View className="rounded-full bg-brand-foreground/15 px-2.5 py-1">
-                <Text variant="caption" tone="brand-foreground" className="font-medium">
-                  离线
-                </Text>
-              </View>
-            ) : null}
-            <View className="rounded-full bg-brand-foreground/15 px-3 py-1">
-              <Text variant="caption" tone="brand-foreground" className="font-medium">
-                {activeFactoryName ?? '全部厂区'}
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        <View className="mt-5 flex-row border-t border-brand-foreground/15 pt-4">
-          {summaryStats.map((stat, idx) => (
+  queues.push(
+    ...extra.filter(
+      (q) =>
+        q.moduleId !== 'grain-settlement' &&
+        (!roles.has('FINANCE') ||
+          roles.has('ADMIN') ||
+          roles.has(fieldRoles[q.moduleId] ?? '') ||
+          primary?.id === q.moduleId),
+    ),
+  );
+  add(mine, 'finance-requests');
+  const first = queues.find((q) => q.moduleId === primary?.id);
+  const lead = primary
+    ? first
+    : (queues.find((q) => q.available && q.total > 0 && q.moduleId !== 'finance-requests') ??
+      queues.find((q) => q.available && q.moduleId === 'grain-settlement') ??
+      queues.find((q) => q.available));
+  const mod =
+    primary ??
+    getAccessibleModules(user).find((m) => m.id === lead?.moduleId) ??
+    getAccessibleModules(user).find((m) => m.id === 'grain-settlement');
+  const go = (href: string) => router.push(href as Href);
+  const queries = [approval, cash, mine, field, funds, prefs];
+  const loading = queries.some((q) => q.isLoading);
+  const dashboard = funds.data;
+  const metricRoutes: Record<string, string> = {
+    账户余额: permissions.some((p) =>
+      ['finance:accounts', 'finance:cashier', 'finance:reports', 'finance:dashboard'].includes(p),
+    )
+      ? '/finance/accounts'
+      : '/finance/dashboard',
+    待收发票: permissions.some((p) => ['finance:reports', 'finance:invoices'].includes(p))
+      ? '/finance/unbilled'
+      : '/finance/dashboard',
+    本月实付: '/finance/cashier?tab=records&currentMonth=1',
+  };
+  const metrics =
+    dashboard && !funds.error ? (
+      <WorkspaceGroup
+        title="资金与欠票"
+        action={<Button label="查看详情" variant="ghost" onPress={() => go('/finance/dashboard')} />}
+      >
+        <View className="flex-row flex-wrap pb-3 gap-y-3">
+          {(
+            [
+              [
+                '账户余额',
+                (dashboard.balances ?? []).reduce((n, b) => n + Math.round(Number(b.total) * 100), 0) /
+                  100,
+              ],
+              ['本月实付', dashboard.monthPaidAmount],
+              ['待收发票', dashboard.totalUnbilled],
+            ] as const
+          ).map(([label, value]) => (
             <Pressable
-              key={stat.key}
-              onPress={() => router.push(stat.route)}
               accessibilityRole="button"
-              className={`flex-1 items-center rounded-xl py-1 active:bg-brand-foreground/10 ${
-                idx === 1 && summaryStats.length === 3 ? 'border-x border-brand-foreground/15' : ''
-              }`}
+              key={label}
+              className="grow min-h-12 items-center justify-center px-1 active:opacity-70"
+              style={
+                label === '本月实付'
+                  ? { borderColor: c.border, borderLeftWidth: 1, borderRightWidth: 1 }
+                  : undefined
+              }
+              onPress={() => go(metricRoutes[label]!)}
             >
-              <Text variant="title" tone="brand-foreground" tabular className="font-bold">
-                {stat.value}
+              <Text variant="body-strong" className="font-bold" tabular>
+                ¥{fmtMoney(value)}
               </Text>
-              <Text variant="caption" className="mt-0.5 text-brand-foreground/80">
-                {stat.label}
+              <Text variant="caption" tone="secondary">
+                {label}
               </Text>
             </Pressable>
           ))}
         </View>
-      </View>
-
-      <SectionHeader
-        title="马上要办"
-        action={
-          <Text variant="caption" tone="secondary" tabular>
-            共 {pendingTasks.length} 项
-          </Text>
-        }
-      />
-      {pendingTasks.length === 0 ? (
-        <View className="mb-6">
-          <EmptyState
-            title="当前暂无待办事项"
-            description="待审批、待付款或现场流转待办将自动汇总在此处。"
+      </WorkspaceGroup>
+    ) : null;
+  const showFundsFirst = approval.data?.total === 0 && !primary && !lead?.total;
+  const showPrice =
+    !lead && mod?.id === 'grain-settlement' && user.roles.some((r) => r.roleCode === 'DG_OWNER');
+  return (
+    <ScreenScaffold
+      branded
+      scroll
+      maxWidth="workspace"
+      refreshing={queries.some((q) => q.isRefetching)}
+      onRefresh={refresh}
+    >
+      <BrandHeader
+        title={[user.nickname || user.username, user.roles.map((r) => r.roleName).join('、')]
+          .filter(Boolean)
+          .join(' · ')}
+        subtitle={[brand.brandName, user.dept?.deptName].filter(Boolean).join('　/　')}
+        right={<MessageBell color={c.onNavy} />}
+      >
+        {loading ? (
+          <View accessibilityLabel="正在加载" className="h-16 rounded-xl bg-brand-foreground/10 mt-4" />
+        ) : mod ? (
+          <LeadAction
+            label={lead ? (labels[mod.id] ?? mod.title) : '快捷操作'}
+            value={
+              lead?.available
+                ? lead.total + (mod.id.startsWith('grain-intake-') ? ' 车' : ' 笔')
+                : undefined
+            }
+            action={lead ? (actions[mod.id] ?? mod.title) : mod.title}
+            onPress={() =>
+              go(
+                showPrice
+                  ? '/finance/grain-settlement?price=1'
+                  : mod.id === 'grain-intake-store' && permissions.includes('grain-intake:trip-edit')
+                    ? '/grain-intake/register'
+                    : mod.id.startsWith('grain-intake-') || !lead
+                      ? mod.route
+                      : target(mod.id),
+              )
+            }
           />
-        </View>
-      ) : (
-        <View className="mb-6 overflow-hidden rounded-2xl border border-border bg-surface">
-          {pendingTasks.map((task, index) => (
-            <React.Fragment key={task.id}>
-              {index > 0 ? <Separator /> : null}
-              <Pressable
-                onPress={() => router.push(task.route)}
-                accessibilityRole="button"
-                className="min-h-[64px] flex-row items-center justify-between gap-3 px-4 py-3 active:bg-surface-secondary"
-              >
-                <View className={`h-2 w-2 rounded-full ${TASK_DOT_CLASS[task.tone]}`} />
-                <View className="flex-1">
-                  <Text variant="body-sm" className="font-medium" numberOfLines={1}>
-                    {task.title}
-                  </Text>
-                  <Text variant="caption" tone="secondary" className="mt-1" numberOfLines={1}>
-                    {task.meta}
-                  </Text>
-                </View>
-                <View className="flex-row items-center gap-2">
-                  <StatusBadge label={task.badge} tone={task.tone} />
-                  <ChevronRight size={16} color={colors.foregroundTertiary} />
-                </View>
-              </Pressable>
-            </React.Fragment>
-          ))}
-        </View>
-      )}
-
-      <SectionHeader title="常用功能" />
-
-      {featuredModules.length === 0 ? (
-        <EmptyState
-          title="暂无可访问的功能"
-          description="当前账号尚未分配对应岗位权限，请联系管理员配置后下拉刷新。"
-          actionLabel="刷新权限"
-          onAction={() => void handleRefresh()}
-        />
-      ) : (
-        <View className="-mx-1.5 flex-row flex-wrap">
-          {featuredModules.map((mod) => {
-            const domainVisual = getModuleDomainVisual(mod.domain);
+        ) : null}
+      </BrandHeader>
+      <View className="-mt-3 gap-3">
+        {isOffline ? <OfflineBanner /> : null}
+        {queries.map((q, i) =>
+          q.error ? (
+            <ErrorState key={i} message={q.error.message} onRetry={() => void q.refetch()} />
+          ) : null,
+        )}
+        {showFundsFirst ? metrics : null}
+        {[...queues]
+          .sort((a, b) => Number(b === lead) - Number(a === lead))
+          .map((q) => {
+            const id = q.moduleId;
+            if (!q.available)
+              return (
+                <ErrorState
+                  key={id}
+                  message={labels[id] + '加载失败'}
+                  onRetry={() => void field.refetch()}
+                />
+              );
+            if (!q.total && (q !== lead || showFundsFirst)) return null;
             return (
-              <View
-                key={mod.id}
-                className={isCompact ? 'mb-3 w-1/2 px-1.5' : 'mb-3 w-1/4 px-1.5'}
+              <WorkspaceGroup
+                key={id}
+                title={labels[id] + ' · ' + q.total}
+                action={<Button variant="ghost" label="全部" onPress={() => go(target(id))} />}
               >
-                <Pressable
-                  onPress={() => handleModulePress(mod)}
-                  accessibilityRole="button"
-                  accessibilityLabel={mod.title}
-                  className="min-h-[116px] justify-between rounded-2xl border border-border bg-surface p-3.5 active:bg-surface-secondary"
-                >
-                  <View
-                    className={`h-10 w-10 items-center justify-center rounded-xl ${domainVisual.iconBgClass}`}
-                  >
-                    <ModuleIcon name={mod.iconName} color={domainVisual.getIconColor(colors)} />
-                  </View>
-                  <View className="mt-3">
-                    <Text variant="body-strong" numberOfLines={1}>
-                      {mod.title}
-                    </Text>
-                    <Text variant="caption" tone="secondary" className="mt-0.5" numberOfLines={1}>
-                      {mod.subtitle}
-                    </Text>
-                  </View>
-                </Pressable>
-              </View>
+                {q.items.map((item) => (
+                  <ActionRow
+                    key={item.id}
+                    icon={
+                      id.startsWith('grain-intake')
+                        ? Truck
+                        : id === 'grain-settlement'
+                          ? ReceiptText
+                          : id === 'finance-approvals'
+                            ? ClipboardCheck
+                            : Wallet
+                    }
+                    color={
+                      id.startsWith('grain-intake')
+                        ? c.moduleSite
+                        : id === 'grain-settlement'
+                          ? c.moduleSettlement
+                          : c.moduleFinance
+                    }
+                    title={item.title}
+                    subtitle={item.subtitle}
+                    value={item.amountFen != null ? '¥' + fmtMoney(item.amountFen / 100) : undefined}
+                    onPress={() => go(target(id, item))}
+                  />
+                ))}
+                {!q.total ? (
+                  <Text className="py-3" tone="secondary">
+                    暂无记录
+                  </Text>
+                ) : null}
+              </WorkspaceGroup>
             );
           })}
-        </View>
-      )}
+        {!showFundsFirst ? metrics : null}
+        {!loading && !queues.length && !dashboard && !queries.some((q) => q.error) ? (
+          <Text tone="secondary" className="py-4">
+            暂无待办
+          </Text>
+        ) : null}
+        {prefs.data ? (
+          <WorkspaceGroup
+            title="常用应用"
+            action={
+              <Button
+                variant="ghost"
+                label={favorites.length ? '管理' : '添加'}
+                onPress={() => go('/favorites')}
+              />
+            }
+          >
+            <ModuleGrid modules={favorites} />
+          </WorkspaceGroup>
+        ) : null}
+      </View>
     </ScreenScaffold>
   );
 }

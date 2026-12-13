@@ -1,3 +1,4 @@
+import { useReducedMotion } from 'react-native-reanimated';
 import React from 'react';
 import { Modal, Pressable, View } from 'react-native';
 import { AlertTriangle } from 'lucide-react-native';
@@ -27,13 +28,14 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const reduceMotion = useReducedMotion();
   const colors = useThemeColors();
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType={reduceMotion ? 'none' : 'fade'}
       statusBarTranslucent
       onRequestClose={() => {
         if (!loading) onCancel();

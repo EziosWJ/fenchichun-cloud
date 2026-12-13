@@ -25,3 +25,7 @@ task branding:sync -- outbound-web
 Expo 在解析配置时同步本地资源，Metro 使用静态图片引用。原生配置变更后重新执行 `expo prebuild` 并打包安装，Android 内测 APK 使用 `task app:apk`。在安装包上复核圆形和圆角桌面图标、离线冷启动、登录及服务器地址设置入口。iOS 在具备 Xcode 的环境单独构建和验收。
 
 回滚时部署该端上一版制品，或恢复相应版本的 `brand.json` 和素材后重新构建。网页及 APP 登录用的品牌素材和 Android、iOS 真机视觉验收仍待补齐。
+
+## APP V1 登录标识
+
+APP 深底完整标允许直接引用已确认的 `originals/app-navy-gold.png`。同步脚本只对此配置位和此原稿接受单张不透明 PNG，按比例展示。其余位置保留原有多倍率、透明通道和尺寸校验。Web、司机页面与桌面图标配置独立。

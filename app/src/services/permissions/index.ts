@@ -24,10 +24,7 @@ export function canAccessModule(
   permissions: string[],
   requirement: AccessRequirement,
 ): boolean {
-  if (!user) return false;
-  if (user.roles.some((role) => role.roleCode.toUpperCase() === 'ADMIN')) {
-    return true;
-  }
+  if (user?.appIdentity !== 'employee') return false;
   return (
     hasRole(user, requirement.requiredRoles) &&
     hasPermission(permissions, requirement.requiredPermissions)

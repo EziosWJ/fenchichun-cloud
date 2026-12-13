@@ -2,13 +2,19 @@ import { describe, expect, it } from 'vitest';
 import type { CurrentUser } from '@/features/auth/types';
 import {
   getAccessibleModules,
-  getFeaturedWorkspaceModules,
+  APP_MODULES,
+  canOpenPath,
+  resolvePreferences,
   getGroupedAccessibleModules,
 } from '@/features/workspace/modules';
 import { canAccessModule, hasPermission, hasRole } from '@/services/permissions';
 
 function makeUser(roleCodes: string[]): CurrentUser {
   return {
+    appIdentity: 'employee',
+    moduleIds: APP_MODULES.filter((m) => roleCodes.includes('ADMIN') || m.domain !== 'grain-intake').map(
+      (m) => m.id,
+    ),
     id: 1,
     username: 'tester',
     nickname: '测试员',
@@ -27,15 +33,21 @@ function makeUser(roleCodes: string[]): CurrentUser {
 }
 
 describe('services/permissions & workspace modules', () => {
-  it('grants ADMIN full access', () => {
+  it('checks operation permissions even for ADMIN', () => {
     const admin = makeUser(['ADMIN']);
     expect(canAccessModule(admin, [], { requiredRoles: ['FINANCE'] })).toBe(true);
-    expect(getGroupedAccessibleModules(admin, []).length).toBe(3);
+    expect(canAccessModule(admin, [], { requiredPermissions: ['grain-intake:trip-edit'] })).toBe(false);
+    expect(
+      canAccessModule({ ...admin, appIdentity: 'customer' }, ['read'], {
+        requiredPermissions: ['read'],
+      }),
+    ).toBe(false);
+    expect(getGroupedAccessibleModules(admin).length).toBe(4);
   });
 
   it('filters modules by role and permissions', () => {
     const financeUser = makeUser(['FINANCE']);
-    const modules = getAccessibleModules(financeUser, []);
+    const modules = getAccessibleModules(financeUser);
     const domains = new Set(modules.map((m) => m.domain));
     expect(domains.has('finance')).toBe(true);
     expect(domains.has('grain-intake')).toBe(false);
@@ -50,29 +62,32 @@ describe('services/permissions & workspace modules', () => {
     expect(hasPermission(['finance:bill:view'], ['finance:bill:edit'])).toBe(false);
   });
 
-  it('keeps finance material statistics in the finance group', () => {
-    const finance = makeUser(['FINANCE']);
-    const financeGroups = getGroupedAccessibleModules(finance, []);
-    const businessGroup = financeGroups.find((group) => group.key === 'business');
-    const financeGroup = financeGroups.find((group) => group.key === 'finance');
-    expect(financeGroup?.modules.map((m) => m.id)).toContain('finance-distiller-grains');
-    expect(businessGroup?.modules.map((m) => m.id)).not.toContain('finance-distiller-grains');
-  });
-
-  it('keeps workspace featured cards contiguous by business domain', () => {
+  it('uses one catalog for search, routes, and saved or default favorites', () => {
     const admin = makeUser(['ADMIN']);
-    const featured = getFeaturedWorkspaceModules(admin, []);
-    const domainOrder = ['finance', 'grain-intake', 'business'];
-    const domains = featured.map((m) => m.domain);
-    expect(domains).toEqual(
-      [...domains].sort((a, b) => domainOrder.indexOf(a) - domainOrder.indexOf(b)),
+    expect(APP_MODULES).toHaveLength(14);
+    for (const mod of APP_MODULES) {
+      expect(canOpenPath(mod.route.slice(1), [mod.id])).toBe(true);
+      expect(canOpenPath(mod.route.slice(1), [])).toBe(false);
+      expect(getGroupedAccessibleModules(admin, mod.subtitle)[0]?.modules).toContain(mod);
+    }
+    expect(getGroupedAccessibleModules(admin, '出纳与实付流水')[0]?.modules[0]?.id).toBe(
+      'finance-cashier',
     );
-    const businessStart = domains.indexOf('business');
-    expect(featured.slice(businessStart).every((m) => m.domain === 'business')).toBe(true);
-    const financeBlock = featured.filter((m) => m.domain === 'finance');
-    expect(financeBlock.map((m) => m.id)).toContain('finance-distiller-grains');
-    expect(featured.filter((m) => m.domain === 'business').map((m) => m.id)).not.toContain(
-      'finance-distiller-grains',
+    expect(getGroupedAccessibleModules(admin, '酒糟统计')[0]?.key).toBe('stats');
+    expect(getGroupedAccessibleModules(admin, '不存在')).toEqual([]);
+    expect(resolvePreferences(admin, { moduleIds: null, primaryAction: null }).favorites).toHaveLength(
+      4,
     );
+    expect(resolvePreferences(admin, { moduleIds: [], primaryAction: null }).favorites).toEqual([]);
+    expect(
+      resolvePreferences(admin, { moduleIds: admin.moduleIds!, primaryAction: null }).favorites,
+    ).toHaveLength(8);
+    expect(
+      resolvePreferences(
+        { ...admin, moduleIds: [] },
+        { moduleIds: admin.moduleIds!, primaryAction: 'finance-dashboard' },
+      ),
+    ).toEqual({ favorites: [], primary: undefined });
+    expect(getAccessibleModules({ ...admin, appIdentity: 'customer' })).toEqual([]);
   });
 });

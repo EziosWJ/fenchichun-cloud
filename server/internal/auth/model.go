@@ -84,6 +84,10 @@ type LoginResult struct {
 }
 
 type CurrentUser struct {
+	AppIdentity   string            `json:"appIdentity" enums:"employee,customer,restricted"`
+	CustomerParty string            `json:"customerParty,omitempty"`
+	CustomerName  string            `json:"customerName,omitempty"`
+	ModuleIDs     []string          `json:"moduleIds"`
 	ID            int64             `json:"id"`
 	Username      string            `json:"username"`
 	Nickname      string            `json:"nickname"`

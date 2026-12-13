@@ -178,12 +178,25 @@ func (h *Handler) chaseInvoice(c *gin.Context) {
 	writeOut(c, nil, h.service.ChaseInvoice(c.Request.Context(), p.UserID, id))
 }
 
+// @Summary 实付流水与红冲记录
+// @Tags 业财一体化
+// @Security BearerAuth
+// @Param currentMonth query bool false "按北京时间当月付款日过滤"
+// @Param companyId query int false "公司"
+// @Param requestId query int false "申请"
+// @Param bankAccountId query int false "资金账户"
+// @Param paymentMethod query string false "付款方式"
+// @Param bookkeepingStatus query string false "记账状态"
+// @Param page query int false "页码"
+// @Param pageSize query int false "每页条数"
+// @Success 200 {object} paymentRecordsResponse
+// @Router /api/v1/finance/payment-records [get]
 func (h *Handler) listPaymentRecords(c *gin.Context) {
 	if _, ok := h.requireAnyPerm(c, "finance:cashier", "finance:bookkeeping", "finance:reports", "finance:dashboard", "finance:approvals"); !ok {
 		return
 	}
 	page, pageSize := queryPage(c)
-	q := PaymentRecordQuery{
+	q := PaymentRecordQuery{CurrentMonth: c.Query("currentMonth") == "true",
 		CompanyID:         queryInt64Ptr(c, "companyId"),
 		RequestID:         queryInt64Ptr(c, "requestId"),
 		BankAccountID:     queryInt64Ptr(c, "bankAccountId"),

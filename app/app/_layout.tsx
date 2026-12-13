@@ -1,8 +1,9 @@
+import { useReducedMotion } from 'react-native-reanimated';
 import '../global.css';
 import React, { useEffect } from 'react';
-import { Stack, useRouter, useSegments, type Href } from 'expo-router';
+import { Stack, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider, focusManager, onlineManager } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider, useTheme } from '@/design-system';
 import { ErrorBoundary, LoadingState, ToastProvider } from '@/components/feedback';
@@ -12,62 +13,142 @@ import { logger } from '@/services/logger';
 import { useAuthStore } from '@/stores/auth';
 import { useThemeStore } from '@/stores/theme';
 
-function AuthNavigationGate({ children }: { children: React.ReactNode }) {
-  const status = useAuthStore((state) => state.status);
-  const customer = useAuthStore((state) => state.user?.roles.some((r) => r.roleCode === 'DG_CUSTOMER'));
-  const segments = useSegments();
-  const customerRoute = segments.join('/') === 'finance/grain-settlement';
-  const router = useRouter();
+import { AppState } from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
+import { Button, Text } from '@/components/ui';
+import { canOpenPath, moduleForPath } from '@/features/workspace/modules';
+import { useWorkspaceStore } from '@/stores/workspace';
+import { useMessageEvents } from '@/features/messages/useMessageEvents';
 
-  useEffect(() => {
-    if (status === 'hydrating') return;
-    const inAuthGroup = segments[0] === '(auth)';
-    if (status === 'unauthenticated' && !inAuthGroup) {
-      router.replace('/(auth)/login');
-    } else if (status === 'authenticated' && customer && !customerRoute) {
-      router.replace('/finance/grain-settlement' as Href);
-    } else if (status === 'authenticated' && inAuthGroup) {
-      router.replace('/(tabs)');
-    }
-  }, [status, segments, router, customer, customerRoute]);
-
-  if (status === 'hydrating') {
-    return (
-      <ScreenScaffold>
-        <LoadingState message="正在恢复登录状态..." />
-      </ScreenScaffold>
-    );
-  }
-
-  return <>{children}</>;
-}
+const businessPaths = [
+  'business/koji-stats',
+  'business/other-materials',
+  'business/wood-chips',
+  'finance/accounts/[id]',
+  'finance/accounts/index',
+  'finance/approvals',
+  'finance/cashier',
+  'finance/contracts/[id]',
+  'finance/dashboard',
+  'finance/distiller-grains',
+  'finance/expense-form',
+  'finance/invoice-scan',
+  'finance/requests',
+  'finance/requests/[id]',
+  'finance/unbilled',
+  'grain-intake/exit-check',
+  'grain-intake/flow',
+  'grain-intake/lab',
+  'grain-intake/register',
+  'grain-intake/trips/[id]',
+  'weighbridge/records',
+];
 
 function RootNavigator() {
+  useMessageEvents();
+  const reduceMotion = useReducedMotion();
   const { isDark, colors } = useTheme();
-
+  const { status, user, notice, signOut, refreshContext, sessionVersion } = useAuthStore();
+  const path = useSegments().join('/');
+  const employee = user?.appIdentity === 'employee';
+  const customer = user?.appIdentity === 'customer';
+  useEffect(() => {
+    if (!employee || !user.moduleIds) return;
+    const id = moduleForPath(path, user.moduleIds);
+    if (id) void useWorkspaceStore.getState().recordRecent(id);
+  }, [employee, user, path]);
+  useEffect(() => {
+    let connected = onlineManager.isOnline();
+    let active = AppState.currentState === 'active';
+    const resume = async () => {
+      await useAuthStore.getState().revalidateContext();
+      if (active && connected) {
+        onlineManager.setOnline(true);
+        focusManager.setFocused(true);
+        await queryClient.invalidateQueries({ type: 'active' });
+      }
+    };
+    const unsubscribe = NetInfo.addEventListener((state) => {
+      const online = state.isConnected !== false && state.isInternetReachable !== false;
+      if (online === connected) return;
+      connected = online;
+      if (online && active) void resume();
+      else onlineManager.setOnline(online);
+    });
+    const subscription = AppState.addEventListener('change', (state) => {
+      active = state === 'active';
+      if (active && connected) void resume();
+      else focusManager.setFocused(active);
+    });
+    return () => {
+      unsubscribe();
+      subscription.remove();
+    };
+  }, []);
+  if (status === 'hydrating')
+    return (
+      <ScreenScaffold>
+        <LoadingState message="正在恢复登录状态…" />
+      </ScreenScaffold>
+    );
+  if (status === 'restricted')
+    return (
+      <ScreenScaffold maxWidth="form" contentClassName="gap-4 justify-center">
+        <Text variant="title">暂时无法进入</Text>
+        <Text>{notice}</Text>
+        <Button label="重试" onPress={() => void refreshContext()} />
+        <Button variant="outline" label="退出登录" onPress={() => void signOut()} />
+      </ScreenScaffold>
+    );
+  const modules = user?.moduleIds ?? [];
   return (
     <>
-      <StatusBar style={isDark ? 'light' : 'dark'} />
-      <AuthNavigationGate>
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: colors.background },
-          }}
-        >
-          <Stack.Screen name="(auth)" />
+      <StatusBar
+        style={
+          isDark ||
+          [
+            '(tabs)',
+            '(tabs)/index',
+            '(tabs)/profile',
+            '(customer)/account',
+            '(customer)/home',
+            '(auth)/login',
+          ].includes(path)
+            ? 'light'
+            : 'dark'
+        }
+      />
+      <Stack
+        key={sessionVersion}
+        screenOptions={{
+          animation: reduceMotion ? 'none' : 'default',
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.background },
+        }}
+      >
+        <Stack.Protected guard={status === 'unauthenticated'}>
+          <Stack.Screen name="(auth)/login" />
+        </Stack.Protected>
+        <Stack.Protected guard={employee}>
           <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="weighbridge/records" />
-          <Stack.Screen name="finance/expense-form" />
-          <Stack.Screen name="finance/distiller-grains" />
+          <Stack.Screen name="favorites" />
+          <Stack.Screen name="queue" />
+        </Stack.Protected>
+        <Stack.Protected guard={customer}>
+          <Stack.Screen name="(customer)" />
+        </Stack.Protected>
+        <Stack.Protected guard={employee || customer}>
+          <Stack.Screen name="messages" />
+        </Stack.Protected>
+        <Stack.Protected guard={customer || (employee && modules.includes('grain-settlement'))}>
           <Stack.Screen name="finance/grain-settlement" />
-          <Stack.Screen name="business/wood-chips" />
-          <Stack.Screen name="business/other-materials" />
-          <Stack.Screen name="business/koji-stats" />
-          <Stack.Screen name="grain-intake/flow" />
-          <Stack.Screen name="grain-intake/exit-check" />
-        </Stack>
-      </AuthNavigationGate>
+        </Stack.Protected>
+        {businessPaths.map((path) => (
+          <Stack.Protected key={path} guard={employee && canOpenPath(path, modules)}>
+            <Stack.Screen name={path} />
+          </Stack.Protected>
+        ))}
+      </Stack>
     </>
   );
 }

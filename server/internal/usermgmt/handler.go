@@ -389,6 +389,14 @@ func (h *Handler) updateCurrentAvatar(c *gin.Context) {
 	if !bindJSON(c, &request) {
 		return
 	}
+	if c.GetBool("appCustomer") {
+		switch request.Avatar {
+		case "/app-avatars/wheat.svg", "/app-avatars/mountain.svg", "/app-avatars/flower.svg", "/app-avatars/tree.svg", "/app-avatars/sun.svg", "/app-avatars/user.svg":
+		default:
+			writeFields(c, map[string]string{"avatar": "请选择内置头像"})
+			return
+		}
+	}
 	if strings.TrimSpace(request.Avatar) == "" || utf8.RuneCountInString(request.Avatar) > 255 {
 		writeFields(c, map[string]string{"avatar": "头像不能为空且长度不能超过 255"})
 		return

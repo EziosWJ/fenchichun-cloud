@@ -1,10 +1,13 @@
 import React from 'react';
+import { View } from 'react-native';
 import {
-  BarChart3,
-  Building2,
+  ChartColumn,
+  ChartPie,
   ClipboardCheck,
+  FileCheck2,
   FlaskConical,
   Layers,
+  Package,
   QrCode,
   ReceiptText,
   Scale,
@@ -13,32 +16,41 @@ import {
   Wallet,
   Wheat,
 } from 'lucide-react-native';
-import type { AppModuleDefinition } from '@/features/workspace/modules';
+import { useThemeColors } from '@/design-system';
+import type { AppModuleDefinition } from './modules';
 
-const ICON_MAP = {
-  Wallet,
-  ReceiptText,
-  BarChart3,
-  Truck,
-  ShieldCheck,
+const icons = {
+  ChartColumn,
+  ChartPie,
   ClipboardCheck,
-  QrCode,
-  Scale,
-  Building2,
-  Layers,
-  Wheat,
+  FileCheck2,
   FlaskConical,
-} as const;
+  Layers,
+  Package,
+  QrCode,
+  ReceiptText,
+  Scale,
+  ShieldCheck,
+  Truck,
+  Wallet,
+  Wheat,
+};
 
-export function ModuleIcon({
-  name,
-  size = 20,
-  color,
-}: {
-  name: AppModuleDefinition['iconName'];
-  size?: number;
-  color: string;
-}) {
-  const Icon = ICON_MAP[name];
-  return <Icon size={size} color={color} />;
+export function ModuleIcon({ module: mod }: { module: AppModuleDefinition }) {
+  const colors = useThemeColors();
+  const Icon = icons[mod.iconName];
+  const color = {
+    finance: colors.moduleFinance,
+    'grain-intake': colors.moduleSite,
+    business: colors.moduleSettlement,
+    stats: colors.moduleStats,
+  }[mod.domain];
+  return (
+    <View
+      className="h-11 w-11 items-center justify-center rounded-xl"
+      style={{ backgroundColor: color + '1f' }}
+    >
+      <Icon size={24} color={color} />
+    </View>
+  );
 }

@@ -58,6 +58,7 @@ export const fetchAccountTxns = (accountId: number, page = 1): Promise<Paginated
   getPage<AccountTxn>(`/finance/bank-accounts/${accountId}/txns`, { page, pageSize: 20 });
 
 export interface PaymentRequestListParams {
+  mine?: boolean;
   page?: number;
   pageSize?: number;
   keyword?: string;
@@ -76,6 +77,7 @@ export const fetchPaymentRequests = (
       : {
           page: params.page ?? 1,
           pageSize: params.pageSize ?? 20,
+          ...(params.mine ? { mine: 'true' } : {}),
           ...(params.keyword?.trim() ? { keyword: params.keyword.trim() } : {}),
           ...(params.auditStatus ? { auditStatus: params.auditStatus } : {}),
           ...(params.payStatus ? { payStatus: params.payStatus } : {}),
@@ -118,8 +120,8 @@ export const chaseRequestInvoice = (requestId: number) =>
 export const cashierReturnRequest = (requestId: number, reason: string) =>
   post<void>(`/finance/payment-requests/${requestId}/cashier-return`, { reason }, idemConfig());
 
-export const fetchCashierQueue = (page = 1): Promise<PaginatedResult<PaymentRequest>> =>
-  getPage<PaymentRequest>('/finance/cashier/queue', { page, pageSize: 20 });
+export const fetchCashierQueue = (page = 1,companyId?:number): Promise<PaginatedResult<PaymentRequest>> =>
+  getPage<PaymentRequest>('/finance/cashier/queue', { page, pageSize: 20,companyId });
 
 export const submitCashierPayment = (payload: {
   requestId: number;
@@ -133,6 +135,7 @@ export const submitCashierPayment = (payload: {
 }) => post<{ balanceWarning: boolean }>('/finance/payment-records', payload, idemConfig());
 
 export interface PaymentRecordListParams {
+  currentMonth?:boolean;companyId?:number;
   page?: number;
   pageSize?: number;
   requestId?: number;
@@ -145,6 +148,7 @@ export const fetchPaymentRecords = (
   params: PaymentRecordListParams = {},
 ): Promise<PaginatedResult<PaymentRecord>> =>
   getPage<PaymentRecord>('/finance/payment-records', {
+    currentMonth:params.currentMonth, companyId:params.companyId,
     page: params.page ?? 1,
     pageSize: params.pageSize ?? 20,
     ...(params.requestId ? { requestId: params.requestId } : {}),

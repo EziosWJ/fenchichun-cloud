@@ -7,6 +7,18 @@
 export type ResolvedColorScheme = 'light' | 'dark';
 
 export interface ThemeColors {
+  moduleFinance: string;
+  moduleSite: string;
+  moduleSettlement: string;
+  moduleStats: string;
+  navy: string;
+  champagne: string;
+  onNavy: string;
+  onNavySecondary: string;
+  heroStart: string;
+  heroEnd: string;
+  landscape: string;
+  ridge: string;
   background: string;
   surface: string;
   surfaceSecondary: string;
@@ -51,6 +63,18 @@ export interface ThemeColors {
 }
 
 export const LIGHT_COLORS: ThemeColors = {
+  moduleFinance: '#326AC8',
+  moduleSite: '#138270',
+  moduleSettlement: '#B16A18',
+  moduleStats: '#7656C2',
+  navy: '#0B192D',
+  champagne: '#F3D28D',
+  onNavy: '#FFFFFF',
+  onNavySecondary: '#C6D5E3',
+  heroStart: '#0C233E',
+  heroEnd: '#153B5B',
+  landscape: '#264967',
+  ridge: '#66839A',
   background: '#F6F5F2',
   surface: '#FFFFFF',
   surfaceSecondary: '#EFECE6',
@@ -95,6 +119,18 @@ export const LIGHT_COLORS: ThemeColors = {
 };
 
 export const DARK_COLORS: ThemeColors = {
+  moduleFinance: '#91BEFF',
+  moduleSite: '#6FD6BF',
+  moduleSettlement: '#FFBE74',
+  moduleStats: '#C3ABFF',
+  navy: '#0B192D',
+  champagne: '#F3D28D',
+  onNavy: '#FFFFFF',
+  onNavySecondary: '#C6D5E3',
+  heroStart: '#0C233E',
+  heroEnd: '#153B5B',
+  landscape: '#264967',
+  ridge: '#66839A',
   background: '#141413',
   surface: '#1E1E1C',
   surfaceSecondary: '#2A2926',

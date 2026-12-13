@@ -10,7 +10,6 @@ export const DISTILLER_GRAINS_CONFIG: MaterialStatsConfig = {
   direction: 'outbound',
   materialCodes: ['C-M-0006'],
   partyLabel: '客户',
-  summaryPrefix: '出库',
   emptySubject: '酒糟',
   emptyAction: '出厂',
   businessDate: true,
@@ -25,7 +24,6 @@ export const WOOD_CHIPS_CONFIG: MaterialStatsConfig = {
   direction: 'inbound',
   materialCodes: ['C-M-0008'],
   partyLabel: '供货商',
-  summaryPrefix: '入库',
   emptySubject: '木片',
   emptyAction: '入库',
 };
@@ -39,7 +37,6 @@ export const OTHER_MATERIALS_CONFIG: MaterialStatsConfig = {
   ticketPreview: true,
   excludeMaterialCodes: ['C-M-0002', 'C-M-0006', 'C-M-0008'],
   partyLabel: '供收方',
-  summaryPrefix: '',
   emptySubject: '粮食',
   emptyAction: '数据',
 };
@@ -52,7 +49,6 @@ export const KOJI_CONFIG: MaterialStatsConfig = {
   ticketPreview: true,
   materialCodes: ['C-M-0002'],
   partyLabel: '供收方',
-  summaryPrefix: '',
   emptySubject: '酒曲',
   emptyAction: '数据',
 };

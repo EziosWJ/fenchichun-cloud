@@ -12,6 +12,10 @@
 
 本文档反映的是已讨论并确认的架构方向，不代表所有功能已经开发完成。具体第三方库版本、设备兼容性、后端接口契约和性能指标，仍需在实施阶段通过验证确定。
 
+## 产品化 V1
+
+2026-12-12 定稿的[移动端产品实施规格](../docs/requirements/app-productization-spec.md)覆盖员工工作台和酒糟客户独立导航。对照[交互原型](../docs/requirements/app-prototype/index.html)落实页面，组件、令牌和工程分层遵循[移动端设计系统](fenchichun-design-system/README.md)。
+
 ## 文档目录
 
 - [`SPEC.md`](./SPEC.md)：总体技术架构规格说明。

@@ -1,3 +1,4 @@
+import { useAuthStore } from '@/stores/auth';
 import React, { useState } from 'react';
 import { View, Image } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
@@ -10,9 +11,10 @@ import type { Run } from './PaymentForm';
 import { money, tons, status, proofUri } from './format';
 
 function Screenshot({ id }: { id: number }) {
+  const version = useAuthStore((s) => s.sessionVersion);
   const [show, set] = useState(false);
   const q = useQuery({
-    queryKey: ['settlement-proof', id],
+    queryKey: ['settlement-proof', version, id],
     queryFn: () => proof(id),
     enabled: show,
     gcTime: 0,
@@ -36,21 +38,21 @@ function Screenshot({ id }: { id: number }) {
 }
 
 export function Receipt({
+  initiallyExpanded = false,
   p,
   access,
   disabled,
   run,
 }: {
+  initiallyExpanded?: boolean;
   p: Payment;
   access: Access;
   disabled: boolean;
   run: Run;
 }) {
-  const [expanded, set] = useState(false);
+  const [expanded, set] = useState(initiallyExpanded);
   const [reason, setReason] = useState('');
-  const [transfers, update] = useState(
-    p.transfers.map((t) => ({ id: t.id, serial: '', received: '' })),
-  );
+  const [transfers, update] = useState(p.transfers.map((t) => ({ id: t.id, serial: '', received: '' })));
   function patch(index: number, value: Partial<(typeof transfers)[number]>) {
     update((prev) => prev.map((v, i) => (i === index ? { ...v, ...value } : v)));
   }
@@ -96,7 +98,7 @@ export function Receipt({
               {money(t.amount)}
             </Text>
           ))}
-          {p.account ? <Text>收款账户标识 {p.account}</Text> : null}
+          {access.finance && p.account ? <Text>收款账户标识 {p.account}</Text> : null}
           {p.transfers.map((t, i) => (
             <View className="gap-2" key={t.id}>
               <Text variant="body-strong">

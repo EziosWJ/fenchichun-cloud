@@ -232,6 +232,11 @@ function loadBrand(source) {
         app[variant][tone] = null;
         continue;
       }
+      // 定稿登录标志按原始分辨率打包，由 BrandLogo 等比缩放。
+      if (variant === 'full' && tone === 'dark' && files === 'originals/app-navy-gold.png') {
+        app[variant][tone] = [asset(files, key, 'originals', ['.png'], 'opaque')];
+        continue;
+      }
       const scales = ['1x', '2x', '3x'];
       object(files, scales, key);
       const images = scales.map(scale => asset(files[scale], key + '.' + scale, 'logos', ['.png'], 'transparent'));

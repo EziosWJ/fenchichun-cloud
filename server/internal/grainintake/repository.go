@@ -67,13 +67,43 @@ func (r *Repository) Trips(ctx context.Context, actor int64, q Query) (TripPage,
 	result := TripPage{Records: []Trip{}, Page: q.Page, PageSize: q.PageSize}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		permission := TripPermission
-		if q.Gate {
+		if q.Gate || q.Queue == "guard" {
 			permission = PermitPermission
 		}
 		if err := access(tx, actor, permission); err != nil {
 			return err
 		}
 		query := tripQuery(tx)
+		if q.Queue != "" {
+			// The existing grain business grants operation permissions across sites.
+			// Never drop the enabled-site join, even when the user has no valid site.
+			query = query.Joins("JOIN wb_cloud_site site ON site.code=t.site_code AND site.enabled")
+			switch q.Queue {
+			case "guard":
+				if err := access(tx, actor, PermitPermission); err != nil {
+					return err
+				}
+				if err := access(tx, actor, "grain-intake:release"); err != nil {
+					return err
+				}
+				query = query.Where("(" + mainStageSQL + ")='ready_to_exit'")
+			case "lab":
+				if err := access(tx, actor, LabPermission); err != nil {
+					return err
+				}
+				if err := access(tx, actor, "laboratory:inspect"); err != nil {
+					return err
+				}
+				query = query.Where("t.inspection_method='lab' AND ti.id IS NULL AND (" + stageSQL + ")='pending_inspection'")
+			case "store":
+				if err := access(tx, actor, "grain-intake:unload"); err != nil {
+					return err
+				}
+				query = query.Where("(" + stageSQL + ")='pending_unload'")
+			default:
+				return ErrInvalid
+			}
+		}
 		if q.Gate {
 			query = query.Where("t.cancelled_at IS NULL AND (i.conclusion='reject' OR t.visual_conclusion='reject' OR t.exit_basis='rejection')")
 		}
@@ -117,6 +147,9 @@ func (r *Repository) Trips(ctx context.Context, actor int64, q Query) (TripPage,
 			return err
 		}
 		selectSQL := "t.*, CASE WHEN t.inspection_method='visual' THEN t.visual_conclusion ELSE COALESCE(i.conclusion,'') END AS effective_conclusion, ti.id AS inspection_id, COALESCE(ti.conclusion,'') AS inspection_conclusion, " + stageSQL + " AS stage, " + mainStageSQL + " AS main_stage"
+		if q.Queue == "guard" {
+			selectSQL = "t.id,t.plate,t.site_code,t.material_name," + stageSQL + " AS stage"
+		}
 		orderSQL := "t.created_at DESC,t.id DESC"
 		if q.Order == "inspection_first" {
 			orderSQL = "(ti.id IS NULL) DESC,t.created_at DESC,t.id DESC"

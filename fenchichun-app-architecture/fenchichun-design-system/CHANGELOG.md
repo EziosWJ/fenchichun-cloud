@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-12 简化物料统计
+
+酒糟、木片、酒曲和粮食统计取消筛选区下方的重复汇总，保留每日小计。时段标签去掉方向，详细查询分配更多宽度，窄屏应单行显示。接口不变，无需迁移。
+
+## 2026-12-12 过磅单全屏预览
+
+为适配横向票据，物料统计和过磅详情共用的预览默认全屏，窄屏竖向窗口顺时针旋转 90°。轻点关闭，长单可滚动。沿用原接口，无需迁移。验收覆盖手机横竖屏、平板和桌面端，以及失败重试和返回关闭。
+
 ## v1.2.0 (2026-12-05)
 
 ### 确立「深蓝 + 暖灰」商务沉稳定位基线
@@ -42,3 +50,7 @@
 - 在 `FRONTEND_CONTRACT.md` 与 `patterns/` 中补充软键盘与底部安全区、Android Edge-to-Edge、`Sheet` 选型、长列表虚拟化性能基线、Go REST API 幂等键（`Idempotency-Key`）与离线冲突处理、统一错误结构。
 - 在 `accessibility/accessibility.md` 与 `patterns/forms.md` 补充原粮入厂现场要求（户外强光对比度、单手/戴手套触控、Android 物理返回键防误退、扫码枪/蓝牙地磅外设边界）。
 - 将 DoD 的三断点要求拆分为 Phase 1（必选）与 Phase 2（按需增强），并将 `ai/UI_REVIEW_CHECKLIST.md` 拆分为 P0 阻断项与 P1 抽检项。
+
+## 2026-12-12 · APP 产品化 V1
+
+补充藏蓝金与分组图标令牌、双身份导航、BrandHeader、LeadAction、ActionRow 及响应式 ModuleGrid。导航按字体与安全区预留高度，系统减少动态效果时关闭栈转场和公共弹层动画。详见[界面对照与验收](../../docs/acceptance/app-productization-v1.md)。

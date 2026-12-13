@@ -34,6 +34,11 @@ func normalizeQuery(q Query) (Query, error) {
 	if utf8.RuneCountInString(q.Keyword) > 100 {
 		return q, ErrInvalid
 	}
+	switch q.Queue {
+	case "", "guard", "lab", "store":
+	default:
+		return q, ErrInvalid
+	}
 	switch q.Stage {
 	case "", "all", "in_progress", "ready_to_exit", "cancelled", "pending_inspection", "pending_unload", "pending_ticket", "accepted", "rejected", "ready", "permit_pending", "permit_approved", "exited", "blocked":
 	default:

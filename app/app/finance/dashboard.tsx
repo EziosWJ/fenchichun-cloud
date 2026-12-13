@@ -58,7 +58,7 @@ export default function FinanceDashboardScreen() {
     >
       <PageHeader
         title="资金与欠票概览"
-        subtitle="点击指标与账户分类可下钻查看明细与流水"
+
         onBack={() => router.back()}
       />
 
@@ -87,7 +87,7 @@ export default function FinanceDashboardScreen() {
         <View className="gap-5 pb-6">
           <View className="overflow-hidden rounded-2xl border border-border bg-surface">
             <Pressable
-              onPress={() => router.push('/finance/cashier?tab=records' as Href)}
+              onPress={() => router.push(('/finance/cashier?tab=records&currentMonth=1'+companyParam) as Href)}
               accessibilityRole="button"
               className="flex-row items-center justify-between px-4 py-3.5 active:bg-surface-secondary"
             >
@@ -121,7 +121,7 @@ export default function FinanceDashboardScreen() {
             </Pressable>
             <Separator />
             <Pressable
-              onPress={() => router.push('/finance/cashier?tab=queue' as Href)}
+              onPress={() => router.push(('/finance/cashier?tab=queue'+companyParam) as Href)}
               accessibilityRole="button"
               className="flex-row items-center justify-between px-4 py-3.5 active:bg-surface-secondary"
             >
@@ -141,7 +141,7 @@ export default function FinanceDashboardScreen() {
           <View>
             <SectionHeader
               title="分类账户余额"
-              description="点击任意分类查看具体账户与收支流水"
+
               action={
                 <Pressable
                   onPress={() =>

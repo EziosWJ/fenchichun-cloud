@@ -1,24 +1,19 @@
-import React, { useState } from 'react';
-import { Alert, View, Pressable } from 'react-native';
-import { useRouter } from 'expo-router';
+import { generateIdempotencyKey, normalizeApiError } from '@/services/api';
+import React, { useRef, useState } from 'react';
+import { Alert, View } from 'react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Button, Input, Text, Separator, SegmentedControl } from '@/components/ui';
-import {
-  BottomSheetModal,
-  DateField,
-  PageHeader,
-  ScreenScaffold,
-  SearchableSelect,
-} from '@/components/shared';
+import { DateField, PageHeader, ScreenScaffold, SearchableSelect } from '@/components/shared';
 import { OfflineBanner } from '@/components/feedback';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useAuthStore } from '@/stores/auth';
 import { beijingBusinessToday } from '@/features/weighbridge/time';
-import { ledger, execute } from './api';
+import { ledger, executeWithKey } from './api';
 import { money, tons, status, cents, groups } from './format';
-import { PaymentForm, type Run } from './PaymentForm';
+import { type Run } from './PaymentForm';
 import { Receipt } from './Receipt';
-import type { Summary, Ledger, Ticket } from './types';
+import type { Summary, Ledger } from './types';
 
 function Totals({ s }: { s: Summary }) {
   return (
@@ -90,25 +85,11 @@ function Prices({ data, run, disabled }: { data: Ledger; run: Run; disabled: boo
   );
 }
 
-function Tickets({
-  data,
-  selected,
-  set,
-}: {
-  data: Ledger;
-  selected: number[];
-  set: React.Dispatch<React.SetStateAction<number[]>>;
-}) {
+function Tickets({ data }: { data: Ledger }) {
   const [filter, setFilter] = useState('all');
   const [limit, more] = useState(30);
   const rows = data.tickets.filter((t) => filter === 'all' || t.state === filter);
-  const available = rows.filter((t) => t.state === 'open');
-  const chosen = new Set(selected);
-  const all = available.every((t) => chosen.has(t.id));
   const grouped = groups(rows);
-  function toggle(t: Ticket) {
-    set((prev) => (prev.includes(t.id) ? prev.filter((id) => id !== t.id) : [...prev, t.id]));
-  }
   return (
     <>
       <SegmentedControl
@@ -116,20 +97,13 @@ function Tickets({
         value={filter}
         onChange={(v) => {
           setFilter(v);
-          set([]);
+          more(30);
         }}
         options={['all', 'open', 'unpriced', 'pending', 'paid'].map((value) => ({
           value,
           label: status[value] ?? '全部',
         }))}
       />
-      {data.access.customer && available.length ? (
-        <Button
-          variant="outline"
-          label={all ? '取消全选' : '全选待付款（' + available.length + ' 车）'}
-          onPress={() => set(all ? [] : available.map((t) => t.id))}
-        />
-      ) : null}
       {!rows.length ? <Text>暂无磅单</Text> : null}
       {grouped.slice(0, limit).map((batch) => {
         const first = batch[0];
@@ -145,26 +119,16 @@ function Tickets({
               {first.cents ? money(batch.reduce((n, t) => n + t.amount, 0)) : ''}
             </Text>
             {batch.map((t) => {
-              const enabled = data.access.customer && t.state === 'open';
-              const checked = chosen.has(t.id);
               return (
-                <Pressable
-                  accessibilityRole={enabled ? 'checkbox' : 'text'}
-                  accessibilityState={{ checked }}
-                  key={t.id}
-                  disabled={!enabled}
-                  onPress={() => toggle(t)}
-                  className={checked ? 'rounded-xl bg-brand-subtle p-3' : 'py-2'}
-                >
+                <View key={t.id} className="py-2">
                   <Text variant="body-strong">
-                    {enabled ? (checked ? '☑  ' : '☐  ') : ''}
                     {t.plate} · {tons(t.kg)} {t.cents ? money(t.amount) : ''}
                   </Text>
                   <Text variant="body-sm" tone={t.overdue ? 'danger' : 'secondary'}>
                     {t.site} / {t.number} · {status[t.state]}
                     {t.overdue ? ' · 已逾期' : ''}
                   </Text>
-                </Pressable>
+                </View>
               );
             })}
           </View>
@@ -179,48 +143,66 @@ function Tickets({
 
 export default function SettlementScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ pending?: string; payment?: string; price?: string }>();
   const user = useAuthStore((s) => s.user);
-  const signOut = useAuthStore((s) => s.signOut);
-  const customer = user?.roles.some((r) => r.roleCode === 'DG_CUSTOMER');
-  const [tab, setTab] = useState(customer ? 'tickets' : 'total');
+  const version = useAuthStore((s) => s.sessionVersion);
+  const [tab, setTab] = useState(
+    params.pending === '1'
+      ? 'payments'
+      : params.price === '1' && user?.roles.some((r) => r.roleCode === 'DG_OWNER')
+        ? 'price'
+        : 'total',
+  );
   const [filters, update] = useState({ party: '', from: '', to: '' });
   const [limit, more] = useState(20);
-  const [selected, setSelected] = useState<number[]>([]);
-  const [paying, setPaying] = useState(false);
-  function clearSelection() {
-    setSelected([]);
-    setPaying(false);
-  }
   const { isOffline } = useNetworkStatus();
   const q = useQuery({
-    queryKey: ['grain-settlement', user?.id, filters],
+    queryKey: ['grain-settlement', version, user?.id, filters],
     queryFn: () => ledger(filters),
     retry: false,
     gcTime: 0,
   });
+  const attempt = useRef<{ payload: string; key: string } | null>(null);
+  const current = () => useAuthStore.getState().sessionVersion === version;
   const mutation = useMutation({
-    mutationFn: execute,
+    mutationFn: (body: Record<string, unknown>) => {
+      const payload = JSON.stringify(body);
+      if (attempt.current?.payload !== payload)
+        attempt.current = { payload, key: generateIdempotencyKey() };
+      return executeWithKey(body, attempt.current.key);
+    },
     retry: false,
     onSuccess: async () => {
-      clearSelection();
+      attempt.current = null;
+      if (!current()) return;
       await q.refetch();
-      Alert.alert('操作成功');
+      if (current()) Alert.alert('操作成功');
     },
-    onError: (e) => Alert.alert('操作失败', e.message),
+    onError: (e) => {
+      if (!current()) return;
+      const error = normalizeApiError(e);
+      const uncertain = ['timeout', 'server', 'network'].includes(error.kind);
+      if (!uncertain) attempt.current = null;
+      void q.refetch();
+      Alert.alert(uncertain ? '请先核对付款记录或单价' : '操作失败', error.message);
+    },
   });
   const disabled = isOffline || mutation.isPending || q.isFetching || !!q.error;
   const run: Run = (title, input) => {
     if (!disabled)
       Alert.alert(title, undefined, [
         { text: '取消', style: 'cancel' },
-        { text: '确认', onPress: () => mutation.mutate(input) },
+        { text: '确认', onPress: () => current() && mutation.mutate(input) },
       ]);
   };
   const data = q.data;
-  const chosen = new Set(selected);
-  const picked = data?.tickets.filter((t) => chosen.has(t.id) && t.state === 'open') ?? [];
-  const selectionChanged = picked.length !== selected.length;
-  const total = picked.reduce((sum, t) => sum + t.amount, 0);
+  const [pendingOnly, filterPending] = useState(params.pending === '1');
+  const [focus, focusPayment] = useState(Number(params.payment) || 0);
+  const payments =
+    data?.payments.filter(
+      (p) =>
+        (!pendingOnly || p.state === 'review' || p.state === 'submitted') && (!focus || p.id === focus),
+    ) ?? [];
   const options = [
     { value: 'total', label: '汇总' },
     { value: 'tickets', label: '磅单' },
@@ -229,33 +211,12 @@ export default function SettlementScreen() {
   if (data?.access.owner) options.push({ value: 'price', label: '定价' });
   return (
     <ScreenScaffold
-      footer={
-        customer && tab === 'tickets' && selected.length > 0 ? (
-          <Button
-            label={
-              selectionChanged
-                ? '磅单已变化，重新选择'
-                : '提交付款 · ' + picked.length + ' 车 · ' + money(total)
-            }
-            disabled={disabled}
-            onPress={() => (selectionChanged ? clearSelection() : setPaying(true))}
-          />
-        ) : undefined
-      }
       scroll
       refreshing={q.isFetching}
       onRefresh={() => void q.refetch()}
       contentClassName="gap-3"
     >
-      <PageHeader
-        title={customer ? '我的酒糟账单' : '酒糟结算'}
-        onBack={customer ? undefined : () => router.back()}
-        rightSlot={
-          customer ? (
-            <Button variant="ghost" label="退出登录" onPress={() => void signOut()} />
-          ) : null
-        }
-      />
+      <PageHeader title="酒糟结算" onBack={() => router.back()} />
       {isOffline ? <OfflineBanner message="当前离线，联网后才能提交" /> : null}
       {q.error ? (
         <>
@@ -271,26 +232,24 @@ export default function SettlementScreen() {
             value={tab}
             options={options}
             onChange={(v) => {
-              clearSelection();
               setTab(v);
             }}
           />
           {!data.start ? <Text tone="warning">财务尚未启用结算</Text> : null}
           {tab !== 'price' ? (
             <>
-              {!customer ? (
-                <SearchableSelect
-                  placeholder="全部客户"
-                  clearable
-                  value={filters.party || undefined}
-                  onChange={(v) => update({ ...filters, party: v ?? '' })}
-                  options={data.parties.map((p) => ({
-                    value: p.code,
-                    label: p.name,
-                    subtitle: p.code,
-                  }))}
-                />
-              ) : null}
+              <SearchableSelect
+                placeholder="全部客户"
+                clearable
+                value={filters.party || undefined}
+                onChange={(v) => update({ ...filters, party: v ?? '' })}
+                options={data.parties.map((p) => ({
+                  value: p.code,
+                  label: p.name,
+                  subtitle: p.code,
+                }))}
+              />
+
               <View className="flex-row gap-2">
                 <DateField
                   className="flex-1"
@@ -299,7 +258,7 @@ export default function SettlementScreen() {
                   clearable
                   value={filters.from}
                   onChange={(from) => {
-                    clearSelection();
+                    more(20);
                     update({ ...filters, from });
                   }}
                 />
@@ -310,7 +269,7 @@ export default function SettlementScreen() {
                   clearable
                   value={filters.to}
                   onChange={(to) => {
-                    clearSelection();
+                    more(20);
                     update({ ...filters, to });
                   }}
                 />
@@ -325,22 +284,20 @@ export default function SettlementScreen() {
           {tab === 'total' ? (
             <>
               <Totals s={data.total} />
-              {!customer
-                ? data.summary.map((s) => (
-                    <View key={s.party} className="gap-2">
-                      <Separator />
-                      <Totals s={s} />
-                      <Button
-                        variant="outline"
-                        label="查看磅单"
-                        onPress={() => {
-                          update({ ...filters, party: s.party });
-                          setTab('tickets');
-                        }}
-                      />
-                    </View>
-                  ))
-                : null}
+              {data.summary.map((s) => (
+                <View key={s.party} className="gap-2">
+                  <Separator />
+                  <Totals s={s} />
+                  <Button
+                    variant="outline"
+                    label="查看磅单"
+                    onPress={() => {
+                      update({ ...filters, party: s.party });
+                      setTab('tickets');
+                    }}
+                  />
+                </View>
+              ))}
             </>
           ) : null}
           {tab === 'price' && data.access.owner ? (
@@ -348,36 +305,33 @@ export default function SettlementScreen() {
           ) : null}
           {tab === 'tickets' ? (
             <>
-              <Tickets data={data} selected={selected} set={setSelected} />
-              {customer && picked.length && !selectionChanged ? (
-                <BottomSheetModal
-                  title="付款凭证"
-                  visible={paying}
-                  onClose={() => setPaying(false)}
-                >
-                  <PaymentForm
-                    key={picked.map((t) => t.id + '-' + t.amount).join(',')}
-                    rows={picked}
-                    run={run}
-                    disabled={disabled}
-                  />
-                </BottomSheetModal>
-              ) : null}
+              <Tickets data={data} />
             </>
           ) : null}
           {tab === 'payments' ? (
             <>
-              {!data.payments.length ? <Text>暂无付款记录</Text> : null}
-              {data.payments.slice(0, limit).map((p) => (
+              {pendingOnly || focus ? (
+                <Button
+                  variant="ghost"
+                  label="显示全部付款记录"
+                  onPress={() => {
+                    filterPending(false);
+                    focusPayment(0);
+                  }}
+                />
+              ) : null}
+              {!payments.length ? <Text>暂无付款记录</Text> : null}
+              {payments.slice(0, limit).map((p) => (
                 <Receipt
                   key={p.id + '-' + p.state}
+                  initiallyExpanded={!!focus}
                   p={p}
                   access={data.access}
                   run={run}
                   disabled={disabled}
                 />
               ))}
-              {data.payments.length > limit ? (
+              {payments.length > limit ? (
                 <Button variant="secondary" label="加载更多" onPress={() => more(limit + 20)} />
               ) : null}
             </>

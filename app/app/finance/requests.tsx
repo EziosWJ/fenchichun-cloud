@@ -34,6 +34,11 @@ import { fmtMoney } from '@/features/finance/format';
 import type { PaymentRequest } from '@/features/finance/types';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 
+import { useAuthStore } from '@/stores/auth';
+import { draftRepository } from '@/services/storage';
+import { generateIdempotencyKey } from '@/services/api';
+
+type LocalPayment = Partial<PaymentRequest> & { partyBankAccountId?: number; localId: string };
 type FilterChipKey = 'ALL' | 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'UNPAID' | 'UNBILLED';
 
 const FILTER_CHIPS: { key: FilterChipKey; label: string }[] = [
@@ -51,17 +56,37 @@ export default function FinanceRequestsScreen() {
   const colors = useThemeColors();
   const qc = useQueryClient();
   const { isOffline } = useNetworkStatus();
-  const params = useLocalSearchParams<{ keyword?: string; editId?: string }>();
+  const params = useLocalSearchParams<{
+    local?: string;
+    keyword?: string;
+    editId?: string;
+    mine?: string;
+    draft?: string;
+    new?: string;
+  }>();
 
   const editIdParam = params.editId ? Number(params.editId) : 0;
-  const [creating, setCreating] = useState(editIdParam > 0);
+  const [creating, setCreating] = useState(editIdParam > 0 || params.new === '1');
   const [editingId, setEditingId] = useState<number>(editIdParam > 0 ? editIdParam : 0);
 
   const [keywordInput, setKeywordInput] = useState<string | null>(null);
   const keyword = keywordInput ?? params.keyword ?? '';
-  const [filterChip, setFilterChip] = useState<FilterChipKey>('ALL');
+  const [filterChip, setFilterChip] = useState<FilterChipKey>(params.draft === '1' ? 'DRAFT' : 'ALL');
   const [page, setPage] = useState(1);
 
+  const { user, serverUrl } = useAuthStore();
+  const local = useQuery({
+    queryKey: ['payment-local', serverUrl, user?.id, params.local],
+    networkMode: 'always',
+    enabled: !!user && !!params.local && creating && !editingId,
+    gcTime: 0,
+    queryFn: async () => {
+      const rows = await draftRepository.listByDomain({ serverUrl, userId: user!.id }, 'payment');
+      const draft = rows.find((r) => r.id === params.local);
+      if (!draft) throw new Error('本机草稿不存在');
+      return { ...JSON.parse(draft.payloadJson), localId: draft.id } as LocalPayment;
+    },
+  });
   const editDetailQuery = useQuery({
     queryKey: ['app-fin-request-edit', editingId],
     queryFn: () => fetchPaymentRequestDetail(editingId),
@@ -76,7 +101,8 @@ export default function FinanceRequestsScreen() {
       auditStatus?: string;
       payStatus?: string;
       invoiceStatus?: string;
-    } = { page, pageSize: 20, keyword };
+      mine: boolean;
+    } = { page, pageSize: 20, keyword, mine: params.mine === '1' || params.draft === '1' };
     if (filterChip === 'DRAFT') base.auditStatus = 'DRAFT';
     else if (filterChip === 'PENDING') base.auditStatus = 'PENDING';
     else if (filterChip === 'APPROVED') base.auditStatus = 'APPROVED';
@@ -88,7 +114,7 @@ export default function FinanceRequestsScreen() {
       base.invoiceStatus = 'UNINVOICED';
     }
     return base;
-  }, [page, keyword, filterChip]);
+  }, [page, keyword, filterChip, params.mine, params.draft]);
 
   const reqsQuery = useQuery({
     queryKey: ['app-fin-requests', queryParams],
@@ -113,8 +139,15 @@ export default function FinanceRequestsScreen() {
       banner={isOffline ? <OfflineBanner /> : null}
     >
       <PageHeader
-        title={creating ? (editingId > 0 ? '编辑付款申请' : '发起付款申请') : '付款申请'}
-        subtitle="点击单据可下钻查看审批轨迹、实付流水与发票核销"
+        title={
+          creating
+            ? editingId > 0
+              ? '编辑付款申请'
+              : '发起付款申请'
+            : queryParams.mine
+              ? '我的申请'
+              : '付款申请'
+        }
         onBack={() => router.back()}
         rightSlot={
           <Button
@@ -122,6 +155,7 @@ export default function FinanceRequestsScreen() {
             onPress={() => {
               if (creating) {
                 setCreating(false);
+                if (params.local) router.setParams({ local: '' });
                 setEditingId(0);
               } else {
                 setEditingId(0);
@@ -135,22 +169,31 @@ export default function FinanceRequestsScreen() {
       />
 
       {creating ? (
-        editingId > 0 && editDetailQuery.isLoading ? (
+        params.local && !editingId && !local.data ? (
+          local.error ? (
+            <ErrorState message={local.error.message} />
+          ) : (
+            <LoadingState />
+          )
+        ) : editingId > 0 && editDetailQuery.isLoading ? (
           <LoadingState message="正在加载单据内容..." />
         ) : editingId > 0 && editDetailQuery.isError ? (
           <ErrorState
             title="加载单据失败"
-            message={editDetailQuery.error instanceof Error ? editDetailQuery.error.message : '请稍后重试'}
+            message={
+              editDetailQuery.error instanceof Error ? editDetailQuery.error.message : '请稍后重试'
+            }
             onRetry={() => void editDetailQuery.refetch()}
           />
         ) : (
           <PaymentRequestForm
             key={editingId > 0 ? `edit-${editingId}-${editDetailQuery.data?.id ?? 0}` : 'new'}
             editingId={editingId}
-            initialData={editingId > 0 ? editDetailQuery.data : undefined}
+            initialData={editingId > 0 ? editDetailQuery.data : local.data}
             isOffline={isOffline}
             onSaved={(savedId) => {
               setCreating(false);
+              if (params.local) router.setParams({ local: '' });
               setEditingId(0);
               void qc.invalidateQueries({ queryKey: ['app-fin-requests'] });
               void qc.invalidateQueries({ queryKey: ['app-fin-request-detail', savedId] });
@@ -168,7 +211,11 @@ export default function FinanceRequestsScreen() {
             placeholder="搜单号、收款方、事由..."
           />
 
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 8 }}
+          >
             {FILTER_CHIPS.map((chip) => {
               const selected = filterChip === chip.key;
               return (
@@ -208,7 +255,11 @@ export default function FinanceRequestsScreen() {
           ) : items.length === 0 ? (
             <EmptyState
               title="暂无匹配的付款申请"
-              description={keyword || filterChip !== 'ALL' ? '请调整筛选条件或搜索关键词。' : '点击右上角“发起申请”创建第一笔付款。'}
+              description={
+                keyword || filterChip !== 'ALL'
+                  ? '请调整筛选条件或搜索关键词。'
+                  : '点击右上角“发起申请”创建第一笔付款。'
+              }
             />
           ) : (
             <>
@@ -241,7 +292,8 @@ export default function FinanceRequestsScreen() {
                         payStatus={req.payStatus}
                         invoiceStatus={req.invoiceStatus}
                       />
-                      {Number(req.paidAmount) > Number(req.invoicedAmount) && req.invoiceStatus !== 'NOT_REQUIRED' ? (
+                      {Number(req.paidAmount) > Number(req.invoicedAmount) &&
+                      req.invoiceStatus !== 'NOT_REQUIRED' ? (
                         <Button
                           size="sm"
                           variant="outline"
@@ -294,21 +346,31 @@ function PaymentRequestForm({
   onSaved,
 }: {
   editingId: number;
-  initialData?: PaymentRequest;
+  initialData?: PaymentRequest | LocalPayment;
   isOffline: boolean;
   onSaved: (savedId: number) => void;
 }) {
+  const { user, serverUrl } = useAuthStore();
+  const scope = { serverUrl, userId: user!.id };
+  const [draftId] = useState(() =>
+    initialData && 'localId' in initialData ? initialData.localId : generateIdempotencyKey(),
+  );
   const [companyId, setCompanyId] = useState<number | undefined>(initialData?.companyId);
   const [expenseTypeId, setExpenseTypeId] = useState<number | undefined>(initialData?.expenseTypeId);
   const [contractId, setContractId] = useState<number | undefined>(initialData?.contractId);
   const [partyId, setPartyId] = useState<number | undefined>(initialData?.partyId);
-  const [partyBankAccountId, setPartyBankAccountId] = useState<number | undefined>(undefined);
+  const [partyBankAccountId, setPartyBankAccountId] = useState<number | undefined>(
+    initialData && 'partyBankAccountId' in initialData ? initialData.partyBankAccountId : undefined,
+  );
   const [amount, setAmount] = useState(initialData?.amount ?? '');
   const [purpose, setPurpose] = useState(initialData?.purpose ?? '');
   const [overBudgetReason, setOverBudgetReason] = useState(initialData?.overBudgetReason ?? '');
 
   const companiesQuery = useQuery({ queryKey: ['app-fin-companies'], queryFn: fetchCompanies });
-  const expenseTypesQuery = useQuery({ queryKey: ['app-fin-expense-types'], queryFn: fetchExpenseTypes });
+  const expenseTypesQuery = useQuery({
+    queryKey: ['app-fin-expense-types'],
+    queryFn: fetchExpenseTypes,
+  });
   const partiesQuery = useQuery({ queryKey: ['app-fin-parties'], queryFn: fetchParties });
   const contractsQuery = useQuery({ queryKey: ['app-fin-contracts'], queryFn: fetchContracts });
   const partyBankAccountsQuery = useQuery({
@@ -318,9 +380,7 @@ function PaymentRequestForm({
   });
 
   const effectiveCompanyId =
-    companyId ??
-    companiesQuery.data?.find((c) => c.isDefault)?.id ??
-    companiesQuery.data?.[0]?.id;
+    companyId ?? companiesQuery.data?.find((c) => c.isDefault)?.id ?? companiesQuery.data?.[0]?.id;
 
   const effectivePartyBankAccountId =
     partyBankAccountId ??
@@ -405,10 +465,32 @@ function PaymentRequestForm({
     [contractsQuery.data?.items, contractId],
   );
 
+  const saveLocal = useMutation({
+    networkMode: 'always',
+    mutationFn: () =>
+      draftRepository.save({
+        ...scope,
+        id: draftId,
+        domain: 'payment',
+        title: purpose || '付款申请',
+        payload: {
+          companyId: effectiveCompanyId,
+          expenseTypeId,
+          contractId,
+          partyId,
+          partyBankAccountId: effectivePartyBankAccountId,
+          amount,
+          purpose,
+          overBudgetReason,
+        },
+      }),
+    onSuccess: () => toast.success('已保存到本机'),
+    onError: (e) => toast.error(e.message),
+  });
   const saveMutation = useMutation({
     mutationFn: (submitImmediately: boolean) => {
       const payload = {
-        companyId: effectiveCompanyId ?? 1,
+        companyId: effectiveCompanyId!,
         expenseTypeId: expenseTypeId!,
         contractId,
         partyId: partyId!,
@@ -421,6 +503,8 @@ function PaymentRequestForm({
       return editingId > 0 ? updatePaymentRequest(editingId, payload) : createPaymentRequest(payload);
     },
     onSuccess: (saved, submitImmediately) => {
+      if (!editingId)
+        void draftRepository.remove(scope, draftId).catch(() => toast.warning('请检查本机草稿'));
       toast.success(
         submitImmediately ? '已提交审批' : '已保存草稿',
         submitImmediately ? '付款申请已进入审批流程' : '可在列表中继续编辑或提交审批',
@@ -431,7 +515,7 @@ function PaymentRequestForm({
   });
 
   const handleSave = (submitImmediately: boolean) => {
-    if (!expenseTypeId || !partyId || !amount.trim() || !purpose.trim()) {
+    if (!effectiveCompanyId || !expenseTypeId || !partyId || !amount.trim() || !purpose.trim()) {
       toast.warning('请补全信息', '请填写费用类型、收款方、金额与事由');
       return;
     }
@@ -515,7 +599,9 @@ function PaymentRequestForm({
       {selectedContract ? (
         <View className="rounded-xl border border-border bg-surface-secondary px-3.5 py-2.5">
           <Text variant="caption" tone="secondary">
-            已关联合同：{selectedContract.contractNo} · 总额 ¥{fmtMoney(selectedContract.totalAmount)} · 已付 ¥{fmtMoney(selectedContract.paidAmount)} · 欠票 ¥{fmtMoney(selectedContract.unbilledAmount)}
+            已关联合同：{selectedContract.contractNo} · 总额 ¥{fmtMoney(selectedContract.totalAmount)} ·
+            已付 ¥{fmtMoney(selectedContract.paidAmount)} · 欠票 ¥
+            {fmtMoney(selectedContract.unbilledAmount)}
           </Text>
         </View>
       ) : null}
@@ -532,18 +618,27 @@ function PaymentRequestForm({
         <Input value={overBudgetReason} onChangeText={setOverBudgetReason} placeholder="未超额可留空" />
       </FormField>
 
+      {!editingId ? (
+        <Button
+          variant="secondary"
+          disabled={saveMutation.isPending}
+          loading={saveLocal.isPending}
+          label="保存到本机"
+          onPress={() => saveLocal.mutate()}
+        />
+      ) : null}
       <View className="flex-row gap-3 pt-2">
         <Button
           variant="outline"
           className="flex-1"
-          disabled={isOffline || saveMutation.isPending}
+          disabled={isOffline || saveMutation.isPending || saveLocal.isPending}
           onPress={() => handleSave(false)}
         >
-          保存草稿
+          保存服务端草稿
         </Button>
         <Button
           className="flex-1"
-          disabled={isOffline || saveMutation.isPending}
+          disabled={isOffline || saveMutation.isPending || saveLocal.isPending}
           loading={saveMutation.isPending}
           onPress={() => handleSave(true)}
         >

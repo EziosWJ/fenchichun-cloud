@@ -144,12 +144,28 @@ func (r *Repository) FindCurrentUser(ctx context.Context, userID int64) (*Curren
 	if err != nil {
 		return nil, fmt.Errorf("find current user roles: %w", err)
 	}
+	identity, err := ResolveAppIdentity(r.db.WithContext(ctx), userID)
+	if err != nil {
+		return nil, err
+	}
+	var permissions []string
+	if identity.Kind == "employee" {
+		permissions, err = r.permissions(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	current.applyCapabilities(identity, permissions)
 	return current, nil
 }
 
 func (r *Repository) FindVisibleMenusByUserID(ctx context.Context, userID int64) ([]CurrentUserMenu, error) {
 	menus := []CurrentUserMenu{}
-	err := r.db.WithContext(ctx).
+	identity, err := ResolveAppIdentity(r.db.WithContext(ctx), userID)
+	if err != nil || identity.Kind != "employee" {
+		return menus, err
+	}
+	err = r.db.WithContext(ctx).
 		Table("sys_menu AS m").
 		Select(`DISTINCT m.id, m.parent_id, m.menu_name, m.menu_type, m.path,
             m.component, m.external_url, m.icon, m.permission_code, m.sort_order, m.visible`).
@@ -168,6 +184,14 @@ func (r *Repository) FindVisibleMenusByUserID(ctx context.Context, userID int64)
 // FindPermissionsByUserID returns all permission codes granted to the user,
 // including hidden operation permissions (visible=0).
 func (r *Repository) FindPermissionsByUserID(ctx context.Context, userID int64) ([]string, error) {
+	identity, err := ResolveAppIdentity(r.db.WithContext(ctx), userID)
+	if err != nil || identity.Kind != "employee" {
+		return []string{}, err
+	}
+	return r.permissions(ctx, userID)
+}
+
+func (r *Repository) permissions(ctx context.Context, userID int64) ([]string, error) {
 	permissions := []string{}
 	err := r.db.WithContext(ctx).
 		Table("sys_menu AS m").

@@ -26,6 +26,7 @@ import (
 	"fenchichun.local/server/internal/laboratory"
 	"fenchichun.local/server/internal/logmgmt"
 	"fenchichun.local/server/internal/miniprogram"
+	"fenchichun.local/server/internal/mobile"
 	"fenchichun.local/server/internal/monitoring"
 	"fenchichun.local/server/internal/notification"
 	"fenchichun.local/server/internal/patrol"
@@ -131,10 +132,10 @@ func main() {
 
 	weighService := weighbridge.NewService(weighbridge.NewRepository(database.GORM))
 
-	workflowService := workflow.NewService(workflow.NewRepository(database.GORM))
+	workflowService := workflow.NewService(workflow.NewRepository(database.GORM).WithMessages(notificationRepository))
 	bizNotifier := businessNotifier{repo: notificationRepository}
-	workflowService.SetNotifier(bizNotifier)
-	financeRepo := finance.NewRepository(database.GORM)
+
+	financeRepo := finance.NewRepository(database.GORM).WithMessages(notificationRepository)
 	financeService := finance.NewService(financeRepo, workflowService)
 	financeService.SetM2Store(financeRepo)
 	financeService.SetNotifier(bizNotifier)
@@ -160,6 +161,7 @@ func main() {
 		MiniProgram:  miniprogram.NewHandler(miniprogram.NewService(miniprogram.NewRepository(database.GORM))),
 		Weighbridge:  weighbridge.NewHandler(weighService),
 		Settlement:   settlement.New(database.GORM),
+		Mobile:       mobile.New(database.GORM),
 		Outbound:     grainoutbound.NewHandler(database.GORM),
 		Patrol:       patrol.NewHandler(database.GORM).WithFileService(fileService),
 		Workflow:     workflow.NewHandler(workflowService),
@@ -184,6 +186,7 @@ func main() {
 	reminderCtx, stopReminder := context.WithCancel(context.Background())
 	defer stopReminder()
 	financeService.StartReminderLoop(reminderCtx)
+	settlement.StartReminderLoop(reminderCtx, database.GORM, notificationService)
 
 	server := &http.Server{
 		Addr:              cfg.HTTP.Address,
@@ -255,7 +258,7 @@ func (n businessNotifier) NotifyUsers(ctx context.Context, actorID int64, userID
 	if err := n.repo.Publish(ctx, actorID, notification.PublishInput{
 		Title:    title,
 		Content:  content,
-		JumpPath: "/finance/approvals",
+		JumpPath: "/finance/requests",
 		UserIDs:  userIDs,
 	}, notification.SourceBusiness); err != nil {
 		slog.Warn("publish workflow notification failed", "error", err)

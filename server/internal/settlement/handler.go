@@ -6,9 +6,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
 
 	"fenchichun.local/server/internal/auth"
+	"fenchichun.local/server/internal/notification"
 	api "fenchichun.local/server/internal/platform/http"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -16,29 +16,55 @@ import (
 	"gorm.io/gorm"
 )
 
-type Handler struct{ db *gorm.DB }
+type Handler struct {
+	db       *gorm.DB
+	events   *notification.Service
+	verifier auth.Authenticator
+}
 
-func New(db *gorm.DB) *Handler { return &Handler{db} }
+func (h *Handler) WithRealtime(events *notification.Service, verifier auth.Authenticator) *Handler {
+	h.events = events
+	h.verifier = verifier
+	return h
+}
+
+func New(db *gorm.DB) *Handler { return &Handler{db: db} }
 func (h *Handler) Register(g *gin.RouterGroup) {
 	// Auth bootstrap and logout are mounted separately. A customer role always overrides employee privileges.
 	g.Use(func(c *gin.Context) {
 		p, _ := auth.PrincipalFromContext(c.Request.Context())
-		var external bool
-		err := h.db.WithContext(c.Request.Context()).Raw(`SELECT EXISTS(SELECT FROM sys_user_role ur JOIN sys_role r ON r.id=ur.role_id
- WHERE ur.user_id=? AND r.role_code='DG_CUSTOMER') OR EXISTS(SELECT FROM dg_customer WHERE user_id=?)`, p.UserID, p.UserID).Scan(&external).Error
+		identity, err := auth.ResolveAppIdentity(h.db.WithContext(c.Request.Context()), p.UserID)
 		if err != nil {
 			fail(c, err)
 			return
 		}
-		if external && !strings.HasPrefix(c.FullPath(), "/api/v1/grain-settlement/") {
+		if identity.Kind != "employee" && (identity.Kind != "customer" || !customerRoute(c.Request.Method, c.FullPath())) {
 			fail(c, forbidden)
 			return
 		}
+		if identity.Kind == "customer" {
+			c.Set("appCustomer", true)
+		}
 		c.Next()
 	})
+	h.registerMessages(g)
 	g.GET("/grain-settlement/ledger", h.ledger)
 	g.GET("/grain-settlement/proofs/:id", h.proof)
 	g.POST("/grain-settlement/commands", h.command)
+}
+
+// Keep this list exact: adding another system or settlement endpoint must
+// never make it available to an external account by default.
+func customerRoute(method, path string) bool {
+	switch method + " " + path {
+	case "GET /api/v1/grain-settlement/messages/events", "PUT /api/v1/system/user/me/avatar", "PUT /api/v1/system/user/me/password",
+		"GET /api/v1/grain-settlement/ledger", "GET /api/v1/grain-settlement/proofs/:id",
+		"POST /api/v1/grain-settlement/commands", "GET /api/v1/grain-settlement/messages",
+		"POST /api/v1/grain-settlement/messages/:source/:id/read",
+		"POST /api/v1/grain-settlement/messages/read-all":
+		return true
+	}
+	return false
 }
 
 func access(db *gorm.DB, id int64) (Access, error) {
@@ -174,6 +200,19 @@ func (h *Handler) command(c *gin.Context) {
 	if err := execute(h.db.WithContext(c.Request.Context()), p.UserID, key.String(), in); err != nil {
 		fail(c, err)
 		return
+	}
+	if h.events != nil {
+		var recipients []int64
+		db := h.db.WithContext(c.Request.Context())
+		switch in.Action {
+		case "confirm", "return", "reverse", "review", "withdraw":
+			db.Raw("SELECT c.user_id FROM dg_customer c JOIN dg_payment b ON b.party=c.party WHERE b.id=?", in.PaymentID).Scan(&recipients)
+		case "submit":
+			db.Raw("SELECT user_id FROM dg_customer WHERE party=(SELECT party FROM dg_customer WHERE user_id=?)", p.UserID).Scan(&recipients)
+		case "price":
+			db.Raw("SELECT user_id FROM dg_customer WHERE ?='' OR party=?", in.Party, in.Party).Scan(&recipients)
+		}
+		h.events.InboxChanged(recipients, true)
 	}
 	api.OK(c, gin.H{"ok": true})
 }

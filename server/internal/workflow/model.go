@@ -106,7 +106,7 @@ type Instance struct {
 	ApplicantID  int64           `gorm:"column:applicant_id" json:"applicantId"`
 	CurrentStep  int             `gorm:"column:current_step" json:"currentStep"`
 	Status       string          `gorm:"column:status" json:"status"`
-	NodeSnapshot json.RawMessage `gorm:"column:node_snapshot;type:jsonb" json:"nodeSnapshot"`
+	NodeSnapshot json.RawMessage `gorm:"column:node_snapshot;type:jsonb" json:"nodeSnapshot" swaggertype:"array,object"`
 	StartedAt    time.Time       `gorm:"column:started_at" json:"startedAt"`
 	FinishedAt   *time.Time      `gorm:"column:finished_at" json:"finishedAt"`
 	CreateTime   time.Time       `gorm:"column:create_time;autoCreateTime" json:"createTime"`

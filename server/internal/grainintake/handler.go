@@ -73,7 +73,7 @@ func query(c *gin.Context) Query {
 	page, _ := strconv.Atoi(c.Query("page"))
 	size, _ := strconv.Atoi(c.Query("pageSize"))
 	return Query{
-		Page: page, PageSize: size, Keyword: c.Query("keyword"), Stage: c.Query("stage"),
+		Page: page, PageSize: size, Queue: c.Query("queue"), Keyword: c.Query("keyword"), Stage: c.Query("stage"),
 		Order: c.Query("order"), Method: c.Query("method"), SiteCode: c.Query("siteCode"),
 		MaterialCode: c.Query("materialCode"), Result: c.Query("result"), DateFrom: c.Query("dateFrom"), DateTo: c.Query("dateTo"),
 	}
@@ -127,6 +127,7 @@ type PermitPageResponse struct {
 // @Param dateFrom query string false "登记开始日期，格式 YYYY-MM-DD"
 // @Param dateTo query string false "登记结束日期，格式 YYYY-MM-DD"
 // @Param stage query string false "办理阶段"
+// @Param queue query string false "APP 岗位队列，仅启用厂区" Enums(guard,store,lab)
 // @Success 200 {object} TripPageResponse
 // @Router /api/v1/grain-intake/trips [get]
 func (h *Handler) trips(c *gin.Context) {

@@ -86,8 +86,6 @@ export interface MaterialStatsConfig {
   businessDate?: boolean;
   /** 供收方筛选行的标签：客户 / 供货商 */
   partyLabel: string;
-  /** 汇总标题中的动作：出库 / 入库 / 收粮 */
-  summaryPrefix: string;
   /** 空态文案主体，如 酒糟 / 木片 / 收粮 / 酒曲 */
   emptySubject: string;
   /** 空态文案动作，如 出厂 / 入库 / 记录 */

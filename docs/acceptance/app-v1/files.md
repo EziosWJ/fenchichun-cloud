@@ -1,0 +1,125 @@
+# 本次开发变更文件
+
+保留用户原有 README、物料统计及规格改动。设计系统变更日志仅追加本次记录。截图索引见[逐屏对照](README.md)。
+
+## app
+
+- `app/app/(auth)/login.tsx`
+- `app/app/(customer)/_layout.tsx`
+- `app/app/(customer)/account.tsx`
+- `app/app/(customer)/bills.tsx`
+- `app/app/(customer)/home.tsx`
+- `app/app/(tabs)/_layout.tsx`
+- `app/app/(tabs)/apps.tsx`
+- `app/app/(tabs)/index.tsx`
+- `app/app/(tabs)/profile.tsx`
+- `app/app/_layout.tsx`
+- `app/app/favorites.tsx`
+- `app/app/finance/cashier.tsx`
+- `app/app/finance/dashboard.tsx`
+- `app/app/finance/expense-form.tsx`
+- `app/app/finance/grain-settlement.tsx`
+- `app/app/finance/requests.tsx`
+- `app/app/finance/requests/[id].tsx`
+- `app/app/grain-intake/exit-check.tsx`
+- `app/app/messages.tsx`
+- `app/app/queue.tsx`
+- `app/src/components/feedback/ConfirmDialog.tsx`
+- `app/src/components/navigation/AppNavigation.tsx`
+- `app/src/components/navigation/index.ts`
+- `app/src/components/shared/ActionRow.tsx`
+- `app/src/components/shared/BottomSheetModal.tsx`
+- `app/src/components/shared/BrandHeader.tsx`
+- `app/src/components/shared/ScreenScaffold.tsx`
+- `app/src/design-system/themes/ThemeProvider.tsx`
+- `app/src/design-system/tokens/colors.ts`
+- `app/src/features/auth/ChangePasswordSheet.tsx`
+- `app/src/features/auth/Profile.tsx`
+- `app/src/features/auth/api.ts`
+- `app/src/features/auth/types.ts`
+- `app/src/features/finance/api.ts`
+- `app/src/features/grain-intake/api.ts`
+- `app/src/features/grain-intake/types.ts`
+- `app/src/features/messages/index.tsx`
+- `app/src/features/messages/stream.ts`
+- `app/src/features/messages/useMessageEvents.ts`
+- `app/src/features/settlement/PaymentForm.tsx`
+- `app/src/features/settlement/Receipt.tsx`
+- `app/src/features/settlement/SettlementScreen.tsx`
+- `app/src/features/settlement/api.ts`
+- `app/src/features/settlement/customer.ts`
+- `app/src/features/settlement/format.ts`
+- `app/src/features/settlement/useLedger.ts`
+- `app/src/features/workspace/ModuleGrid.tsx`
+- `app/src/features/workspace/ModuleIcon.tsx`
+- `app/src/features/workspace/api.ts`
+- `app/src/features/workspace/modules.ts`
+- `app/src/lib/query.ts`
+- `app/src/services/api/client.ts`
+- `app/src/services/permissions/index.ts`
+- `app/src/stores/auth.ts`
+- `app/src/stores/workspace.ts`
+- `app/tests/auth.store.test.ts`
+- `app/tests/message-stream.test.ts`
+- `app/tests/permissions.test.ts`
+- `app/tests/settlement.test.ts`
+
+## server
+
+- `server/cmd/api/main.go`
+- `server/docs/docs.go`
+- `server/docs/swagger.json`
+- `server/docs/swagger.yaml`
+- `server/integration/grain_intake_integration_test.go`
+- `server/integration/mobile_integration_test.go`
+- `server/integration/settlement_integration_test.go`
+- `server/internal/app/app.go`
+- `server/internal/auth/handler.go`
+- `server/internal/auth/mobile.go`
+- `server/internal/auth/model.go`
+- `server/internal/auth/repository.go`
+- `server/internal/finance/cashier_repo.go`
+- `server/internal/finance/cashier_service.go`
+- `server/internal/finance/handler.go`
+- `server/internal/finance/handler_m2.go`
+- `server/internal/finance/model.go`
+- `server/internal/finance/model_m2.go`
+- `server/internal/finance/report_export.go`
+- `server/internal/finance/repository.go`
+- `server/internal/grainintake/handler.go`
+- `server/internal/grainintake/model.go`
+- `server/internal/grainintake/repository.go`
+- `server/internal/grainintake/service.go`
+- `server/internal/mobile/handler.go`
+- `server/internal/mobile/repository.go`
+- `server/internal/mobile/service.go`
+- `server/internal/mobile/service_test.go`
+- `server/internal/notification/events.go`
+- `server/internal/notification/model.go`
+- `server/internal/notification/payment.go`
+- `server/internal/notification/stream.go`
+- `server/internal/settlement/handler.go`
+- `server/internal/settlement/message_events.go`
+- `server/internal/settlement/messages.go`
+- `server/internal/settlement/service.go`
+- `server/internal/usermgmt/handler.go`
+- `server/internal/workflow/model.go`
+- `server/internal/workflow/repository.go`
+- `server/migrations/schema/00049_app_preferences.sql`
+- `server/migrations/schema/00050_app_messages.sql`
+
+## branding
+
+- `branding/README.md`
+- `branding/brand.json`
+- `branding/sync.cjs`
+
+## fenchichun-app-architecture/fenchichun-design-system
+
+- `fenchichun-app-architecture/fenchichun-design-system/CHANGELOG.md`
+- `fenchichun-app-architecture/fenchichun-design-system/layout/navigation.md`
+- `fenchichun-app-architecture/fenchichun-design-system/tokens/colors.md`
+
+## docs/requirements/app-productization-api.md
+
+- `docs/requirements/app-productization-api.md`

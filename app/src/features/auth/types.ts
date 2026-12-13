@@ -27,6 +27,10 @@ export interface CurrentUserRole {
 }
 
 export interface CurrentUser {
+  appIdentity?: 'employee' | 'customer' | 'restricted';
+  customerParty?: string;
+  customerName?: string;
+  moduleIds?: string[];
   id: number;
   username: string;
   nickname: string;

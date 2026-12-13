@@ -15,6 +15,7 @@ import (
 
 	"fenchichun.local/server/internal/audit"
 	"fenchichun.local/server/internal/auth"
+	"fenchichun.local/server/internal/mobile"
 	s "fenchichun.local/server/internal/settlement"
 	"fenchichun.local/server/internal/weighbridge"
 	"github.com/gin-gonic/gin"
@@ -51,6 +52,7 @@ func TestPostgresGrainSettlement(t *testing.T) {
 	router := gin.New()
 	g := router.Group("/api/v1")
 	s.New(db.GORM).Register(g)
+	mobile.New(db.GORM).Register(g)
 	g.GET("/internal", func(c *gin.Context) { c.Status(200) })
 	call := func(user int64, path string, in any, key string, status int) []byte {
 		t.Helper()
@@ -68,6 +70,53 @@ func TestPostgresGrainSettlement(t *testing.T) {
 		}
 		return w.Body.Bytes()
 	}
+	messages := func(user int64, path string, total, unread int64) s.MessagePage {
+		t.Helper()
+		var out struct{ Data s.MessagePage }
+		if err := json.Unmarshal(call(user, path, nil, "", 200), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.Data.Total != total || out.Data.UnreadCount != unread {
+			t.Fatalf("inbox %d %s: %+v", user, path, out)
+		}
+		return out.Data
+	}
+	receipts := func(want int64) {
+		t.Helper()
+		var out struct{ Data mobile.Workspace }
+		if err := json.Unmarshal(call(202, "app/workspace", nil, "", 200), &out); err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range out.Data.Queues {
+			if q.ModuleID != "grain-settlement" {
+				continue
+			}
+			if !q.Available || q.Total != want || len(q.Items) != int(want) {
+				t.Fatal("receipt batches", q)
+			}
+			if want == 1 && (q.Items[0].AmountFen == nil || *q.Items[0].AmountFen != 303) {
+				t.Fatal("receipt total", q)
+			}
+			return
+		}
+		t.Fatal("missing finance receipts")
+	}
+	const inbox = "grain-settlement/messages"
+	const employee = "app/messages"
+	call(203, inbox, nil, "", 403)
+	call(202, inbox, nil, "", 403)
+	exec("INSERT INTO sys_notification(id,title,content,source_type) VALUES (81,'通知','内容','MANUAL'),(82,'角色','角色变化','ROLE_CHANGE')")
+	exec("INSERT INTO sys_notification_recipient(notification_id,user_id) VALUES (81,202),(82,202),(81,203)")
+	exec("INSERT INTO sys_announcement(id,title,content,scope,status,publisher_id,publish_time) VALUES (81,'公告','正文','INTERNAL','PUBLISHED',1,now()),(82,'已撤回','正文','INTERNAL','WITHDRAWN',1,now())")
+	messages(202, employee+"?category=notice", 2, 3)
+	call(202, employee+"/announcement/81/read", struct{}{}, uuid.NewString(), 200)
+	messages(202, employee+"?category=notice&unread=true", 1, 2)
+	call(202, employee+"/announcement/82/read", struct{}{}, uuid.NewString(), 403)
+	call(202, employee+"/read-all", struct{}{}, uuid.NewString(), 200)
+	messages(202, employee, 3, 0)
+	messages(201, employee, 1, 1)
+	exec("INSERT INTO sys_announcement(title,content,scope,status,publisher_id,publish_time) VALUES ('新到','正文','INTERNAL','PUBLISHED',1,now())")
+	messages(202, employee+"?unread=true", 1, 1)
 	const commands = "grain-settlement/commands"
 	cmd := func(user int64, c s.Command, status int) {
 		t.Helper()
@@ -85,6 +134,11 @@ func TestPostgresGrainSettlement(t *testing.T) {
 	for i := range 2 {
 		cmd(1, s.Command{Action: "bind", UserID: int64(203 + i), Party: fmt.Sprint("DG", i+1), Account: "A"}, 200)
 	}
+	call(203, employee, nil, "", 403)
+	messages(203, inbox, 0, 0)
+	if got := read(203, ""); got.Start != "" || got.Total.Open != 0 {
+		t.Fatal("disabled settlement", got)
+	}
 	hist := read(202, "?history=true")
 	if len(hist.Tickets) != 3 {
 		t.Fatal(hist)
@@ -101,8 +155,22 @@ func TestPostgresGrainSettlement(t *testing.T) {
 	if l.Total.Open != 303 || l.Total.Overdue != 0 || l.Days != 5 {
 		t.Fatal(l)
 	}
-	exec("UPDATE dg_price SET created_at = now() - interval '4 days'")
+	first := messages(203, inbox+"?party=DG2", 2, 2).Records[0]
+	detail := fmt.Sprintf("%s/settlement/%d/read", inbox, first.ID)
+	call(204, detail, struct{}{}, uuid.NewString(), 403)
+	call(203, detail, struct{}{}, uuid.NewString(), 200)
+	messages(203, inbox+"?unread=true", 1, 1)
+	exec("UPDATE dg_price SET created_at = now() - interval '130 hours' WHERE party='DG1'")
+	if got := read(203, ""); got.Total.Open != 303 || got.Total.Overdue != 201 {
+		t.Fatal("partial overdue", got.Total)
+	}
+	exec("UPDATE dg_price SET created_at = now() - interval '100 hours'")
+	messages(203, inbox, 4, 3)
+	messages(203, inbox, 4, 3)
+	call(203, inbox+"/read-all", struct{}{}, uuid.NewString(), 200)
+	messages(203, inbox, 4, 0)
 	exec("UPDATE sys_config SET config_value='3' WHERE config_key='grain.settlement-days'")
+	messages(203, inbox, 4, 2)
 	if got := read(203, ""); got.Total.Overdue != 303 {
 		t.Fatal(got)
 	}
@@ -126,8 +194,12 @@ func TestPostgresGrainSettlement(t *testing.T) {
 	cmd(202, pay, 403)
 	cmd(204, pay, 409)
 	cmd(203, pay, 200)
+	receipts(1)
+	messages(203, inbox, 0, 0)
+	call(203, detail, struct{}{}, uuid.NewString(), 403)
 	id := read(203, "").Payments[0].ID
 	cmd(203, s.Command{Action: "withdraw", PaymentID: id}, 200)
+	receipts(0)
 	key := uuid.NewString()
 	for range 2 {
 		call(203, commands, pay, key, 200)
@@ -138,11 +210,17 @@ func TestPostgresGrainSettlement(t *testing.T) {
 	call(204, path, nil, "", 403)
 	call(202, path, nil, "", 200)
 	cmd(202, s.Command{Action: "review", PaymentID: p.ID}, 200)
+	receipts(1)
 	cmd(203, s.Command{Action: "withdraw", PaymentID: p.ID}, 409)
 	confirm := s.Command{Action: "confirm", PaymentID: p.ID, Transfers: []s.Transfer{{ID: p.Transfers[0].ID, Serial: "X", Received: "2025-02-01"}, {ID: p.Transfers[1].ID, Serial: "X", Received: "2025-02-02"}}}
 	cmd(202, confirm, 409)
 	confirm.Transfers[1].Serial = "Y"
-	cmd(202, confirm, 200)
+	confirmKey := uuid.NewString()
+	for range 2 {
+		call(202, commands, confirm, confirmKey, 200)
+	}
+	receipts(0)
+	messages(203, inbox, 1, 1)
 	cmd(201, s.Command{Action: "price", Party: "DG1", Day: "2025-01-02", Cents: 300}, 200)
 	if got := read(203, ""); got.Total.Paid != 303 || got.Total.Received != 303 {
 		t.Fatal(got)
@@ -157,6 +235,7 @@ func TestPostgresGrainSettlement(t *testing.T) {
 		t.Fatal(got)
 	}
 
+	messages(203, inbox, 7, 5)
 	pay.Prices = []int64{300, 101}
 	pay.Transfers[0].Amount = 301
 	cmd(203, pay, 200)
@@ -178,4 +257,8 @@ func TestPostgresGrainSettlement(t *testing.T) {
 	if got := read(203, ""); got.Total.Count != 2 || got.Total.Open != 404 {
 		t.Fatal(got)
 	}
+	exec("INSERT INTO wb_cloud_party(code,name,nature,is_customer) VALUES ('DG3','丙','company',true)")
+	cmd(1, s.Command{Action: "bind", UserID: 203, Party: "DG3", Account: "A"}, 200)
+	messages(203, inbox, 0, 0)
+	call(203, detail, struct{}{}, uuid.NewString(), 403)
 }

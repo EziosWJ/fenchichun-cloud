@@ -14,19 +14,16 @@ import type {
   CurrentUserMenu,
   LoginInput,
 } from '@/features/auth/types';
-import {
-  setApiBaseUrl,
-  setAuthTokenProvider,
-  setUnauthorizedHandler,
-} from '@/services/api';
-import { logger } from '@/services/logger';
+import { setApiBaseUrl, setAuthTokenProvider, setUnauthorizedHandler } from '@/services/api';
+import { cancelSessionRequests } from '@/services/api/client';
+import { dismissToast } from '@/components/feedback/toastStore';
 import { kvStorage, secureStorage } from '@/services/storage';
 import { useWorkspaceStore } from './workspace';
 
 const SESSION_STORAGE_KEY = 'fenchichun.auth.session.v1';
 const SERVER_URL_STORAGE_KEY = 'fenchichun.config.serverUrl.v1';
 
-export type AuthStatus = 'hydrating' | 'authenticated' | 'unauthenticated';
+export type AuthStatus = 'hydrating' | 'restricted' | 'authenticated' | 'unauthenticated';
 
 interface AuthState {
   status: AuthStatus;
@@ -40,6 +37,7 @@ interface AuthState {
 
   hydrate: () => Promise<void>;
   signIn: (input: LoginInput) => Promise<void>;
+  revalidateContext: () => Promise<void>;
   refreshContext: () => Promise<void>;
   signOut: (notice?: string | null) => Promise<void>;
   handleUnauthorized: (requestSessionVersion: number) => Promise<void>;
@@ -77,6 +75,16 @@ async function readPersistedSession(): Promise<AuthSessionSnapshot | null> {
   }
 }
 
+function clearScope() {
+  cancelSessionRequests();
+  void queryClient.cancelQueries();
+  queryClient.clear();
+  dismissToast();
+  useWorkspaceStore.getState().reset();
+}
+
+const empty = { user: null, permissions: [], menus: [] };
+
 export const useAuthStore = create<AuthState>((set, get) => {
   setAuthTokenProvider(() => {
     const { session, sessionVersion } = get();
@@ -103,213 +111,145 @@ export const useAuthStore = create<AuthState>((set, get) => {
     notice: null,
 
     async hydrate() {
-      const savedServerUrl = await kvStorage.getItem(SERVER_URL_STORAGE_KEY);
-      const effectiveServerUrl = savedServerUrl
-        ? validateApiBaseUrl(savedServerUrl).normalized || env.defaultApiBaseUrl
-        : env.defaultApiBaseUrl;
-      setApiBaseUrl(effectiveServerUrl);
-
-      const savedSession = await readPersistedSession();
-      if (!savedSession) {
-        set({
-          status: 'unauthenticated',
-          serverUrl: effectiveServerUrl,
-          session: null,
-          user: null,
-          menus: [],
-          permissions: [],
-        });
-        return;
-      }
-
-      const nextVersion = get().sessionVersion + 1;
-      set({
-        serverUrl: effectiveServerUrl,
-        session: savedSession,
-        sessionVersion: nextVersion,
-      });
-
-      try {
-        const [user, permissions, menus] = await Promise.all([
-          fetchCurrentUserApi(),
-          fetchCurrentUserPermissionsApi().catch(() => [] as string[]),
-          fetchCurrentUserMenusApi().catch(() => [] as CurrentUserMenu[]),
-        ]);
-
-        if (get().sessionVersion !== nextVersion) return;
-
-        await useWorkspaceStore.getState().loadForScope({
-          serverUrl: effectiveServerUrl,
-          userId: user.id,
-        });
-
-        set({
-          status: 'authenticated',
-          user,
-          permissions,
-          menus,
-          notice: null,
-        });
-        logger.info('auth.store', 'Session hydrated successfully', {
-          context: { userId: user.id, roleCount: user.roles.length },
-        });
-      } catch {
-        if (get().sessionVersion !== nextVersion) return;
-        await persistSession(null);
-        queryClient.clear();
-        useWorkspaceStore.getState().reset();
-        set({
-          status: 'unauthenticated',
-          session: null,
-          user: null,
-          menus: [],
-          permissions: [],
-        });
-      }
+      const version = get().sessionVersion;
+      const saved = await kvStorage.getItem(SERVER_URL_STORAGE_KEY);
+      const serverUrl = (saved && validateApiBaseUrl(saved).normalized) || env.defaultApiBaseUrl;
+      const session = await readPersistedSession();
+      if (get().sessionVersion !== version) return;
+      setApiBaseUrl(serverUrl);
+      set({ serverUrl, session, status: session ? 'hydrating' : 'unauthenticated' });
+      if (session) await get().refreshContext();
     },
 
     async signIn(input) {
+      const version = get().sessionVersion + 1;
+      clearScope();
+      set({ ...empty, session: null, sessionVersion: version, notice: null });
       const result = await loginApi(input);
-      const expiresInMs = Math.max(result.expiresIn || 7200, 60) * 1000;
-      const session: AuthSessionSnapshot = {
+      if (get().sessionVersion !== version) return;
+      const session = {
+        ...result,
         tokenName: result.tokenName || 'Authorization',
-        tokenValue: result.tokenValue,
-        expiresIn: result.expiresIn,
-        expiresAt: Date.now() + expiresInMs,
+        expiresAt: Date.now() + Math.max(result.expiresIn || 7200, 60) * 1000,
       };
-      const nextVersion = get().sessionVersion + 1;
-      set({
-        session,
-        sessionVersion: nextVersion,
-        notice: null,
-      });
+      set({ session, status: 'hydrating' });
       await persistSession(session);
+      if (get().sessionVersion === version) await get().refreshContext();
+    },
 
+    async revalidateContext() {
+      const { user, sessionVersion, permissions } = get();
+      if (!user) return;
+      // Keep in-progress forms mounted unless the server changed the current scope.
       try {
-        const [user, permissions, menus] = await Promise.all([
-          fetchCurrentUserApi(),
-          fetchCurrentUserPermissionsApi().catch(() => [] as string[]),
-          fetchCurrentUserMenusApi().catch(() => [] as CurrentUserMenu[]),
-        ]);
-
-        if (get().sessionVersion !== nextVersion) return;
-
-        await useWorkspaceStore.getState().loadForScope({
-          serverUrl: get().serverUrl,
-          userId: user.id,
-        });
-
-        set({
-          status: 'authenticated',
-          user,
-          permissions,
-          menus,
-        });
-        logger.info('auth.store', 'User signed in', {
-          context: { userId: user.id },
-        });
-      } catch (error) {
-        await persistSession(null);
-        set({
-          status: 'unauthenticated',
-          session: null,
-          user: null,
-          menus: [],
-          permissions: [],
-        });
-        throw error;
+        const current = await fetchCurrentUserApi();
+        if (get().sessionVersion !== sessionVersion) return;
+        const scope = (u: CurrentUser) =>
+          JSON.stringify([
+            u.id,
+            u.appIdentity,
+            u.customerParty,
+            u.customerName,
+            u.moduleIds,
+            u.roles,
+            u.dept,
+          ]);
+        if (scope(user) !== scope(current)) return get().refreshContext();
+        if (current.appIdentity === 'employee') {
+          const next = await fetchCurrentUserPermissionsApi();
+          if (
+            get().sessionVersion === sessionVersion &&
+            JSON.stringify([...next].sort()) !== JSON.stringify([...permissions].sort())
+          )
+            await get().refreshContext();
+        }
+      } catch {
+        // Temporary connection loss must not discard drafts. 401 is handled by the API client.
       }
     },
 
     async refreshContext() {
-      const { session, sessionVersion } = get();
-      if (!session) return;
-      const [user, permissions, menus] = await Promise.all([
-        fetchCurrentUserApi(),
-        fetchCurrentUserPermissionsApi().catch(() => [] as string[]),
-        fetchCurrentUserMenusApi().catch(() => [] as CurrentUserMenu[]),
-      ]);
-      if (get().sessionVersion !== sessionVersion) return;
-      set({ user, permissions, menus });
+      if (!get().session) return;
+      const version = get().sessionVersion + 1;
+      const current = () => get().sessionVersion === version;
+      clearScope();
+      set({ ...empty, status: 'hydrating', sessionVersion: version });
+      try {
+        const user = await fetchCurrentUserApi();
+        if (!current()) return;
+        if (user.appIdentity === 'customer' && user.customerParty && user.customerName) {
+          set({ status: 'authenticated', user, notice: null });
+          return;
+        }
+        if (
+          user.appIdentity !== 'employee' ||
+          !Array.isArray(user.moduleIds) ||
+          user.customerParty ||
+          user.roles.some((r) => r.roleCode === 'DG_CUSTOMER')
+        ) {
+          set({
+            status: 'restricted',
+            notice:
+              user.appIdentity === 'restricted' ? '客户绑定无效，请联系管理员' : '服务器未返回有效身份',
+          });
+          return;
+        }
+        const [permissions, menus] = await Promise.all([
+          fetchCurrentUserPermissionsApi(),
+          fetchCurrentUserMenusApi(),
+        ]);
+        if (!current()) return;
+        await useWorkspaceStore.getState().loadForScope({
+          serverUrl: get().serverUrl,
+          userId: user.id,
+          moduleIds: user.moduleIds,
+        });
+        if (current()) set({ status: 'authenticated', user, permissions, menus, notice: null });
+      } catch {
+        if (current()) set({ status: 'restricted', notice: '身份验证失败，请检查网络后重试' });
+      }
     },
 
     async signOut(notice = null) {
-      const hasSession = Boolean(get().session);
-      const nextVersion = get().sessionVersion + 1;
-      if (hasSession) {
-        try {
-          await logoutApi();
-        } catch {
-          // 尽力吊销服务端会话，失败不阻塞本地清理
-        }
-      }
-      await persistSession(null);
-      queryClient.clear();
-      useWorkspaceStore.getState().reset();
-      set({
-        status: 'unauthenticated',
-        session: null,
-        sessionVersion: nextVersion,
-        user: null,
-        menus: [],
-        permissions: [],
-        notice,
-      });
-      logger.info('auth.store', 'User signed out');
+      const version = get().sessionVersion + 1;
+      const session = get().session;
+      clearScope();
+      set({ ...empty, status: 'hydrating', sessionVersion: version });
+      const revoke = session ? logoutApi().catch(() => undefined) : undefined;
+      set({ session: null });
+      await Promise.all([persistSession(null), revoke]);
+      if (get().sessionVersion === version) set({ status: 'unauthenticated', notice });
     },
 
-    async handleUnauthorized(requestSessionVersion) {
-      const current = get();
-      if (current.sessionVersion !== requestSessionVersion || !current.session) {
-        return;
-      }
-      const nextVersion = current.sessionVersion + 1;
-      await persistSession(null);
-      queryClient.clear();
-      useWorkspaceStore.getState().reset();
+    async handleUnauthorized(version) {
+      if (get().sessionVersion !== version || !get().session) return;
+      clearScope();
       set({
-        status: 'unauthenticated',
+        ...empty,
         session: null,
-        sessionVersion: nextVersion,
-        user: null,
-        menus: [],
-        permissions: [],
+        sessionVersion: version + 1,
+        status: 'unauthenticated',
         notice: '登录状态已失效，请重新登录',
       });
-      logger.warn('auth.store', 'Session cleared after 401 unauthorized response');
+      await persistSession(null);
     },
 
     async setServerUrl(rawUrl) {
       const check = validateApiBaseUrl(rawUrl);
-      if (!check.valid) {
-        return { ok: false, error: check.error };
-      }
-
-      const previousUrl = get().serverUrl;
-      if (previousUrl === check.normalized) {
-        return { ok: true };
-      }
-
-      const nextVersion = get().sessionVersion + 1;
-      await persistSession(null);
-      await kvStorage.setItem(SERVER_URL_STORAGE_KEY, check.normalized);
+      if (!check.valid) return { ok: false, error: check.error };
+      if (get().serverUrl === check.normalized) return { ok: true };
+      clearScope();
       setApiBaseUrl(check.normalized);
-      queryClient.clear();
-      useWorkspaceStore.getState().reset();
-
       set({
+        ...empty,
         status: 'unauthenticated',
         serverUrl: check.normalized,
         session: null,
-        sessionVersion: nextVersion,
-        user: null,
-        menus: [],
-        permissions: [],
         notice: null,
+        sessionVersion: get().sessionVersion + 1,
       });
-      logger.info('auth.store', 'Server URL switched and session cleared', {
-        context: { serverUrl: check.normalized },
-      });
+      await persistSession(null);
+      await kvStorage.setItem(SERVER_URL_STORAGE_KEY, check.normalized);
       return { ok: true };
     },
 

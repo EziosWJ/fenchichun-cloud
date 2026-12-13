@@ -276,6 +276,22 @@ func (h *Handler) updateContractStatus(c *gin.Context) {
 	writeOut(c, nil, h.service.UpdateContractStatus(c.Request.Context(), p.UserID, id, body.Status))
 }
 
+// @Summary 付款申请列表（可仅查本人）
+// @Tags 业财一体化
+// @Security BearerAuth
+// @Param mine query bool false "仅当前登录人发起，默认按数据权限"
+// @Param page query int false "页码"
+// @Param pageSize query int false "每页条数"
+// @Param companyId query int false "公司"
+// @Param contractId query int false "合同"
+// @Param partyId query int false "收款方"
+// @Param auditStatus query string false "审批状态"
+// @Param payStatus query string false "付款状态"
+// @Param invoiceStatus query string false "发票状态"
+// @Param isOverBudget query bool false "超预算"
+// @Param keyword query string false "关键词"
+// @Success 200 {object} paymentPageResponse
+// @Router /api/v1/finance/payment-requests [get]
 func (h *Handler) listPaymentRequests(c *gin.Context) {
 	p, ok := h.requireAnyPerm(c, "finance:requests", "finance:cashier", "finance:invoices", "finance:reports")
 	if !ok {
@@ -288,6 +304,7 @@ func (h *Handler) listPaymentRequests(c *gin.Context) {
 		overBudget = &v
 	}
 	q := PaymentRequestQuery{
+		Mine:          c.Query("mine") == "true",
 		CompanyID:     queryInt64Ptr(c, "companyId"),
 		ContractID:    queryInt64Ptr(c, "contractId"),
 		PartyID:       queryInt64Ptr(c, "partyId"),

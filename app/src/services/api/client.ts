@@ -1,9 +1,4 @@
-import {
-  AxiosHeaders,
-  create as createAxios,
-  type AxiosRequestConfig,
-  type AxiosResponse,
-} from 'axios';
+import { AxiosHeaders, create as createAxios, type AxiosRequestConfig, type AxiosResponse } from 'axios';
 import { buildApiPrefixUrl, env } from '@/config/env';
 import { logger } from '@/services/logger';
 import { ApiError, classifyApiCode, normalizeApiError } from './errors';
@@ -30,6 +25,12 @@ type UnauthorizedHandler = (requestSessionVersion: number) => void;
 let tokenProvider: TokenProvider | null = null;
 let unauthorizedHandler: UnauthorizedHandler | null = null;
 let handlingUnauthorized = false;
+let scopeController = new AbortController();
+export function cancelSessionRequests() {
+  scopeController.abort();
+  scopeController = new AbortController();
+}
+
 let currentBaseUrl = env.defaultApiBaseUrl;
 
 export const apiClient = createAxios({
@@ -62,9 +63,10 @@ function generateRequestId(): string {
 
 export function generateIdempotencyKey(): string {
   // 部分原生运行时未提供 Web Crypto，幂等键仍可在本地生成。
-  const bytes = typeof globalThis.crypto?.getRandomValues === 'function'
-    ? globalThis.crypto.getRandomValues(new Uint8Array(16))
-    : Uint8Array.from({ length: 16 }, () => Math.floor(Math.random() * 256));
+  const bytes =
+    typeof globalThis.crypto?.getRandomValues === 'function'
+      ? globalThis.crypto.getRandomValues(new Uint8Array(16))
+      : Uint8Array.from({ length: 16 }, () => Math.floor(Math.random() * 256));
   const view = new DataView(bytes.buffer);
   view.setUint8(6, (view.getUint8(6) & 0x0f) | 0x40);
   view.setUint8(8, (view.getUint8(8) & 0x3f) | 0x80);
@@ -106,6 +108,7 @@ function unwrap<T>(response: AxiosResponse<ApiEnvelope<T>>, requestId: string): 
 export async function request<T>(config: ApiRequestConfig): Promise<T> {
   const { idempotencyKey, ...axiosConfig } = config;
   const requestId = generateRequestId();
+  const { signal } = scopeController;
   const snapshot = tokenProvider?.() ?? null;
   const headers = AxiosHeaders.from(
     axiosConfig.headers as AxiosHeaders | Record<string, string> | undefined,
@@ -128,9 +131,11 @@ export async function request<T>(config: ApiRequestConfig): Promise<T> {
 
   try {
     const response = await apiClient.request<ApiEnvelope<T>>({
+      signal,
       ...axiosConfig,
       headers,
     });
+    if (signal.aborted) throw new Error('会话已切换');
     return unwrap(response, requestId);
   } catch (error) {
     const normalized = normalizeApiError(error, requestId);
@@ -172,34 +177,18 @@ export async function getPage<T>(
   return toPaginated(page);
 }
 
-export async function post<T>(
-  url: string,
-  body?: unknown,
-  config?: ApiRequestConfig,
-): Promise<T> {
+export async function post<T>(url: string, body?: unknown, config?: ApiRequestConfig): Promise<T> {
   return request<T>({ ...config, url, method: 'POST', data: body });
 }
 
-export async function put<T>(
-  url: string,
-  body?: unknown,
-  config?: ApiRequestConfig,
-): Promise<T> {
+export async function put<T>(url: string, body?: unknown, config?: ApiRequestConfig): Promise<T> {
   return request<T>({ ...config, url, method: 'PUT', data: body });
 }
 
-export async function patch<T>(
-  url: string,
-  body?: unknown,
-  config?: ApiRequestConfig,
-): Promise<T> {
+export async function patch<T>(url: string, body?: unknown, config?: ApiRequestConfig): Promise<T> {
   return request<T>({ ...config, url, method: 'PATCH', data: body });
 }
 
-export async function del<T>(
-  url: string,
-  body?: unknown,
-  config?: ApiRequestConfig,
-): Promise<T> {
+export async function del<T>(url: string, body?: unknown, config?: ApiRequestConfig): Promise<T> {
   return request<T>({ ...config, url, method: 'DELETE', data: body });
 }

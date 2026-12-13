@@ -6,7 +6,7 @@
     "full": { "light": null, "dark": null },
     "mark": { "light": null, "dark": null },
     "app": {
-      "full": { "light": null, "dark": null },
+      "full": { "light": null, "dark": "originals/app-navy-gold.png" },
       "mark": { "light": null, "dark": null }
     },
     "favicon": {
@@ -30,6 +30,6 @@
     "web.sidebarCollapsed": { "variant": "mark", "size": 32, "tone": "auto" },
     "web.drawer": { "variant": "mark", "size": 32, "tone": "auto" },
     "outbound.header": { "variant": "mark", "size": 24, "tone": "auto" },
-    "app.login": { "variant": "full", "size": 56, "tone": "white" }
+    "app.login": { "variant": "full", "size": 102, "tone": "auto" }
   }
 }

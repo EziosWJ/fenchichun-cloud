@@ -16,6 +16,7 @@ export function fetchGrainTrips(
   params: GrainTripsQuery = {},
 ): Promise<PaginatedResult<GrainTrip>> {
   return getPage<GrainTrip>('/grain-intake/trips', {
+    ...(params.queue ? {queue:params.queue}:{}),
     page: params.page ?? 1,
     pageSize: params.pageSize ?? 20,
     ...(params.keyword?.trim() ? { keyword: params.keyword.trim() } : {}),

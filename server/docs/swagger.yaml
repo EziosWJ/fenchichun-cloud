@@ -58,7 +58,17 @@ definitions:
     type: object
   auth.currentUserResponse:
     properties:
+      appIdentity:
+        enum:
+        - employee
+        - customer
+        - restricted
+        type: string
       avatar:
+        type: string
+      customerName:
+        type: string
+      customerParty:
         type: string
       dept:
         $ref: '#/definitions/auth.currentUserDeptResponse'
@@ -70,6 +80,10 @@ definitions:
         type: string
       lastLoginTime:
         type: string
+      moduleIds:
+        items:
+          type: string
+        type: array
       nickname:
         type: string
       phone:
@@ -363,6 +377,225 @@ definitions:
       businessModule:
         type: string
       remark:
+        type: string
+    type: object
+  finance.ContractRiskBrief:
+    properties:
+      contractId:
+        type: integer
+      contractNo:
+        type: string
+      invoicedAmount:
+        type: string
+      paidAmount:
+        type: string
+      paidRatio:
+        type: number
+      title:
+        type: string
+      totalAmount:
+        type: string
+      unbilledAmount:
+        type: string
+    type: object
+  finance.InvoiceAllocation:
+    properties:
+      allocatedAmount:
+        type: string
+      createdAt:
+        type: string
+      id:
+        type: integer
+      invoiceCode:
+        type: string
+      invoiceDate:
+        type: string
+      invoiceId:
+        type: integer
+      invoiceNo:
+        type: string
+      invoiceTotal:
+        type: string
+      operatorId:
+        type: integer
+      remark:
+        type: string
+      requestId:
+        type: integer
+      requestNo:
+        type: string
+      sellerName:
+        type: string
+    type: object
+  finance.Page-finance_PaymentRecord:
+    properties:
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      records:
+        items:
+          $ref: '#/definitions/finance.PaymentRecord'
+        type: array
+      total:
+        type: integer
+    type: object
+  finance.Page-finance_PaymentRequest:
+    properties:
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      records:
+        items:
+          $ref: '#/definitions/finance.PaymentRequest'
+        type: array
+      total:
+        type: integer
+    type: object
+  finance.PaymentRecord:
+    properties:
+      amount:
+        type: string
+      bankAccountId:
+        type: integer
+      bankAccountName:
+        type: string
+      billNo:
+        type: string
+      bookkeepingStatus:
+        type: string
+      cashierId:
+        type: integer
+      cashierName:
+        type: string
+      companyId:
+        type: integer
+      confirmedAt:
+        type: string
+      confirmedBy:
+        type: integer
+      createdAt:
+        type: string
+      id:
+        type: integer
+      lockedAt:
+        type: string
+      maturityDate:
+        type: string
+      payDate:
+        type: string
+      payeeName:
+        type: string
+      paymentMethod:
+        type: string
+      receiptFileIds:
+        items:
+          type: integer
+        type: array
+      recordType:
+        type: string
+      remark:
+        type: string
+      requestId:
+        type: integer
+      requestNo:
+        type: string
+      reversalOfId:
+        type: integer
+    type: object
+  finance.PaymentRequest:
+    properties:
+      amount:
+        type: string
+      applicantId:
+        type: integer
+      applicantName:
+        type: string
+      attachmentFileIds:
+        items:
+          type: integer
+        type: array
+      auditStatus:
+        type: string
+      companyId:
+        type: integer
+      companyName:
+        description: Aggregated detail fields (populated on GetPaymentRequest)
+        type: string
+      contractBrief:
+        $ref: '#/definitions/finance.ContractRiskBrief'
+      contractId:
+        type: integer
+      contractNo:
+        type: string
+      createdAt:
+        type: string
+      currentInstanceId:
+        type: integer
+      deptId:
+        type: integer
+      deptName:
+        type: string
+      expenseTypeId:
+        type: integer
+      expenseTypeName:
+        type: string
+      id:
+        type: integer
+      invoiceAllocations:
+        items:
+          $ref: '#/definitions/finance.InvoiceAllocation'
+        type: array
+      invoiceStatus:
+        type: string
+      invoicedAmount:
+        type: string
+      isOverBudget:
+        type: boolean
+      overBudgetReason:
+        type: string
+      paidAmount:
+        type: string
+      partyId:
+        type: integer
+      payStatus:
+        type: string
+      payeeAccountSnapshot:
+        type: string
+      payeeBankSnapshot:
+        type: string
+      payeeNameSnapshot:
+        type: string
+      paymentRecords:
+        items:
+          $ref: '#/definitions/finance.PaymentRecord'
+        type: array
+      planId:
+        type: integer
+      purpose:
+        type: string
+      requestNo:
+        type: string
+      workflowInstance:
+        $ref: '#/definitions/workflow.Instance'
+    type: object
+  finance.paymentPageResponse:
+    properties:
+      code:
+        type: integer
+      data:
+        $ref: '#/definitions/finance.Page-finance_PaymentRequest'
+      message:
+        type: string
+    type: object
+  finance.paymentRecordsResponse:
+    properties:
+      code:
+        type: integer
+      data:
+        $ref: '#/definitions/finance.Page-finance_PaymentRecord'
+      message:
         type: string
     type: object
   grainintake.ApiEnvelope:
@@ -1065,6 +1298,56 @@ definitions:
       name:
         type: string
     type: object
+  mobile.Item:
+    properties:
+      amountFen:
+        type: integer
+      id:
+        type: integer
+      siteCode:
+        type: string
+      subtitle:
+        type: string
+      title:
+        type: string
+    type: object
+  mobile.Preferences:
+    properties:
+      moduleIds:
+        items:
+          type: string
+        type: array
+      primaryAction:
+        type: string
+    type: object
+  mobile.Queue:
+    properties:
+      available:
+        type: boolean
+      items:
+        items:
+          $ref: '#/definitions/mobile.Item'
+        type: array
+      moduleId:
+        type: string
+      total:
+        type: integer
+    type: object
+  mobile.Workspace:
+    properties:
+      queues:
+        items:
+          $ref: '#/definitions/mobile.Queue'
+        type: array
+    type: object
+  mobile.envelope:
+    properties:
+      code:
+        type: integer
+      data: {}
+      message:
+        type: string
+    type: object
   monitoring.CPU:
     properties:
       load1:
@@ -1646,6 +1929,40 @@ definitions:
         type: array
       total:
         $ref: '#/definitions/settlement.Summary'
+    type: object
+  settlement.Message:
+    properties:
+      category:
+        type: string
+      content:
+        type: string
+      id:
+        type: integer
+      isRead:
+        type: boolean
+      publishedAt:
+        type: string
+      source:
+        type: string
+      target:
+        type: string
+      title:
+        type: string
+    type: object
+  settlement.MessagePage:
+    properties:
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      records:
+        items:
+          $ref: '#/definitions/settlement.Message'
+        type: array
+      total:
+        type: integer
+      unreadCount:
+        type: integer
     type: object
   settlement.Party:
     properties:
@@ -3469,12 +3786,235 @@ definitions:
       reason:
         type: string
     type: object
+  workflow.Instance:
+    properties:
+      applicantId:
+        type: integer
+      bizId:
+        type: integer
+      bizType:
+        type: string
+      createTime:
+        type: string
+      currentStep:
+        type: integer
+      finishedAt:
+        type: string
+      flowDefId:
+        type: integer
+      flowVersion:
+        type: integer
+      id:
+        type: integer
+      nodeSnapshot:
+        items:
+          type: object
+        type: array
+      startedAt:
+        type: string
+      status:
+        type: string
+      tasks:
+        items:
+          $ref: '#/definitions/workflow.Task'
+        type: array
+      updateTime:
+        type: string
+    type: object
+  workflow.Task:
+    properties:
+      actedAt:
+        type: string
+      assigneeId:
+        type: integer
+      assigneeName:
+        type: string
+      comment:
+        type: string
+      createTime:
+        type: string
+      id:
+        type: integer
+      instanceId:
+        type: integer
+      nodeName:
+        type: string
+      status:
+        type: string
+      stepOrder:
+        type: integer
+    type: object
 info:
   contact: {}
   description: Go backend migration platform API.
   title: Base Go API
   version: 0.1.0
 paths:
+  /api/v1/app/me/preferences:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/mobile.envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/mobile.Preferences'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 当前员工应用偏好（未设置时 moduleIds 为 null）
+      tags:
+      - APP
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: 有序模块数组（允许空数组），首选操作为可用模块 ID 或 null
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/mobile.Preferences'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/mobile.envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/mobile.Preferences'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/mobile.envelope'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/mobile.envelope'
+      security:
+      - BearerAuth: []
+      summary: 保存当前员工常用模块及首选操作
+      tags:
+      - APP
+  /api/v1/app/messages:
+    get:
+      parameters:
+      - description: 分类，不传为全部
+        enum:
+        - business
+        - notice
+        - system
+        in: query
+        name: category
+        type: string
+      - description: 仅未读
+        in: query
+        name: unread
+        type: boolean
+      - description: 页码，默认 1
+        in: query
+        name: page
+        type: integer
+      - description: 每页 1 至 100 条，默认 20
+        in: query
+        name: pageSize
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/settlement.response'
+            - properties:
+                data:
+                  $ref: '#/definitions/settlement.MessagePage'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 当前身份消息及全部分类合计未读数
+      tags:
+      - APP 消息
+  /api/v1/app/messages/{source}/{id}/read:
+    post:
+      parameters:
+      - description: 消息来源
+        enum:
+        - notification
+        - announcement
+        - settlement
+        in: path
+        name: source
+        required: true
+        type: string
+      - description: 来源内的消息编号
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/settlement.response'
+            - properties:
+                data:
+                  $ref: '#/definitions/settlement.Message'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 查看消息详情并标记已读
+      tags:
+      - APP 消息
+  /api/v1/app/messages/read-all:
+    post:
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/settlement.response'
+            - properties:
+                data:
+                  additionalProperties:
+                    type: boolean
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 将当前身份全部分类可见消息标记为已读
+      tags:
+      - APP 消息
+  /api/v1/app/workspace:
+    get:
+      parameters:
+      - description: 仅过滤原粮队列，缺省为所有启用厂区
+        in: query
+        name: siteCode
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/mobile.envelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/mobile.Workspace'
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/mobile.envelope'
+      security:
+      - BearerAuth: []
+      summary: 员工岗位队列总数与前两条预览
+      tags:
+      - APP
   /api/v1/auth/login:
     post:
       consumes:
@@ -3537,7 +4077,7 @@ paths:
             $ref: '#/definitions/auth.errorResponseEnvelope'
       security:
       - BearerAuth: []
-      summary: 当前用户信息
+      summary: 当前用户信息及实时 APP 身份、绑定主体和可用模块
       tags:
       - 认证
   /api/v1/auth/menus:
@@ -3628,6 +4168,108 @@ paths:
       summary: 酒糟出库统计
       tags:
       - 酒糟统计
+  /api/v1/finance/payment-records:
+    get:
+      parameters:
+      - description: 按北京时间当月付款日过滤
+        in: query
+        name: currentMonth
+        type: boolean
+      - description: 公司
+        in: query
+        name: companyId
+        type: integer
+      - description: 申请
+        in: query
+        name: requestId
+        type: integer
+      - description: 资金账户
+        in: query
+        name: bankAccountId
+        type: integer
+      - description: 付款方式
+        in: query
+        name: paymentMethod
+        type: string
+      - description: 记账状态
+        in: query
+        name: bookkeepingStatus
+        type: string
+      - description: 页码
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数
+        in: query
+        name: pageSize
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/finance.paymentRecordsResponse'
+      security:
+      - BearerAuth: []
+      summary: 实付流水与红冲记录
+      tags:
+      - 业财一体化
+  /api/v1/finance/payment-requests:
+    get:
+      parameters:
+      - description: 仅当前登录人发起，默认按数据权限
+        in: query
+        name: mine
+        type: boolean
+      - description: 页码
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数
+        in: query
+        name: pageSize
+        type: integer
+      - description: 公司
+        in: query
+        name: companyId
+        type: integer
+      - description: 合同
+        in: query
+        name: contractId
+        type: integer
+      - description: 收款方
+        in: query
+        name: partyId
+        type: integer
+      - description: 审批状态
+        in: query
+        name: auditStatus
+        type: string
+      - description: 付款状态
+        in: query
+        name: payStatus
+        type: string
+      - description: 发票状态
+        in: query
+        name: invoiceStatus
+        type: string
+      - description: 超预算
+        in: query
+        name: isOverBudget
+        type: boolean
+      - description: 关键词
+        in: query
+        name: keyword
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/finance.paymentPageResponse'
+      security:
+      - BearerAuth: []
+      summary: 付款申请列表（可仅查本人）
+      tags:
+      - 业财一体化
   /api/v1/grain-intake/deduction-categories:
     get:
       responses:
@@ -3896,6 +4538,14 @@ paths:
         in: query
         name: stage
         type: string
+      - description: APP 岗位队列，仅启用厂区
+        enum:
+        - guard
+        - store
+        - lab
+        in: query
+        name: queue
+        type: string
       responses:
         "200":
           description: OK
@@ -4126,6 +4776,109 @@ paths:
       summary: 酒糟结算台账（过磅业务日及到账自然日）
       tags:
       - 酒糟结算
+  /api/v1/grain-settlement/messages:
+    get:
+      parameters:
+      - description: 分类，不传为全部
+        enum:
+        - business
+        - notice
+        - system
+        in: query
+        name: category
+        type: string
+      - description: 仅未读
+        in: query
+        name: unread
+        type: boolean
+      - description: 页码，默认 1
+        in: query
+        name: page
+        type: integer
+      - description: 每页 1 至 100 条，默认 20
+        in: query
+        name: pageSize
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/settlement.response'
+            - properties:
+                data:
+                  $ref: '#/definitions/settlement.MessagePage'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 当前身份消息及全部分类合计未读数
+      tags:
+      - APP 消息
+  /api/v1/grain-settlement/messages/{source}/{id}/read:
+    post:
+      parameters:
+      - description: 消息来源
+        enum:
+        - notification
+        - announcement
+        - settlement
+        in: path
+        name: source
+        required: true
+        type: string
+      - description: 来源内的消息编号
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/settlement.response'
+            - properties:
+                data:
+                  $ref: '#/definitions/settlement.Message'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 查看消息详情并标记已读
+      tags:
+      - APP 消息
+  /api/v1/grain-settlement/messages/events:
+    get:
+      produces:
+      - text/event-stream
+      responses:
+        "200":
+          description: ready/settlement/heartbeat
+          schema:
+            type: string
+      security:
+      - BearerAuth: []
+      summary: 当前酒糟客户消息变化提示 SSE
+      tags:
+      - APP 消息
+  /api/v1/grain-settlement/messages/read-all:
+    post:
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/settlement.response'
+            - properties:
+                data:
+                  additionalProperties:
+                    type: boolean
+                  type: object
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 将当前身份全部分类可见消息标记为已读
+      tags:
+      - APP 消息
   /api/v1/grain-settlement/proofs/{id}:
     get:
       parameters:

@@ -65,3 +65,16 @@ React Native Reusables 默认使用 shadcn/ui 变量名（`primary`、`card`、`
 1. **业务代码与 Shared/Business 组件**：只允许使用本规范的 Fluent 语义名（`brand`、`surface`、`foreground-secondary`、`danger` 等）。
 2. **主题 CSS 层只读别名**：在 `global.css` 中将 shadcn 变量以只读别名指向本规范变量（例如 `--primary: var(--brand)`、`--card: var(--surface)`、`--muted: var(--surface-secondary)`、`--destructive: var(--danger)`、`--popover: var(--surface-elevated)`），确保引入 RN Reusables 原始组件时开箱即用且视觉统一。
 3. 具体配置草案见 [`templates/global.css`](../templates/global.css) 与 [`templates/tailwind.config.js`](../templates/tailwind.config.js)。
+
+## 移动端 V1 品牌语义
+
+原生 SVG、图标与顶部组件使用 useThemeColors() 的成对令牌。两种主题的 navy 为 #0B192D，onNavy 为 #FFFFFF，onNavySecondary 为 #C6D5E3，champagne 为 #F3D28D。金色仅用于深底主操作和线描细节，金底文字使用 navy。正文沿用现有主题。
+
+| 图标语义 | 浅色 | 深色 |
+|---|---|---|
+| moduleFinance | #326AC8 | #91BEFF |
+| moduleSite | #138270 | #6FD6BF |
+| moduleSettlement | #B16A18 | #FFBE74 |
+| moduleStats | #7656C2 | #C3ABFF |
+
+同一应用在常用、最近、分组和编辑页复用 ModuleIcon。状态另配文字，图标颜色不承担状态区分。

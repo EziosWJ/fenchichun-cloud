@@ -1,18 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Lock, Server, User } from 'lucide-react-native';
-import { env } from '@/config/env';
+import { Lock, User } from 'lucide-react-native';
+
 import { brand } from '@/generated/branding/brand';
 import { useThemeColors } from '@/design-system';
 import { Button, Card, Input, Text } from '@/components/ui';
@@ -63,6 +56,7 @@ export default function LoginScreen() {
   }, [setValue]);
 
   const onSubmit = async (values: LoginFormValues) => {
+    if (isSubmitting) return;
     setSubmitError(null);
     clearNotice();
     try {
@@ -90,158 +84,114 @@ export default function LoginScreen() {
   };
 
   return (
-    <View className="flex-1 bg-background">
+    <View className="flex-1" style={{ backgroundColor: colors.navy }}>
       <StatusBar style="light" />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        className="flex-1"
-      >
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1">
         <ScrollView
           className="flex-1"
-          contentContainerClassName="flex-grow"
+          contentContainerClassName="flex-grow justify-center"
           bounces={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* 深蓝沉浸品牌头区 */}
-          <View className="relative overflow-hidden bg-brand pb-14">
-            <View
-              pointerEvents="none"
-              className="absolute -right-12 -top-10 h-44 w-44 rounded-full bg-brand-foreground/5"
-            />
-            <View
-              pointerEvents="none"
-              className="absolute -left-16 bottom-0 h-36 w-36 rounded-full border border-brand-foreground/10"
-            />
-
-            <SafeAreaView edges={['top']}>
-              <PageContainer maxWidth="form" className="pt-3">
-                <View className="flex-row justify-end">
-                  <Pressable
-                    onPress={handleOpenServerModal}
-                    accessibilityRole="button"
-                    accessibilityLabel="打开服务器地址设置"
-                    className="min-h-[36px] flex-row items-center gap-1.5 rounded-full bg-brand-foreground/15 px-3 py-1.5 active:bg-brand-foreground/25"
-                  >
-                    <Server size={14} color={colors.brandForeground} />
-                    <Text variant="caption" tone="brand-foreground" className="font-medium">
-                      服务设置
-                    </Text>
-                  </Pressable>
+          <SafeAreaView edges={['top', 'bottom']}>
+            <PageContainer maxWidth="form" className="py-8">
+              <View className="items-center gap-3 mb-6">
+                <View className="rounded-3xl overflow-hidden">
+                  <BrandLogo placement="app.login" background="dark" decorative />
                 </View>
-
-                <View className="mb-2 mt-6">
-                  <View className="flex-row items-center gap-4">
-                    <BrandLogo placement="app.login" background="dark" decorative />
-                    <View className="flex-1">
-                      <Text
-                        variant="caption"
-                        className="font-semibold tracking-widest text-brand-foreground/80"
-                      >
-                        {brand.brandName}
-                      </Text>
-                      <Text variant="title-lg" tone="brand-foreground" className="mt-0.5 font-bold">
-                        移动工作台
-                      </Text>
-                    </View>
-                  </View>
-                  <Text variant="body-sm" className="mt-3 text-brand-foreground/80">
-                    厂区作业、过磅台账与费用审批，一个账号通行
-                  </Text>
-                </View>
-              </PageContainer>
-            </SafeAreaView>
-          </View>
-
-          {/* 上浮白色登录卡 */}
-          <PageContainer maxWidth="form" className="-mt-8 flex-1 pb-6">
-            <Card className="gap-4 rounded-2xl p-5">
-              <View className="mb-1">
-                <Text variant="title-sm" className="font-semibold">
-                  账号登录
-                </Text>
-                <Text variant="caption" tone="secondary" className="mt-1">
-                  请使用公司分配的账号和密码
+                <Text
+                  variant="title-lg"
+                  className="font-bold tracking-widest"
+                  style={{ color: colors.onNavy }}
+                >
+                  {brand.brandName}
                 </Text>
               </View>
-
-              {notice ? (
-                <View className="rounded-xl border border-warning-border bg-warning-subtle px-4 py-3">
-                  <Text variant="body-sm" tone="warning" className="font-medium">
-                    {notice}
+              <Card className="gap-4 rounded-2xl p-5">
+                <View className="mb-1">
+                  <Text variant="title-sm" className="font-semibold">
+                    账号登录
                   </Text>
                 </View>
-              ) : null}
 
-              {submitError ? (
-                <View className="rounded-xl border border-danger-border bg-danger-subtle px-4 py-3">
-                  <Text variant="body-sm" tone="danger" className="font-medium">
-                    {submitError}
-                  </Text>
-                </View>
-              ) : null}
+                {notice ? (
+                  <View className="rounded-xl border border-warning-border bg-warning-subtle px-4 py-3">
+                    <Text variant="body-sm" tone="warning" className="font-medium">
+                      {notice}
+                    </Text>
+                  </View>
+                ) : null}
 
-              <Controller
-                control={control}
-                name="username"
-                render={({ field: { onChange, onBlur, value } }) => (
-                  <FormField label="账号" required error={errors.username?.message}>
-                    <Input
-                      placeholder="请输入账号"
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      returnKeyType="next"
-                      leftSlot={<User size={18} color={colors.foregroundTertiary} />}
-                      onBlur={onBlur}
-                      onChangeText={onChange}
-                      value={value}
-                      error={errors.username?.message ? ' ' : undefined}
-                    />
-                  </FormField>
-                )}
-              />
+                {submitError ? (
+                  <View className="rounded-xl border border-danger-border bg-danger-subtle px-4 py-3">
+                    <Text variant="body-sm" tone="danger" className="font-medium">
+                      {submitError}
+                    </Text>
+                  </View>
+                ) : null}
 
-              <Controller
-                control={control}
-                name="password"
-                render={({ field: { onChange, onBlur, value } }) => (
-                  <FormField label="登录密码" required error={errors.password?.message}>
-                    <Input
-                      placeholder="请输入密码"
-                      isPassword
-                      returnKeyType="done"
-                      leftSlot={<Lock size={18} color={colors.foregroundTertiary} />}
-                      onSubmitEditing={() => {
-                        void handleSubmit(onSubmit)();
-                      }}
-                      onBlur={onBlur}
-                      onChangeText={onChange}
-                      value={value}
-                      error={errors.password?.message ? ' ' : undefined}
-                    />
-                  </FormField>
-                )}
-              />
+                <Controller
+                  control={control}
+                  name="username"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <FormField label="账号" required error={errors.username?.message}>
+                      <Input
+                        accessibilityLabel="账号"
+                        placeholder="请输入账号"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        returnKeyType="next"
+                        leftSlot={<User size={18} color={colors.foregroundTertiary} />}
+                        onBlur={onBlur}
+                        onChangeText={onChange}
+                        value={value}
+                        error={errors.username?.message ? ' ' : undefined}
+                      />
+                    </FormField>
+                  )}
+                />
 
-              <Button
-                label="登录工作台"
-                loading={isSubmitting}
-                onPress={() => {
-                  void handleSubmit(onSubmit)();
-                }}
-                className="mt-1"
-              />
+                <Controller
+                  control={control}
+                  name="password"
+                  render={({ field: { onChange, onBlur, value } }) => (
+                    <FormField label="登录密码" required error={errors.password?.message}>
+                      <Input
+                        accessibilityLabel="登录密码"
+                        placeholder="请输入密码"
+                        isPassword
+                        returnKeyType="done"
+                        leftSlot={<Lock size={18} color={colors.foregroundTertiary} />}
+                        onSubmitEditing={() => {
+                          void handleSubmit(onSubmit)();
+                        }}
+                        onBlur={onBlur}
+                        onChangeText={onChange}
+                        value={value}
+                        error={errors.password?.message ? ' ' : undefined}
+                      />
+                    </FormField>
+                  )}
+                />
 
-              <Text variant="caption" tone="tertiary" className="pt-1 text-center">
-                忘记密码或开通岗位权限，请联系信息科管理员
-              </Text>
-            </Card>
+                <Button
+                  label="登录"
+                  loading={isSubmitting}
+                  onPress={() => {
+                    void handleSubmit(onSubmit)();
+                  }}
+                  className="mt-1"
+                />
 
-            <SafeAreaView edges={['bottom']} className="mt-auto items-center pt-8">
-              <Text variant="caption" tone="tertiary">
-                {brand.brandName} · 内部办公系统 · v{env.appVersion}
-              </Text>
-            </SafeAreaView>
-          </PageContainer>
+                <Button
+                  variant="ghost"
+                  label="服务器设置"
+                  disabled={isSubmitting}
+                  onPress={handleOpenServerModal}
+                />
+              </Card>
+            </PageContainer>
+          </SafeAreaView>
         </ScrollView>
       </KeyboardAvoidingView>
 
@@ -249,7 +199,7 @@ export default function LoginScreen() {
       <Modal
         visible={serverPanelOpen}
         transparent
-        animationType="fade"
+        animationType="none"
         onRequestClose={() => setServerPanelOpen(false)}
       >
         <View className="flex-1 items-center justify-center bg-foreground/40 px-4">
@@ -258,7 +208,7 @@ export default function LoginScreen() {
               服务器地址设置
             </Text>
             <Text variant="body-sm" tone="secondary" className="mt-1">
-              真机调试请填写电脑局域网 IP；切换服务器会自动清理旧会话。
+              切换服务器会自动清理旧会话。
             </Text>
 
             <View className="mt-4">
@@ -275,11 +225,7 @@ export default function LoginScreen() {
 
             <View className="mt-5 flex-row gap-3">
               <View className="flex-1">
-                <Button
-                  label="取消"
-                  variant="secondary"
-                  onPress={() => setServerPanelOpen(false)}
-                />
+                <Button label="取消" variant="secondary" onPress={() => setServerPanelOpen(false)} />
               </View>
               <View className="flex-1">
                 <Button label="保存配置" variant="primary" onPress={handleSaveServer} />

@@ -1,0 +1,2838 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  />
+  <title>汾池春酒业 · 移动端交互评审</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #e7ebee;
+      color: #182c43;
+      font:
+        15px/1.5 Arial,
+        "PingFang SC",
+        "Microsoft YaHei",
+        "Noto Sans CJK SC",
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+    }
+    button {
+      border: 0;
+      background: none;
+      padding: 0;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 40px;
+    }
+    button:active {
+      transform: scale(0.97);
+    }
+    svg {
+      width: 21px;
+      height: 21px;
+      flex: none;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h2 {
+      font-size: 21px;
+    }
+    h3 {
+      font-size: 17px;
+    }
+    small,
+    .muted {
+      font-size: 13px;
+      color: var(--muted, #637389);
+    }
+    small {
+      display: block;
+      margin-top: 3px;
+    }
+    b,
+    strong {
+      font-weight: 650;
+    }
+    main {
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(32px, 6vw, 110px);
+      padding: 18px 28px;
+    }
+    aside {
+      width: 236px;
+      max-height: 94dvh;
+      overflow: auto;
+      scrollbar-width: none;
+    }
+    .brand,
+    .row,
+    .line,
+    header,
+    .tabs,
+    nav,
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand img {
+      width: 48px;
+      border-radius: 13px;
+    }
+    .brand h2 {
+      letter-spacing: 2px;
+    }
+    .group {
+      font-size: 12px;
+      letter-spacing: 2px;
+      color: #64758a;
+      margin: 20px 10px 6px;
+    }
+    .menu button {
+      width: 100%;
+      justify-content: start;
+      padding: 0 14px;
+      border-radius: 10px;
+      gap: 16px;
+      font-size: 14px;
+    }
+    .menu span {
+      font: 12px Arial;
+      opacity: 0.72;
+    }
+    .menu button:hover {
+      background: #dce2e8;
+    }
+    .menu button.active {
+      background: #122c46;
+      color: white;
+    }
+    .active span {
+      color: #ffdb94;
+    }
+    .guide {
+      width: 224px;
+    }
+    .guide h2 {
+      font-size: 27px;
+      margin: 12px 0;
+    }
+    .guide p {
+      color: #52637a;
+      line-height: 1.9;
+    }
+    .guide hr {
+      border: 0;
+      border-top: 1px solid #cad2da;
+      margin: 24px 0;
+    }
+    .guide button {
+      font-size: 14px;
+      gap: 10px;
+    }
+    .toolbar {
+      display: none;
+    }
+    #phone {
+      --bg: #f5f6f5;
+      --paper: white;
+      --ink: #16283e;
+      --muted: #667589;
+      --blue: #1b4965;
+      --rule: #e8ebee;
+      --tint: #e8f1f8;
+      --red: #b74130;
+      --green: #15725c;
+      background: var(--bg);
+      color: var(--ink);
+      width: 408px;
+      height: min(850px, 94dvh);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-radius: 40px;
+      box-shadow:
+        0 0 0 7px #102236,
+        0 0 0 9px #7b8793,
+        0 30px 65px #14293f35;
+    }
+    #phone.dark {
+      --bg: #101821;
+      --paper: #192636;
+      --ink: #edf2f6;
+      --muted: #aab9c9;
+      --rule: #2b394a;
+      --tint: #29415a;
+      --blue: #a8d7ff;
+      --red: #ff9a89;
+      --green: #70dbb5;
+      color-scheme: dark;
+    }
+    #screen {
+      overflow: auto;
+      scrollbar-width: none;
+      flex: 1;
+      padding-bottom: 12px;
+      animation: appear 0.24s ease-out;
+    }
+    .status {
+      padding: 12px 26px 5px;
+      font: bold 14px Arial;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--paper);
+    }
+    .status svg {
+      width: 17px;
+      height: 17px;
+    }
+    .status svg:last-child {
+      width: 23px;
+      height: 21px;
+    }
+    .grow {
+      flex: 1;
+      min-width: 0;
+    }
+    .navy {
+      background: #0c233e;
+      color: #fff;
+    }
+    .hero {
+      position: relative;
+      isolation: isolate;
+      background: linear-gradient(120deg, #0c233e, #153b5b);
+      padding: 8px 20px 30px;
+      color: white;
+      overflow: hidden;
+    }
+    .hero small,
+    .navy small {
+      color: #c6d5e3;
+    }
+    .hero .art {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: 70%;
+      height: auto;
+      z-index: -1;
+      opacity: 0.53;
+    }
+    .hero .line {
+      justify-content: space-between;
+    }
+    .hero h2 {
+      font-size: 19px;
+    }
+    .hero .lead {
+      margin-top: 24px;
+      font-size: 14px;
+      color: #dfe8f1;
+    }
+    .amount {
+      font: 600 32px/1.3 Arial;
+      letter-spacing: -0.5px;
+    }
+    .hero .amount {
+      font-size: 35px;
+    }
+    .gold {
+      color: #f3d28d;
+    }
+    .hero .cta {
+      background: #f3d28d;
+      color: #14283e;
+      padding: 0 15px;
+      border-radius: 10px;
+      font-weight: bold;
+    }
+    .bell {
+      position: relative;
+      width: 40px;
+    }
+    .dot {
+      background: #e35343;
+      border: 2px solid #102e49;
+      position: absolute;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      top: 6px;
+      right: 7px;
+    }
+    section {
+      margin: 12px 14px 0;
+      padding: 6px 16px;
+      background: var(--paper);
+      border-radius: 16px;
+    }
+    .hero + section {
+      margin-top: -14px;
+      position: relative;
+    }
+    .heading,
+    header,
+    .spread {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .heading {
+      min-height: 48px;
+    }
+    .text {
+      font-size: 13px;
+      color: var(--blue);
+      font-weight: 500;
+    }
+    .text svg,
+    .row > svg:last-child,
+    .heading svg {
+      width: 16px;
+    }
+    .row {
+      min-height: 68px;
+      width: 100%;
+      text-align: left;
+      justify-content: flex-start;
+      padding: 10px 0;
+    }
+    .row + .row {
+      border-top: 1px solid var(--rule);
+    }
+    .row b {
+      font-size: 15px;
+    }
+    .row > svg:last-child {
+      color: var(--muted);
+    }
+    .row strong {
+      text-align: right;
+      white-space: nowrap;
+    }
+    .tile,
+    .avatar {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 42px;
+      height: 42px;
+      border-radius: 13px;
+      background: color-mix(in srgb, var(--c) 12%, var(--paper));
+      color: var(--c);
+    }
+    .dark .tile {
+      color: color-mix(in srgb, var(--c), white 45%);
+    }
+    .tile svg {
+      width: 24px;
+      height: 24px;
+    }
+    .avatar {
+      background: #f8e6bc;
+      color: #634525;
+      border-radius: 50%;
+      font-size: 18px;
+      font-weight: bold;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 15px 0;
+      padding: 8px 0 12px;
+      margin: 0 -8px;
+    }
+    .grid button {
+      flex-direction: column;
+      justify-content: flex-start;
+      font-size: 13px;
+      gap: 7px;
+    }
+    .metrics {
+      display: flex;
+      padding: 12px 0;
+    }
+    .metrics button {
+      flex: 1;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .metrics button + button {
+      border-left: 1px solid var(--rule);
+    }
+    .metrics b {
+      font-size: 18px;
+      color: var(--ink);
+    }
+    nav {
+      background: var(--paper);
+      border-top: 1px solid var(--rule);
+      padding: 7px 0 max(12px, env(safe-area-inset-bottom));
+    }
+    nav button {
+      flex: 1;
+      flex-direction: column;
+      gap: 2px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    nav span {
+      display: grid;
+      place-items: center;
+      width: 52px;
+      height: 30px;
+      border-radius: 20px;
+    }
+    nav .selected {
+      font-weight: bold;
+      color: var(--blue);
+    }
+    nav .selected span,
+    .selected.tab {
+      background: var(--tint);
+      color: var(--blue);
+    }
+    header {
+      background: var(--paper);
+      padding: 4px 18px 12px;
+    }
+    header h2 {
+      flex: 1;
+    }
+    header button {
+      min-width: 34px;
+    }
+    .tabs {
+      gap: 4px;
+      padding: 8px 12px;
+      background: var(--paper);
+    }
+    .tab {
+      flex: 1;
+      border-radius: 10px;
+      font-size: 14px;
+    }
+    .selected.tab {
+      font-weight: bold;
+    }
+    .primary,
+    .secondary {
+      background: #1b4965;
+      color: white;
+      border-radius: 12px;
+      min-height: 48px;
+      font-weight: bold;
+      width: 100%;
+      margin: 8px 0;
+    }
+    .secondary {
+      background: var(--tint);
+      color: var(--blue);
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .pad {
+      padding: 16px;
+    }
+    .bottom {
+      background: var(--paper);
+      padding: 8px 18px;
+      border-top: 1px solid var(--rule);
+    }
+    input,
+    select {
+      max-width: 100%;
+      border: none;
+      background: var(--bg);
+      padding: 12px;
+      border-radius: 10px;
+      width: 100%;
+    }
+    .search {
+      display: flex;
+      align-items: center;
+      margin: 0 16px 12px;
+      background: var(--bg);
+      padding-left: 12px;
+      border-radius: 12px;
+      color: var(--muted);
+    }
+    .search input {
+      color: var(--ink);
+    }
+    .danger {
+      color: var(--red);
+    }
+    .ok {
+      color: var(--green);
+    }
+    .center {
+      text-align: center;
+      padding: 28px 10px;
+    }
+    .empty {
+      padding: 36px 8px;
+      text-align: center;
+      color: var(--muted);
+    }
+    .shade {
+      position: absolute;
+      inset: 0;
+      background: #06152977;
+      display: flex;
+      align-items: end;
+      z-index: 4;
+    }
+    .sheet {
+      background: var(--paper);
+      width: 100%;
+      padding: 18px 20px 28px;
+      border-radius: 22px 22px 0 0;
+      max-height: 86%;
+      overflow: auto;
+      animation: appear 0.2s;
+    }
+    .sheet p {
+      margin: 16px 0;
+      white-space: pre-line;
+    }
+    .login {
+      text-align: center;
+      padding: 44px 26px 32px;
+    }
+    .login img {
+      width: 102px;
+      border-radius: 24px;
+    }
+    .login h1 {
+      letter-spacing: 5px;
+      font-size: 26px;
+      margin: 12px 0 22px;
+    }
+    .login section {
+      margin: 0;
+      padding: 22px;
+      color: var(--ink);
+      text-align: left;
+    }
+    .login input,
+    .login select,
+    .sheet input {
+      margin: 8px 0;
+    }
+    .login h3 {
+      margin-bottom: 10px;
+    }
+    .check {
+      width: 23px;
+      height: 23px;
+      border-radius: 7px;
+      border: 1px solid var(--muted);
+      display: grid;
+      place-items: center;
+    }
+    .checked {
+      color: white;
+      background: #1b4965;
+    }
+    .checked svg {
+      width: 17px;
+    }
+    .sheet button + input {
+      margin-top: 8px;
+    }
+    .loading {
+      height: 110px;
+      background: var(--tint);
+      animation: pulse 0.75s infinite alternate;
+      border-radius: 12px;
+      margin: 16px;
+    }
+    .badge {
+      background: var(--tint);
+      color: var(--blue);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 12px;
+    }
+    @keyframes appear {
+      from {
+        opacity: 0.5;
+        transform: translateY(5px);
+      }
+    }
+    @keyframes pulse {
+      to {
+        opacity: 0.4;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+    @media (max-width: 1080px) {
+      .guide {
+        display: none;
+      }
+    }
+    @media (max-width: 760px) {
+      main {
+        display: block;
+        padding: 0;
+      }
+      aside,
+      .status {
+        display: none;
+      }
+      .toolbar {
+        display: flex;
+        background: #091a2c;
+        color: #ebd9ad;
+        padding: 0 12px;
+        gap: 8px;
+        height: 44px;
+        font-size: 13px;
+      }
+      .toolbar select {
+        flex: 1;
+        width: 0;
+        color: white;
+        background: #17314b;
+        padding: 5px;
+      }
+      .toolbar button {
+        min-width: 32px;
+      }
+      #phone {
+        width: 100%;
+        height: calc(100dvh - 44px);
+        border-radius: 0;
+        box-shadow: none;
+      }
+      .hero,
+      header {
+        padding-top: 14px;
+      }
+    }
+    @media (max-width: 370px) {
+      section {
+        margin-inline: 8px;
+        padding-inline: 10px;
+      }
+      .hero {
+        padding-inline: 14px;
+      }
+      .row {
+        gap: 7px;
+      }
+      .row b,
+      .row strong {
+        font-size: 14px;
+      }
+      .grid button {
+        font-size: 12px;
+      }
+      .hero .amount {
+        font-size: 28px;
+      }
+    }
+  </style>
+  <body>
+    <div id="sprites" hidden>
+      <svg>
+        <symbol
+          id="iClipboardCheck"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-clipboard-check"
+          aria-hidden="true"
+        >
+          <rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect>
+          <path
+            d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"
+          ></path>
+          <path d="m9 14 2 2 4-4"></path>
+        </symbol>
+        <symbol
+          id="iWallet"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-wallet"
+          aria-hidden="true"
+        >
+          <path
+            d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"
+          ></path>
+          <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path>
+        </symbol>
+        <symbol
+          id="iReceiptText"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-receipt-text"
+          aria-hidden="true"
+        >
+          <path
+            d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"
+          ></path>
+          <path d="M14 8H8"></path>
+          <path d="M16 12H8"></path>
+          <path d="M13 16H8"></path>
+        </symbol>
+        <symbol
+          id="iQrCode"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-qr-code"
+          aria-hidden="true"
+        >
+          <rect width="5" height="5" x="3" y="3" rx="1"></rect>
+          <rect width="5" height="5" x="16" y="3" rx="1"></rect>
+          <rect width="5" height="5" x="3" y="16" rx="1"></rect>
+          <path d="M21 16h-3a2 2 0 0 0-2 2v3"></path>
+          <path d="M21 21v.01"></path>
+          <path d="M12 7v3a2 2 0 0 1-2 2H7"></path>
+          <path d="M3 12h.01"></path>
+          <path d="M12 3h.01"></path>
+          <path d="M12 16v.01"></path>
+          <path d="M16 12h1"></path>
+          <path d="M21 12v.01"></path>
+          <path d="M12 21v-1"></path>
+        </symbol>
+        <symbol
+          id="iChartPie"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-chart-pie"
+          aria-hidden="true"
+        >
+          <path
+            d="M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z"
+          ></path>
+          <path d="M21.21 15.89A10 10 0 1 1 8 2.83"></path>
+        </symbol>
+        <symbol
+          id="iTruck"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-truck"
+          aria-hidden="true"
+        >
+          <path
+            d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"
+          ></path>
+          <path d="M15 18H9"></path>
+          <path
+            d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"
+          ></path>
+          <circle cx="17" cy="18" r="2"></circle>
+          <circle cx="7" cy="18" r="2"></circle>
+        </symbol>
+        <symbol
+          id="iFlaskConical"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-flask-conical"
+          aria-hidden="true"
+        >
+          <path
+            d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"
+          ></path>
+          <path d="M6.453 15h11.094"></path>
+          <path d="M8.5 2h7"></path>
+        </symbol>
+        <symbol
+          id="iShieldCheck"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-shield-check"
+          aria-hidden="true"
+        >
+          <path
+            d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+          ></path>
+          <path d="m9 12 2 2 4-4"></path>
+        </symbol>
+        <symbol
+          id="iScale"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-scale"
+          aria-hidden="true"
+        >
+          <path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path>
+          <path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path>
+          <path d="M7 21h10"></path>
+          <path d="M12 3v18"></path>
+          <path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"></path>
+        </symbol>
+        <symbol
+          id="iFileCheck2"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-file-check2 lucide-file-check-2"
+          aria-hidden="true"
+        >
+          <path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"></path>
+          <path d="M14 2v4a2 2 0 0 0 2 2h4"></path>
+          <path d="m3 15 2 2 4-4"></path>
+        </symbol>
+        <symbol
+          id="iWheat"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-wheat"
+          aria-hidden="true"
+        >
+          <path d="M2 22 16 8"></path>
+          <path
+            d="M3.47 12.53 5 11l1.53 1.53a3.5 3.5 0 0 1 0 4.94L5 19l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"
+          ></path>
+          <path
+            d="M7.47 8.53 9 7l1.53 1.53a3.5 3.5 0 0 1 0 4.94L9 15l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"
+          ></path>
+          <path
+            d="M11.47 4.53 13 3l1.53 1.53a3.5 3.5 0 0 1 0 4.94L13 11l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"
+          ></path>
+          <path d="M20 2h2v2a4 4 0 0 1-4 4h-2V6a4 4 0 0 1 4-4Z"></path>
+          <path
+            d="M11.47 17.47 13 19l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L5 19l1.53-1.53a3.5 3.5 0 0 1 4.94 0Z"
+          ></path>
+          <path
+            d="M15.47 13.47 17 15l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L9 15l1.53-1.53a3.5 3.5 0 0 1 4.94 0Z"
+          ></path>
+          <path
+            d="M19.47 9.47 21 11l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L13 11l1.53-1.53a3.5 3.5 0 0 1 4.94 0Z"
+          ></path>
+        </symbol>
+        <symbol
+          id="iLayers"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-layers"
+          aria-hidden="true"
+        >
+          <path
+            d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"
+          ></path>
+          <path
+            d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"
+          ></path>
+          <path
+            d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"
+          ></path>
+        </symbol>
+        <symbol
+          id="iPackage"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-package"
+          aria-hidden="true"
+        >
+          <path
+            d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"
+          ></path>
+          <path d="M12 22V12"></path>
+          <polyline points="3.29 7 12 12 20.71 7"></polyline>
+          <path d="m7.5 4.27 9 5.15"></path>
+        </symbol>
+        <symbol
+          id="iChartColumn"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-chart-column"
+          aria-hidden="true"
+        >
+          <path d="M3 3v16a2 2 0 0 0 2 2h16"></path>
+          <path d="M18 17V9"></path>
+          <path d="M13 17V5"></path>
+          <path d="M8 17v-3"></path>
+        </symbol>
+        <symbol
+          id="iChevronRight"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-chevron-right"
+          aria-hidden="true"
+        >
+          <path d="m9 18 6-6-6-6"></path>
+        </symbol>
+        <symbol
+          id="iChevronLeft"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-chevron-left"
+          aria-hidden="true"
+        >
+          <path d="m15 18-6-6 6-6"></path>
+        </symbol>
+        <symbol
+          id="iHouse"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-house"
+          aria-hidden="true"
+        >
+          <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path>
+          <path
+            d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+          ></path>
+        </symbol>
+        <symbol
+          id="iUserRound"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-user-round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="8" r="5"></circle>
+          <path d="M20 21a8 8 0 0 0-16 0"></path>
+        </symbol>
+        <symbol
+          id="iPanelsTopLeft"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-panels-top-left"
+          aria-hidden="true"
+        >
+          <rect width="18" height="18" x="3" y="3" rx="2"></rect>
+          <path d="M3 9h18"></path>
+          <path d="M9 21V9"></path>
+        </symbol>
+        <symbol
+          id="iLayoutGrid"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-layout-grid"
+          aria-hidden="true"
+        >
+          <rect width="7" height="7" x="3" y="3" rx="1"></rect>
+          <rect width="7" height="7" x="14" y="3" rx="1"></rect>
+          <rect width="7" height="7" x="14" y="14" rx="1"></rect>
+          <rect width="7" height="7" x="3" y="14" rx="1"></rect>
+        </symbol>
+        <symbol
+          id="iBell"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-bell"
+          aria-hidden="true"
+        >
+          <path d="M10.268 21a2 2 0 0 0 3.464 0"></path>
+          <path
+            d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"
+          ></path>
+        </symbol>
+        <symbol
+          id="iSearch"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-search"
+          aria-hidden="true"
+        >
+          <path d="m21 21-4.34-4.34"></path>
+          <circle cx="11" cy="11" r="8"></circle>
+        </symbol>
+        <symbol
+          id="iArrowUp"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-arrow-up"
+          aria-hidden="true"
+        >
+          <path d="m5 12 7-7 7 7"></path>
+          <path d="M12 19V5"></path>
+        </symbol>
+        <symbol
+          id="iMinusCircle"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-circle-minus"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="M8 12h8"></path>
+        </symbol>
+        <symbol
+          id="iPlusCircle"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-circle-plus"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="M8 12h8"></path>
+          <path d="M12 8v8"></path>
+        </symbol>
+        <symbol
+          id="iCheck"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-check"
+          aria-hidden="true"
+        >
+          <path d="M20 6 9 17l-5-5"></path>
+        </symbol>
+        <symbol
+          id="iCheckCircle"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-circle-check-big"
+          aria-hidden="true"
+        >
+          <path d="M21.801 10A10 10 0 1 1 17 3.335"></path>
+          <path d="m9 11 3 3L22 4"></path>
+        </symbol>
+        <symbol
+          id="iImagePlus"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-image-plus"
+          aria-hidden="true"
+        >
+          <path d="M16 5h6"></path>
+          <path d="M19 2v6"></path>
+          <path
+            d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"
+          ></path>
+          <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path>
+          <circle cx="9" cy="9" r="2"></circle>
+        </symbol>
+        <symbol
+          id="iPlus"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-plus"
+          aria-hidden="true"
+        >
+          <path d="M5 12h14"></path>
+          <path d="M12 5v14"></path>
+        </symbol>
+        <symbol
+          id="iMegaphone"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-megaphone"
+          aria-hidden="true"
+        >
+          <path
+            d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
+          ></path>
+          <path
+            d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"
+          ></path>
+          <path d="M8 6v8"></path>
+        </symbol>
+        <symbol
+          id="iBuilding2"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-building2 lucide-building-2"
+          aria-hidden="true"
+        >
+          <path d="M10 12h4"></path>
+          <path d="M10 8h4"></path>
+          <path d="M14 21v-3a2 2 0 0 0-4 0v3"></path>
+          <path
+            d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2"
+          ></path>
+          <path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"></path>
+        </symbol>
+        <symbol
+          id="iBadgeCheck"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-badge-check"
+          aria-hidden="true"
+        >
+          <path
+            d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"
+          ></path>
+          <path d="m9 12 2 2 4-4"></path>
+        </symbol>
+        <symbol
+          id="iFilePenLine"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-file-pen-line"
+          aria-hidden="true"
+        >
+          <path
+            d="m18 5-2.414-2.414A2 2 0 0 0 14.172 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2"
+          ></path>
+          <path
+            d="M21.378 12.626a1 1 0 0 0-3.004-3.004l-4.01 4.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"
+          ></path>
+          <path d="M8 18h1"></path>
+        </symbol>
+        <symbol
+          id="iLockKeyhole"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-lock-keyhole"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="16" r="1"></circle>
+          <rect x="3" y="10" width="18" height="12" rx="2"></rect>
+          <path d="M7 10V7a5 5 0 0 1 10 0v3"></path>
+        </symbol>
+        <symbol
+          id="iSunMoon"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-sun-moon"
+          aria-hidden="true"
+        >
+          <path d="M12 2v2"></path>
+          <path
+            d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715"
+          ></path>
+          <path d="M16 12a4 4 0 0 0-4-4"></path>
+          <path d="m19 5-1.256 1.256"></path>
+          <path d="M20 12h2"></path>
+        </symbol>
+        <symbol
+          id="iInfo"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-info"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="M12 16v-4"></path>
+          <path d="M12 8h.01"></path>
+        </symbol>
+        <symbol
+          id="iSettings2"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-settings2 lucide-settings-2"
+          aria-hidden="true"
+        >
+          <path d="M14 17H5"></path>
+          <path d="M19 7h-9"></path>
+          <circle cx="17" cy="17" r="3"></circle>
+          <circle cx="7" cy="7" r="3"></circle>
+        </symbol>
+        <symbol
+          id="iFlower2"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-flower2 lucide-flower-2"
+          aria-hidden="true"
+        >
+          <path
+            d="M12 5a3 3 0 1 1 3 3m-3-3a3 3 0 1 0-3 3m3-3v1M9 8a3 3 0 1 0 3 3M9 8h1m5 0a3 3 0 1 1-3 3m3-3h-1m-2 3v-1"
+          ></path>
+          <circle cx="12" cy="8" r="2"></circle>
+          <path d="M12 10v12"></path>
+          <path d="M12 22c4.2 0 7-1.667 7-5-4.2 0-7 1.667-7 5Z"></path>
+          <path d="M12 22c-4.2 0-7-1.667-7-5 4.2 0 7 1.667 7 5Z"></path>
+        </symbol>
+        <symbol
+          id="iMountain"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-mountain"
+          aria-hidden="true"
+        >
+          <path d="m8 3 4 8 5-5 5 15H2L8 3z"></path>
+        </symbol>
+        <symbol
+          id="iMonitor"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-monitor"
+          aria-hidden="true"
+        >
+          <rect width="20" height="14" x="2" y="3" rx="2"></rect>
+          <line x1="8" x2="16" y1="21" y2="21"></line>
+          <line x1="12" x2="12" y1="17" y2="21"></line>
+        </symbol>
+        <symbol
+          id="iSun"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-sun"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2"></path>
+          <path d="M12 20v2"></path>
+          <path d="m4.93 4.93 1.41 1.41"></path>
+          <path d="m17.66 17.66 1.41 1.41"></path>
+          <path d="M2 12h2"></path>
+          <path d="M20 12h2"></path>
+          <path d="m6.34 17.66-1.41 1.41"></path>
+          <path d="m19.07 4.93-1.41 1.41"></path>
+        </symbol>
+        <symbol
+          id="iMoon"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-moon"
+          aria-hidden="true"
+        >
+          <path
+            d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
+          ></path>
+        </symbol>
+        <symbol
+          id="iSignal"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-signal"
+          aria-hidden="true"
+        >
+          <path d="M2 20h.01"></path>
+          <path d="M7 20v-4"></path>
+          <path d="M12 20v-8"></path>
+          <path d="M17 20V8"></path>
+          <path d="M22 4v16"></path>
+        </symbol>
+        <symbol
+          id="iWifi"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-wifi"
+          aria-hidden="true"
+        >
+          <path d="M12 20h.01"></path>
+          <path d="M2 8.82a15 15 0 0 1 20 0"></path>
+          <path d="M5 12.859a10 10 0 0 1 14 0"></path>
+          <path d="M8.5 16.429a5 5 0 0 1 7 0"></path>
+        </symbol>
+        <symbol
+          id="iBatteryFull"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-battery-full"
+          aria-hidden="true"
+        >
+          <path d="M10 10v4"></path>
+          <path d="M14 10v4"></path>
+          <path d="M22 14v-4"></path>
+          <path d="M6 10v4"></path>
+          <rect x="2" y="6" width="16" height="12" rx="2"></rect>
+        </symbol>
+        <symbol
+          id="iUsers"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-users"
+          aria-hidden="true"
+        >
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+          <path d="M16 3.128a4 4 0 0 1 0 7.744"></path>
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+          <circle cx="9" cy="7" r="4"></circle>
+        </symbol>
+        <symbol
+          id="iRotateCcw"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.85"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-rotate-ccw"
+          aria-hidden="true"
+        >
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+          <path d="M3 3v5h5"></path>
+        </symbol>
+      </svg>
+    </div>
+    <div class="toolbar"></div>
+    <main>
+      <aside></aside>
+      <div id="phone"></div>
+      <div class="guide"></div>
+    </main>
+    <script>
+      const $ = (s) => document.querySelector(s),
+        logo = "../../../branding/originals/app-navy-gold.png";
+      const pages = [
+        "老板工作台",
+        "财务工作台",
+        "门卫工作台",
+        "库管工作台",
+        "应用中心",
+        "员工个人中心",
+        "消息中心",
+        "常用应用管理",
+        "客户首页",
+        "酒糟账单",
+        "提交付款凭证",
+        "客户个人中心",
+        "登录",
+      ];
+      const tips = [
+        "点开两笔审批并逐笔处理，查看资金与欠票如何上移。",
+        "查看待确认的酒糟收款，或进入常用财务工具。",
+        "直接进入出厂核验，查看等待核验的车牌。",
+        "登记新到车辆，或继续办理在场车辆的业务。",
+        "搜索“粮食”，再清空搜索，检查最近使用。",
+        "查看角色、付款草稿和外观设置。",
+        "切换消息分类，查看未读，尝试全部已读。",
+        "调整常用顺序，保存后回到工作台。",
+        "查看逾期部分，点击去结算选择磅单。",
+        "勾选整车并确认金额，或查看历史付款。",
+        "添加模拟凭证，提交后查看记录并尝试撤回。",
+        "查看绑定主体和账号设置。",
+        "选择演示账号体验登录分流，仅使用模拟信息。",
+      ];
+      const names = [
+          "周明远",
+          "李文静",
+          "赵建国",
+          "王建军",
+          "刘晓敏",
+          "晋禾饲料有限公司",
+        ],
+        roles = ["总经理", "财务会计", "门卫", "库管", "化验员", "酒糟客户"];
+      const groups = ["审批与财务", "厂区作业", "过磅与结算", "经营统计"],
+        colors = ["#326ac8", "#138270", "#b16a18", "#7656c2"];
+      const apps = [
+        "审批中心",
+        "付款申请",
+        "出纳流水",
+        "扫码录票",
+        "资金概览",
+        "原粮入厂",
+        "原粮化验",
+        "出厂核验",
+        "过磅单查询",
+        "酒糟结算",
+        "粮食统计",
+        "木片统计",
+        "酒曲统计",
+        "酒糟统计",
+      ];
+      const icons = [
+        "ClipboardCheck",
+        "Wallet",
+        "ReceiptText",
+        "QrCode",
+        "ChartPie",
+        "Truck",
+        "FlaskConical",
+        "ShieldCheck",
+        "Scale",
+        "FileCheck2",
+        "Wheat",
+        "Layers",
+        "Package",
+        "ChartColumn",
+      ];
+      const desc = [
+        "风控审批",
+        "采购费用付款",
+        "出纳与实付流水",
+        "发票建档",
+        "资金与欠票概览",
+        "库管登记卸粮",
+        "化验员检验",
+        "门卫放行",
+        "车牌磅单",
+        "客户收款",
+        "原粮出入库",
+        "燃料入库",
+        "曲料出入库",
+        "出库客户",
+      ];
+      const access = [
+        [0, 1, 4, 8],
+        [1, 2, 3, 4, 8, 9, 10, 11, 12, 13],
+        [7, 8],
+        [5, 8],
+        [6, 8],
+        [],
+        apps.map((_, i) => i),
+      ];
+      names.push("陈嘉宁");
+      roles.push("管理员");
+      const defaults = [
+        [0, 4, 1, 8],
+        [9, 2, 3, 1],
+        [7, 8],
+        [5, 8],
+        [6, 8],
+        [],
+        [0, 1, 5, 8],
+      ];
+      const fav = defaults.map((x) => x.slice()),
+        recent = access.map((x) => x.slice(-4).reverse()),
+        read = access.map(() => new Set());
+      let draftPrimary = 5,
+        role = 0,
+        page = 0,
+        dark = false,
+        theme = "浅色",
+        draft = [],
+        query = "",
+        tab = 0,
+        unread = false,
+        filter = 0,
+        scenario = 0,
+        primary = 5;
+      const approvals = [
+        ["晋中丰源粮贸有限公司", "原粮采购 · 王建军", "86,400.00"],
+        ["汾阳华盛包装厂", "包装材料 · 李文静", "12,680.00"],
+      ];
+      const trucks = ["晋 J·A6827", "晋 K·D3951", "晋 J·B6283"];
+      const tickets = [
+        ["晋 J·K3618", "12月05日", 32, 0],
+        ["晋 J·D8762", "12月10日", 28, 0],
+        ["晋 K·B6135", "12月11日", 30, 0],
+        ["晋 J·A5326", "12月11日", 25, 1],
+        ["晋 J·C2987", "12月02日", 34, 2],
+        ["晋 K·S1912", "12月12日", 31, 3],
+      ];
+      let picked = [],
+        payments = [
+          { ids: [3], label: "财务审核中", date: "12月11日" },
+          { ids: [4], label: "已结清", date: "12月03日" },
+          { ids: [0], label: "已退回", date: "12月06日" },
+        ],
+        transfers = [];
+      const money = (n) =>
+          n.toLocaleString("en-US", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          }),
+        sum = (ids) => ids.reduce((s, i) => s + tickets[i][2] * 120, 0),
+        ids = (f) => tickets.flatMap((x, i) => (x[3] === f ? [i] : []));
+      const I = (n) =>
+          '<svg aria-hidden="true"><use href="#i' + n + '"/></svg>',
+        B = (a, t, c = "", extra = "") =>
+          '<button class="' +
+          c +
+          '" onclick="' +
+          a +
+          '" ' +
+          extra +
+          ">" +
+          t +
+          "</button>",
+        icon = (a, n, label) => B(a, I(n), "", 'aria-label="' + label + '"');
+      const group = (i) => (i < 5 ? 0 : i < 8 ? 1 : i < 10 ? 2 : 3),
+        tile = (n, g = 0) =>
+          '<span class="tile" style="--c:' +
+          colors[g] +
+          '">' +
+          I(n) +
+          "</span>",
+        go = (i) => "navigate(" + i + ")",
+        next = I("ChevronRight");
+      const row = (a, n, t, m = "", end = "", g = 0) =>
+        B(
+          a,
+          (n ? tile(n, g) : "") +
+            '<div class="grow"><b>' +
+            t +
+            "</b>" +
+            (m ? "<small>" + m + "</small>" : "") +
+            "</div>" +
+            (end || next),
+          "row",
+        );
+      const sec = (s) => "<section>" + s + "</section>",
+        heading = (t, a = "", label = "查看全部") =>
+          '<div class="heading"><h3>' +
+          t +
+          "</h3>" +
+          (a ? B(a, label + next, "text") : "") +
+          "</div>",
+        empty = (t) => '<div class="empty">' + t + "</div>",
+        head = (t, back = "", r = "") =>
+          "<header>" +
+          (back ? icon(back, "ChevronLeft", "返回") : "") +
+          "<h2>" +
+          t +
+          "</h2>" +
+          r +
+          "</header>",
+        tabs = (list, k, fn) =>
+          '<div class="tabs">' +
+          list
+            .map((x, i) =>
+              B(fn + "(" + i + ")", x, "tab " + (k === i ? "selected" : "")),
+            )
+            .join("") +
+          "</div>";
+      const art =
+        '<svg class="art" viewBox="0 0 300 156" fill="none" stroke="#ebca87" stroke-width=".85"><path fill="#264967" stroke="none" d="M0 156L74 112 98 116 158 72 187 84 233 46 300 74V156Z"/><path stroke="#66839a" d="M0 156L74 112 98 116 158 72 187 84 233 46 300 74M55 156L148 105 164 107 213 78 241 88 300 57"/><circle cx="215" cy="43" r="22" stroke="#bea87c"/><path d="M122 137L181 119H292L300 122M147 130V108L172 97H240L266 108V144M147 108H266L240 97 215 108V145M147 111H266M155 112V126M165 112V123M175 112V121M185 112V119M210 111V120M226 111V136M256 111V141M239 111V139M170 96V75H213V96M167 75H218L192 61 167 75M173 79H210M177 82V94M187 82V94M197 82V94M207 82V94M192 61V55M269 144V83L285 77 301 83V147M269 87H301M269 91H301M276 93V143M294 93V148M50 151Q153 105 300 150M78 152Q184 116 300 155M135 154Q220 124 310 163"/></svg>';
+      function grid(list) {
+        return (
+          '<div class="grid">' +
+          list
+            .map((i) =>
+              B("launch(" + i + ")", tile(icons[i], group(i)) + apps[i]),
+            )
+            .join("") +
+          "</div>"
+        );
+      }
+      function metrics(data) {
+        return (
+          '<div class="metrics">' +
+          data.map(([x, y, a]) => B(a, "<b>" + x + "</b>" + y)).join("") +
+          "</div>"
+        );
+      }
+      const home = () =>
+        role === 5 ? 8 : role === 6 ? 0 : role === 4 ? 3 : role;
+      function nav() {
+        let customer = role === 5;
+        return (
+          "<nav>" +
+          [home(), customer ? 9 : 4, customer ? 11 : 5]
+            .map((p, i) =>
+              B(
+                go(p),
+                "<span>" +
+                  I(
+                    (customer
+                      ? ["House", "ReceiptText", "UserRound"]
+                      : ["PanelsTopLeft", "LayoutGrid", "UserRound"])[i],
+                  ) +
+                  "</span>" +
+                  (customer
+                    ? ["首页", "酒糟账单", "我的"]
+                    : ["工作台", "应用", "我的"])[i],
+                page === p ? "selected" : "",
+              ),
+            )
+            .join("") +
+          "</nav>"
+        );
+      }
+      function hero(title, sub, k, v, a, l, extra = "") {
+        return (
+          '<div class="hero">' +
+          art +
+          '<div class="line"><div><h2>' +
+          title +
+          "</h2><small>" +
+          sub +
+          "</small></div>" +
+          B(
+            go(6),
+            I("Bell") +
+              (messages().some((_, i) => !read[role].has(i))
+                ? '<i class="dot"></i>'
+                : ""),
+            "bell",
+            'aria-label="消息中心"',
+          ) +
+          '</div><div class="lead">' +
+          k +
+          '</div><div class="spread"><button onclick="' +
+          a +
+          '" class="amount">' +
+          v +
+          "</button>" +
+          B(a, l + next, "cta") +
+          "</div>" +
+          extra +
+          "</div>"
+        );
+      }
+      const finance = () =>
+        metrics([
+          ["128.6 万", "账户余额", "launch(4)"],
+          ["36.2 万", "本月实付", "launch(4)"],
+          ["5.8 万", "待收发票", "launch(4)"],
+        ]);
+      const approvalList = () =>
+        approvals
+          .map((x, i) =>
+            row(
+              "approve(" + i + ")",
+              i ? "Package" : "Wheat",
+              x[0],
+              x[1],
+              "<strong>¥" + x[2] + "</strong>",
+              i ? 3 : 2,
+            ),
+          )
+          .join("");
+      function work() {
+        let top, body;
+        const title = names[role] + " · " + roles[role],
+          sub = "汾池春酒业　/　" + (role >= 2 && role <= 4 ? "一厂" : "总部");
+        if (role === 0 || role === 6) {
+          top = approvals.length
+            ? hero(
+                title,
+                sub,
+                "待我审批",
+                approvals.length + " 笔",
+                "launch(0)",
+                "去审批",
+              )
+            : hero(
+                title,
+                sub,
+                "账户余额（元）",
+                "1,286,000",
+                "launch(4)",
+                "看资金",
+              );
+          body =
+            (approvals.length
+              ? sec(heading("待办审批", "launch(0)") + approvalList())
+              : "") +
+            sec(heading("资金与欠票", "launch(4)", "详情") + finance());
+        } else if (role === 1) {
+          top = hero(
+            title,
+            sub,
+            "酒糟收款待确认",
+            "2 笔",
+            "launch(9)",
+            "核对收款",
+          );
+          body =
+            sec(
+              heading("收款核对", "launch(9)") +
+                row(
+                  "launch(9)",
+                  "ReceiptText",
+                  "晋禾饲料有限公司",
+                  "1 车 · 审核中",
+                  "¥3,000.00",
+                  2,
+                ) +
+                row(
+                  "launch(9)",
+                  "ReceiptText",
+                  "恒丰养殖场",
+                  "2 车 · 待审核",
+                  "¥7,200.00",
+                  2,
+                ),
+            ) + sec(heading("资金与欠票", "launch(4)", "详情") + finance());
+        } else {
+          const id = [7, 5, 6][role - 2],
+            job = ["待出厂核验", "待卸粮确认", "待化验"][role - 2];
+          top = hero(title, sub, job, "3 车", "launch(" + id + ")", apps[id]);
+          body = sec(
+            heading(job, "launch(" + id + ")") +
+              trucks
+                .map((x, i) =>
+                  row(
+                    "truck(" + i + ")",
+                    "Truck",
+                    x,
+                    ["高粱", "小麦", "玉米"][i] +
+                      " · " +
+                      ["09:32", "09:18", "09:06"][i],
+                    job + next,
+                    1,
+                  ),
+                )
+                .join(""),
+          );
+        }
+        if (scenario)
+          top = hero(
+            title,
+            sub,
+            "工作台",
+            scenario === 4 ? "暂无待办" : "—",
+            go(4),
+            "应用",
+          );
+        return (
+          top +
+          (role === 6
+            ? sec(
+                row(
+                  "launch(" + primary + ")",
+                  icons[primary],
+                  "首选操作",
+                  apps[primary],
+                ),
+              )
+            : "") +
+          (scenario ? stateBox() : body) +
+          sec(heading("常用应用", go(7), "管理") + grid(fav[role]))
+        );
+      }
+      function stateBox() {
+        return sec(
+          scenario === 1
+            ? '<div class="loading"></div>'
+            : empty(
+                ["", "", "当前离线，联网后刷新", "加载失败", "暂无待办"][
+                  scenario
+                ],
+              ) + B("scenario=0;render()", "重新加载", "secondary"),
+        );
+      }
+      function appList() {
+        let a = access[role].filter((i) =>
+          (apps[i] + desc[i]).includes(query.trim()),
+        );
+        return (
+          (query ? "" : sec(heading("最近使用") + grid(recent[role]))) +
+          (a.length
+            ? groups
+                .map((t, g) =>
+                  a.some((i) => group(i) === g)
+                    ? sec(heading(t) + grid(a.filter((i) => group(i) === g)))
+                    : "",
+                )
+                .join("")
+            : empty("没有找到匹配的应用") +
+              B("navigate(4)", "清空搜索", "secondary"))
+        );
+      }
+      function appsPage() {
+        return (
+          head("应用") +
+          '<div style="background:var(--paper);padding-bottom:1px"><label class="search">' +
+          I("Search") +
+          '<input type="search" placeholder="搜索应用或功能" oninput="search(this.value)"></label></div><div id="results">' +
+          appList() +
+          "</div>"
+        );
+      }
+      function search(s) {
+        query = s;
+        $("#results").innerHTML = appList();
+      }
+      function editor() {
+        return (
+          head("管理常用应用", go(home()), B("saveFav()", "保存", "text")) +
+          sec(
+            heading("已选 " + draft.length + " / 8") +
+              draft
+                .map(
+                  (n, i) =>
+                    '<div class="row">' +
+                    tile(icons[n], group(n)) +
+                    '<b class="grow">' +
+                    apps[n] +
+                    "</b>" +
+                    (i
+                      ? icon("move(" + i + ")", "ArrowUp", "上移" + apps[n])
+                      : "") +
+                    icon(
+                      "removeFav(" + i + ")",
+                      "MinusCircle",
+                      "移除" + apps[n],
+                    ) +
+                    "</div>",
+                )
+                .join(""),
+          ) +
+          sec(
+            heading("可添加") +
+              access[role]
+                .filter((i) => !draft.includes(i))
+                .map((i) =>
+                  row(
+                    "addFav(" + i + ")",
+                    icons[i],
+                    apps[i],
+                    "",
+                    I("PlusCircle"),
+                    group(i),
+                  ),
+                )
+                .join(""),
+          ) +
+          (role === 6
+            ? sec(
+                heading("首选操作") +
+                  tabs(["入厂", "化验", "核验"], draftPrimary - 5, "chooseJob"),
+              )
+            : "") +
+          B("draft=defaults[role].slice();render()", "恢复默认", "secondary")
+        );
+      }
+      function chooseJob(i) {
+        draftPrimary = 5 + i;
+        render();
+      }
+      function saveFav() {
+        if (role === 6) primary = draftPrimary;
+        fav[role] = draft.slice();
+        navigate(home());
+      }
+      function move(i) {
+        draft.splice(i - 1, 0, draft.splice(i, 1)[0]);
+        render();
+      }
+      function removeFav(i) {
+        draft.splice(i, 1);
+        render();
+      }
+      function addFav(i) {
+        if (draft.length >= 8)
+          return info("最多选择 8 个应用", "请先移除一个应用");
+        draft.push(i);
+        render();
+      }
+      const status = ["待付款", "待确认", "已结清", "待定价"];
+      function customer() {
+        return (
+          hero(
+            names[5],
+            "汾池春酒业 · 酒糟结算",
+            "待付款（元）",
+            "¥" + money(sum(ids(0))),
+            go(9),
+            "去结算",
+            "<small>其中逾期 ¥" +
+              money(tickets[0][3] === 0 ? 3840 : 0) +
+              "</small>",
+          ) +
+          sec(
+            metrics(
+              status
+                .slice(0, 3)
+                .map((s, i) => [
+                  ids(i).length + " 车",
+                  s,
+                  "ledger(0," + i + ")",
+                ]),
+            ),
+          ) +
+          sec(
+            heading("我的账务") +
+              [
+                ["Scale", "我的磅单"],
+                ["ReceiptText", "付款记录"],
+                ["ChartPie", "账单汇总"],
+              ]
+                .map(([n, t], i) => row("ledger(" + i + ",4)", n, t, "", "", i))
+                .join(""),
+          ) +
+          sec(heading("最近动态", go(6)) + messageRows([0, 1, 2]))
+        );
+      }
+      function ledger(t, f = 0) {
+        page = 9;
+        tab = t;
+        filter = f;
+        picked = [];
+        render();
+      }
+      function changeFilter(i) {
+        filter = i;
+        picked = [];
+        render();
+      }
+      function pick(i) {
+        picked = picked.includes(i)
+          ? picked.filter((x) => x !== i)
+          : [...picked, i];
+        render(true);
+      }
+      function ticketList() {
+        const list = filter === 4 ? tickets.map((_, i) => i) : ids(filter);
+        return (
+          tabs([...status, "全部"], filter, "changeFilter") +
+          sec(
+            heading(
+              list.length + " 车",
+              filter === 0 ? "selectAll()" : "",
+              picked.length === list.length ? "取消全选" : "全选",
+            ) +
+              (list
+                .map((i) => {
+                  let [plate, d, w, s] = tickets[i];
+                  return B(
+                    s ? "ticketInfo(" + i + ")" : "pick(" + i + ")",
+                    (s
+                      ? ""
+                      : '<span class="check ' +
+                        (picked.includes(i) ? "checked" : "") +
+                        '">' +
+                        (picked.includes(i) ? I("Check") : "") +
+                        "</span>") +
+                      '<div class="grow"><b>' +
+                      plate +
+                      "</b><small>" +
+                      d +
+                      " · " +
+                      w +
+                      " 吨</small></div><strong>" +
+                      (s === 3 ? "—" : "¥" + money(w * 120)) +
+                      '<small class="' +
+                      (i === 0 && !s ? "danger" : "") +
+                      '">' +
+                      (i === 0 && !s ? "已逾期" : status[s]) +
+                      "</small></strong>",
+                    "row",
+                  );
+                })
+                .join("") || empty("暂无磅单")),
+          )
+        );
+      }
+      function selectAll() {
+        picked = picked.length === ids(0).length ? [] : ids(0);
+        render();
+      }
+      function ticketInfo(i) {
+        const [p, d, w, s] = tickets[i];
+        info(
+          p,
+          d +
+            " · " +
+            w +
+            " 吨 · " +
+            (s === 3 ? "待定价" : "120 元/吨 · " + status[s]),
+        );
+      }
+      function bill() {
+        return (
+          head("酒糟账单") +
+          tabs(["我的磅单", "付款记录", "账单汇总"], tab, "ledger") +
+          (tab === 0
+            ? ticketList()
+            : tab === 1
+              ? sec(
+                  payments
+                    .map((p, i) =>
+                      row(
+                        "payment(" + i + ")",
+                        "ReceiptText",
+                        p.label,
+                        p.date + " · " + p.ids.length + " 车",
+                        "¥" + money(sum(p.ids)),
+                        i % 4,
+                      ),
+                    )
+                    .join(""),
+                )
+              : sec(
+                  heading("全部业务日") +
+                    status
+                      .map((s, i) =>
+                        row(
+                          "ledger(0," + i + ")",
+                          "Scale",
+                          s,
+                          ids(i).length +
+                            " 车 · " +
+                            ids(i).reduce((a, j) => a + tickets[j][2], 0) +
+                            " 吨",
+                          i === 3 ? "—" : "¥" + money(sum(ids(i))),
+                          i,
+                        ),
+                      )
+                      .join("") +
+                    row(
+                      "ledger(1)",
+                      "Wallet",
+                      "实际到账",
+                      "全部到账日",
+                      "¥4,080.00",
+                      1,
+                    ),
+                ))
+        );
+      }
+      function payment(i) {
+        const p = payments[i];
+        sheet(
+          p.label,
+          "<p>" +
+            p.date +
+            "　¥" +
+            money(sum(p.ids)) +
+            "</p>" +
+            p.ids
+              .map((j) =>
+                row(
+                  "ticketInfo(" + j + ")",
+                  "Truck",
+                  tickets[j][0],
+                  tickets[j][2] + " 吨",
+                ),
+              )
+              .join("") +
+            (p.label === "已退回"
+              ? '<p class="danger">退回原因　凭证不清晰，请重新提交</p>' +
+                B("ledger(0)", "重新选单", "primary")
+              : "") +
+            (p.label === "待确认"
+              ? B("confirmWithdraw(" + i + ")", "撤回申请", "secondary")
+              : ""),
+        );
+      }
+      function confirmWithdraw(i) {
+        info(
+          "确认撤回付款凭证？",
+          "撤回后需重新勾选磅单提交。",
+          "withdraw(" + i + ")",
+          "确认撤回",
+        );
+      }
+      function withdraw(i) {
+        payments[i].label = "已撤回";
+        payments[i].ids.forEach((j) => (tickets[j][3] = 0));
+        ledger(0);
+      }
+      function pay() {
+        page = 10;
+        transfers = [{ v: sum(picked), ok: false }];
+        render();
+      }
+      function proofPage() {
+        return (
+          head("提交付款凭证", "ledger(0)") +
+          sec(
+            heading("结算金额") +
+              '<div class="amount">¥' +
+              money(sum(picked)) +
+              "</div>" +
+              picked
+                .map((i) =>
+                  row(
+                    "ticketInfo(" + i + ")",
+                    "Truck",
+                    tickets[i][0],
+                    tickets[i][2] + " 吨 × 120 元",
+                    "¥" + money(sum([i])),
+                    1,
+                  ),
+                )
+                .join(""),
+          ) +
+          transfers
+            .map((x, i) =>
+              sec(
+                heading(
+                  "转账 " + (i + 1),
+                  i ? "transfers.splice(" + i + ",1);render()" : "",
+                  "删除",
+                ) +
+                  '<label>转账金额（元）<input type="number" min="0" step=".01" value="' +
+                  x.v +
+                  '" oninput="transfers[' +
+                  i +
+                  '].v=Number(this.value)"></label>' +
+                  B(
+                    "attach(" + i + ")",
+                    I(x.ok ? "CheckCircle" : "ImagePlus") +
+                      (x.ok ? "已添加模拟凭证 · 移除" : "添加模拟转账截图"),
+                    "secondary",
+                  ),
+              ),
+            )
+            .join("") +
+          B(
+            "transfers.push({v:0,ok:false});render(true)",
+            I("Plus") + "添加一笔转账",
+            "secondary",
+          )
+        );
+      }
+      function attach(i) {
+        transfers[i].ok = !transfers[i].ok;
+        render(true);
+      }
+      function submit() {
+        if (
+          transfers.some(
+            (t) =>
+              !t.ok ||
+              t.v <= 0 ||
+              Math.abs(t.v * 100 - Math.round(t.v * 100)) > 0.0001,
+          ) ||
+          transfers.reduce((s, t) => s + Math.round(t.v * 100), 0) !==
+            sum(picked) * 100
+        )
+          return info(
+            "请核对转账",
+            "每笔需填写正数金额并添加截图，合计应等于结算金额。",
+          );
+        info(
+          "确认提交付款凭证？",
+          picked.length +
+            " 车 · " +
+            transfers.length +
+            " 笔转账 · ¥" +
+            money(sum(picked)),
+          "paid()",
+          "确认提交",
+        );
+      }
+      function paid() {
+        if (!picked.length || picked.some((i) => tickets[i][3]))
+          return ledger(0);
+        picked.forEach((i) => (tickets[i][3] = 1));
+        payments.unshift({
+          ids: picked.slice(),
+          label: "待确认",
+          date: "12月12日",
+        });
+        ledger(1);
+        info(
+          "提交成功",
+          "等待财务确认，审核前可撤回。",
+          "closeSheet()",
+          "查看付款记录",
+        );
+      }
+      function messages() {
+        return role === 5
+          ? [
+              ["新增酒糟磅单", "晋 K·S1912 · 31 吨 · 待定价", "ledger(0,3)", 0],
+              ["付款已确认", "¥4,080.00 · 12月03日", "ledger(1)", 0],
+              ["付款凭证已退回", "凭证不清晰，请重新提交", "ledger(1)", 0],
+              ["账期提醒", "查看待付款磅单", "ledger(0)", 0],
+              ["磅单即将到期", "晋 J·D8762 · 12月15日到期", "ledger(0)", 0],
+              ["财务撤销确认", "请查看最新审核状态", "ledger(1)", 0],
+            ]
+          : [
+              [
+                role === 1
+                  ? "收款待确认"
+                  : role === 0 || role === 6
+                    ? "采购审批通知"
+                    : "现场作业通知",
+                "今日 09:32",
+                go(home()),
+                0,
+              ],
+              ["厂区设备检修安排", "12月13日 14:00 至 16:00 一厂检修", "", 1],
+              ["账号权限已更新", "昨日 16:20", go(5), 2],
+            ];
+      }
+      function messageRows(arr) {
+        return arr
+          .map((i) => {
+            const [t, m, a, g] = messages()[i];
+            return row(
+              "openMessage(" + i + ")",
+              ["Bell", "Megaphone", "ShieldCheck"][g],
+              t,
+              m,
+              read[role].has(i) ? next : '<span class="badge">未读</span>',
+              g,
+            );
+          })
+          .join("");
+      }
+      function openMessage(i) {
+        read[role].add(i);
+        let [t, m, a] = messages()[i];
+        render();
+        info(t, m, a, a ? "查看详情" : "知道了");
+      }
+      function msgTab(i) {
+        tab = i;
+        render();
+      }
+      function inbox() {
+        let list = messages().flatMap((m, i) =>
+          m[3] === tab && (!unread || !read[role].has(i)) ? [i] : [],
+        );
+        return (
+          head("消息中心", go(home()), B("markAll()", "全部已读", "text")) +
+          (role === 5
+            ? ""
+            : tabs(["业务消息", "通知公告", "系统消息"], tab, "msgTab")) +
+          sec(
+            heading(
+              unread ? "未读消息" : "全部消息",
+              "unread=!unread;render()",
+              unread ? "显示全部" : "只看未读",
+            ) + (messageRows(list) || empty("暂无消息")),
+          )
+        );
+      }
+      function markAll() {
+        messages().forEach((_, i) => read[role].add(i));
+        render();
+      }
+      const avatars = names.map((n) => n[0]);
+      function profile() {
+        const c = role === 5;
+        return (
+          '<div class="hero"><div class="line"><h2>我的</h2>' +
+          icon(go(6), "Bell", "消息中心") +
+          '</div><div class="line" style="justify-content:flex-start;padding:20px 0">' +
+          B("avatar()", avatars[role], "avatar", 'aria-label="更换头像"') +
+          "<div><h2>" +
+          names[role] +
+          "</h2><small>" +
+          roles[role] +
+          " · " +
+          (c ? "客户编号 KH0016" : "汾池春酒业") +
+          "</small></div></div></div>" +
+          sec(
+            c
+              ? row("account()", "Building2", "绑定客户", names[role]) +
+                  row("ledger(1)", "ReceiptText", "付款记录", "", "", 1)
+              : row(
+                  "account()",
+                  "BadgeCheck",
+                  "个人信息",
+                  roles[role] +
+                    " · " +
+                    (role >= 2 && role <= 4 ? "一厂" : "总部"),
+                ) +
+                  (access[role].includes(1)
+                    ? row("launch(1)", "Wallet", "我的申请", "", "", 1) +
+                      row(
+                        "drafts()",
+                        "FilePenLine",
+                        "我的草稿",
+                        "付款申请 1 份 · 本机 0 份",
+                        "",
+                        2,
+                      )
+                    : ""),
+          ) +
+          sec(
+            row("security()", "LockKeyhole", "账号与安全") +
+              row("appearance()", "SunMoon", "外观设置", theme, "", 3) +
+              row("about()", "Info", "关于汾池春", "", "", 1) +
+              (c ? "" : row("diagnostics()", "Settings2", "系统诊断")),
+          ) +
+          sec(B("logout()", "退出登录", "danger", 'style="width:100%"'))
+        );
+      }
+      function avatar() {
+        sheet(
+          "选择头像",
+          ["UserRound", "Wheat", "Flower2", "Mountain"]
+            .map((n, i) =>
+              B(
+                "setAvatar(" + i + ")",
+                tile(n, i),
+                "",
+                'aria-label="头像 ' + (i + 1) + '" style="width:25%"',
+              ),
+            )
+            .join(""),
+        );
+      }
+      function setAvatar(i) {
+        avatars[role] = I(["UserRound", "Wheat", "Flower2", "Mountain"][i]);
+        render();
+      }
+      function account() {
+        info(
+          names[role],
+          roles[role] +
+            " · " +
+            (role === 5 ? "绑定客户 KH0016" : "员工编号 001" + role),
+          "avatar()",
+          "更换头像",
+        );
+      }
+      function security() {
+        info(
+          "账号与安全",
+          "当前账号　" + names[role],
+          "demoPassword()",
+          "修改密码",
+        );
+      }
+      function demoPassword() {
+        info(
+          "修改密码",
+          "演示账号不保存密码。",
+          "closeSheet()",
+          "模拟修改完成",
+        );
+      }
+      function appearance() {
+        sheet(
+          "外观设置",
+          ["跟随系统", "浅色", "深色"]
+            .map((t, i) =>
+              row(
+                "setTheme(" + i + ")",
+                ["Monitor", "Sun", "Moon"][i],
+                t,
+                "",
+                theme === t ? I("Check") : next,
+              ),
+            )
+            .join(""),
+        );
+      }
+      function setTheme(i) {
+        theme = ["跟随系统", "浅色", "深色"][i];
+        dark =
+          i === 2 ||
+          (i === 0 && matchMedia("(prefers-color-scheme:dark)").matches);
+        render(true);
+      }
+      function about() {
+        info("汾池春酒业", "移动端产品升级 · 交互评审版");
+      }
+      function diagnostics() {
+        info(
+          "系统诊断",
+          "演示环境 · 本机草稿 0 份",
+          "closeSheet()",
+          "刷新账号与权限",
+        );
+      }
+      function drafts() {
+        info(
+          "付款申请草稿",
+          "包装辅料采购 · ¥3,600.00",
+          "launch(1)",
+          "继续编辑",
+        );
+      }
+      function logout() {
+        info("退出登录？", "本机草稿按账号保留。", "navigate(12)", "退出登录");
+      }
+      function login() {
+        return (
+          '<div class="login"><img src="' +
+          logo +
+          '" alt=""><h1>汾池春酒业</h1><section><h3>账号登录</h3><label>演示账号<select id="who">' +
+          names
+            .map(
+              (n, i) =>
+                '<option value="' +
+                i +
+                '" ' +
+                (role === i ? "selected" : "") +
+                ">" +
+                n +
+                " · " +
+                roles[i] +
+                "</option>",
+            )
+            .join("") +
+          '</select></label><label>密码<input readonly type="password" value="demo1234"></label>' +
+          B("signin()", "登录", "primary") +
+          B("server()", "服务器设置", "text") +
+          "</section></div>"
+        );
+      }
+      function server() {
+        info("服务器设置", "当前为本地演示环境，不连接生产服务。");
+      }
+      function signin() {
+        role = Number($("#who").value);
+        navigate(home());
+      }
+      function sheet(title, content) {
+        closeSheet();
+        $("#phone").insertAdjacentHTML(
+          "beforeend",
+          '<div class="shade" onclick="if(event.target===this)closeSheet()"><div class="sheet" role="dialog" aria-modal="true"><div class="spread"><h3>' +
+            title +
+            "</h3>" +
+            icon("closeSheet()", "X", "关闭") +
+            "</div>" +
+            content +
+            "</div></div>",
+        );
+      }
+      function closeSheet() {
+        $(".shade")?.remove();
+      }
+      function info(t, m, a = "", l = "知道了") {
+        sheet(t, "<p>" + m + "</p>" + B(a || "closeSheet()", l, "primary"));
+      }
+      function truck(i) {
+        info(
+          trucks[i],
+          ["高粱", "小麦", "玉米"][i] +
+            " · 一厂 · " +
+            (["待出厂核验", "待卸粮确认", "待化验"][role - 2] || "现场作业"),
+        );
+      }
+      function approve(i) {
+        const x = approvals[i];
+        sheet(
+          "付款审批",
+          "<p>" +
+            x[0] +
+            "<br>" +
+            x[1] +
+            "</p><h2>¥" +
+            x[2] +
+            "</h2>" +
+            B(
+              "approvals.splice(" + i + ",1);render()",
+              "模拟审批通过",
+              "primary",
+            ) +
+            B("closeSheet()", "返回", "secondary"),
+        );
+      }
+      function launch(i) {
+        if (!access[role].includes(i)) return;
+        recent[role] = [i, ...recent[role].filter((j) => j !== i)].slice(0, 4);
+        if (page === 4) search(query);
+        if (i === 0)
+          return sheet(apps[i], approvalList() || empty("暂时没有待审批事项"));
+        if (i === 4)
+          return sheet(
+            desc[i],
+            "<p>账户余额　¥1,286,000.00<br>本月实付　¥362,000.00<br>待收发票　¥58,000.00</p>" +
+              "<p>银行账户　¥1,086,000.00<br>现金账户　¥200,000.00</p>",
+          );
+        if (i >= 5 && i <= 7)
+          return sheet(
+            apps[i],
+            trucks
+              .map((x, j) =>
+                row("truck(" + j + ")", "Truck", x, "一厂", next, 1),
+              )
+              .join("") +
+              (i === 5 ? B("newTrip()", "登记车辆", "primary") : ""),
+          );
+        if (i === 9)
+          return info(
+            "酒糟收款",
+            "晋禾饲料有限公司　¥3,000.00\n恒丰养殖场　¥7,200.00",
+          );
+        info(apps[i], desc[i] + " · 业务入口预览");
+      }
+      function newTrip() {
+        info("登记车辆", "一厂 · 高粱入厂登记预览");
+      }
+      function preview(i) {
+        role = i <= 3 ? i : i === 4 ? 6 : i >= 8 && i <= 11 ? 5 : 0;
+        navigate(i);
+      }
+      function navigate(i) {
+        page = i;
+        tab = 0;
+        filter = 0;
+        unread = false;
+        scenario = 0;
+        query = "";
+        picked = [];
+        transfers = [];
+        if (i === 7) {
+          draftPrimary = primary;
+          draft = fav[role].slice();
+        }
+        if (i === 10) {
+          picked = ids(0).slice(0, 2);
+          return picked.length ? pay() : ledger(1);
+        }
+        render();
+      }
+      function checkPay() {
+        info(
+          "确认结算金额",
+          picked.length + " 车 · ¥" + money(sum(picked)),
+          "pay()",
+          "确认，添加付款凭证",
+        );
+      }
+      function render(keep = false) {
+        const sc = keep ? $("#screen")?.scrollTop : 0,
+          phone = $("#phone"),
+          title = page === 3 && role === 4 ? "化验员工作台" : pages[page],
+          navy = page <= 3 || [5, 8, 11, 12].includes(page);
+        const content = [
+          work,
+          work,
+          work,
+          work,
+          appsPage,
+          profile,
+          inbox,
+          editor,
+          customer,
+          bill,
+          proofPage,
+          profile,
+          login,
+        ][page]();
+        phone.className = dark ? "dark" : "";
+        let bar =
+          page === 9 && tab === 0 && (filter === 0 || filter === 4)
+            ? B(
+                "checkPay()",
+                picked.length
+                  ? "确认 " + picked.length + " 车 · ¥" + money(sum(picked))
+                  : "请选择待付款磅单",
+                "primary",
+                picked.length ? "" : "disabled",
+              )
+            : page === 10
+              ? B("submit()", "提交付款凭证", "primary")
+              : "";
+        phone.innerHTML =
+          '<div class="status ' +
+          (navy ? "navy" : "") +
+          '"><span class="grow">9:41</span>' +
+          I("Signal") +
+          I("Wifi") +
+          I("BatteryFull") +
+          '</div><div id="screen" class="' +
+          (page === 12 ? "navy" : "") +
+          '">' +
+          content +
+          "</div>" +
+          (bar ? '<div class="bottom">' + bar + "</div>" : "") +
+          ([6, 7, 10, 12].includes(page) ? "" : nav());
+        $("#screen").scrollTop = sc || 0;
+        const toggle = B(
+          "setTheme(" + (dark ? 1 : 2) + ")",
+          I(dark ? "Sun" : "Moon") + (dark ? "浅色模式" : "深色模式"),
+        );
+        $("aside").innerHTML =
+          '<div class="brand"><img src="' +
+          logo +
+          '" alt=""><div><h2>汾池春酒业</h2><small>移动端 · 交互评审</small></div></div><div class="menu">' +
+          pages
+            .map(
+              (p, i) =>
+                (({
+                  0: '<div class="group">员工端</div>',
+                  8: '<div class="group">酒糟客户端</div>',
+                  12: '<div class="group">通用</div>',
+                })[i] || "") +
+                B(
+                  "preview(" + i + ")",
+                  "<span>" + String(i + 1).padStart(2, "0") + "</span>" + p,
+                  page === i ? "active" : "",
+                ),
+            )
+            .join("") +
+          "</div>" +
+          toggle;
+        $(".guide").innerHTML =
+          "<small>场景 " +
+          String(page + 1).padStart(2, "0") +
+          " / 13</small><h2>" +
+          title +
+          "</h2><p>" +
+          tips[page] +
+          "</p><hr><small>当前演示身份</small><h3>" +
+          names[role] +
+          " · " +
+          roles[role] +
+          "</h3>" +
+          B("preview(12)", I("Users") + "切换身份") +
+          (page <= 3
+            ? '<hr><small>数据状态</small><select onchange="scenario=+this.value;render()">' +
+              ["正常", "加载中", "离线", "加载失败", "无待办"]
+                .map(
+                  (x, i) =>
+                    '<option value="' +
+                    i +
+                    '" ' +
+                    (i === scenario ? "selected" : "") +
+                    ">" +
+                    x +
+                    "</option>",
+                )
+                .join("") +
+              "</select>"
+            : "") +
+          "<hr>" +
+          B("location.reload()", I("RotateCcw") + "重置演示") +
+          "<small>模拟数据，仅供评审</small>";
+        $(".toolbar").innerHTML =
+          '评审<select aria-label="评审页面" onchange="preview(+this.value)">' +
+          pages
+            .map(
+              (p, i) =>
+                '<option value="' +
+                i +
+                '" ' +
+                (i === page ? "selected" : "") +
+                ">" +
+                p +
+                "</option>",
+            )
+            .join("") +
+          "</select>" +
+          icon(
+            "setTheme(" + (dark ? 1 : 2) + ")",
+            dark ? "Sun" : "Moon",
+            "切换主题",
+          ) +
+          icon("location.reload()", "RotateCcw", "重置");
+      }
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeSheet();
+      });
+      matchMedia("(prefers-color-scheme:dark)").addEventListener(
+        "change",
+        () => {
+          if (theme === "跟随系统") setTheme(0);
+        },
+      );
+      preview(0);
+    </script>
+  </body>
+</html>

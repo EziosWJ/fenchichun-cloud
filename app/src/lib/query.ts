@@ -14,6 +14,7 @@ export const queryClient = new QueryClient({
       },
     },
     mutations: {
+      networkMode: 'always',
       retry: false,
     },
   },

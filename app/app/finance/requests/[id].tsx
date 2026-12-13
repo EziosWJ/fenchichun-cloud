@@ -40,7 +40,7 @@ import {
   WORKFLOW_TASK_STATUS_META,
 } from '@/features/finance/format';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
-import { hasPermission, hasRole } from '@/services/permissions';
+import { hasPermission } from '@/services/permissions';
 import { useAuthStore } from '@/stores/auth';
 
 export default function PaymentRequestDetailScreen() {
@@ -162,14 +162,15 @@ export default function PaymentRequestDetailScreen() {
   const req = detailQuery.data;
 
   const activePendingTask = useMemo(() => {
+    if(!permissions.includes('finance:approvals'))return undefined;
     const tasks = req?.workflowInstance?.tasks ?? [];
     if (taskIdParam > 0) {
-      const byParam = tasks.find((t) => t.id === taskIdParam && t.status === 'PENDING');
+      const byParam = tasks.find((t) => t.id === taskIdParam && t.assigneeId===user?.id && t.status === 'PENDING');
       if (byParam) return byParam;
     }
     if (!user?.id) return undefined;
     return tasks.find((t) => t.assigneeId === user.id && t.status === 'PENDING');
-  }, [req, taskIdParam, user]);
+  }, [req, taskIdParam, user,permissions]);
 
   const reversedRecordIds = useMemo(() => {
     const set = new Set<number>();
@@ -182,9 +183,9 @@ export default function PaymentRequestDetailScreen() {
   }, [req?.paymentRecords]);
 
   const canBookkeep =
-    hasRole(user, ['FINANCE', 'ADMIN']) || hasPermission(permissions, ['finance:bookkeeping']);
+    hasPermission(permissions, ['finance:bookkeeping']);
   const canCashier =
-    hasRole(user, ['CASHIER', 'ADMIN']) || hasPermission(permissions, ['finance:cashier']);
+    hasPermission(permissions, ['finance:cashier']);
   const isApplicant = Boolean(user?.id && req?.applicantId === user.id);
 
   const remainingToPay = req ? Math.max(0, Number(req.amount) - Number(req.paidAmount)) : 0;

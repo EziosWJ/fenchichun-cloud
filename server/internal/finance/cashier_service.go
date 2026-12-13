@@ -3,13 +3,13 @@ package finance
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+
 	"strings"
 	"time"
 )
 
-func (s *Service) SetM2Store(m2 M2Store)      { s.m2 = m2 }
-func (s *Service) SetNotifier(n Notifier)   { s.notifier = n }
+func (s *Service) SetM2Store(m2 M2Store)  { s.m2 = m2 }
+func (s *Service) SetNotifier(n Notifier) { s.notifier = n }
 
 type BankAccountInput struct {
 	CompanyID      int64  `json:"companyId"`
@@ -110,12 +110,9 @@ func (s *Service) CashierReturnRequest(ctx context.Context, cashierID, requestID
 	if reason == "" {
 		return ErrInvalid
 	}
-	req, err := s.m2.CashierReturnRequest(ctx, requestID, cashierID, reason)
+	_, err := s.m2.CashierReturnRequest(ctx, requestID, cashierID, reason)
 	if err != nil {
 		return err
-	}
-	if s.notifier != nil {
-		s.notifier.NotifyUsers(ctx, cashierID, []int64{req.ApplicantID}, "出纳退回付款申请", fmt.Sprintf("付款申请 %s 已被出纳退回，原因：%s", req.RequestNo, reason))
 	}
 	return nil
 }

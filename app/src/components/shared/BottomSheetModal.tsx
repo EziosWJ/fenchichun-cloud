@@ -1,3 +1,4 @@
+import { useReducedMotion } from 'react-native-reanimated';
 import React from 'react';
 import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,6 +27,7 @@ export function BottomSheetModal({
   scrollable = true,
   className,
 }: BottomSheetModalProps) {
+  const reduceMotion = useReducedMotion();
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
 
@@ -33,14 +35,11 @@ export function BottomSheetModal({
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType={reduceMotion ? 'none' : 'slide'}
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable
-        onPress={onClose}
-        className="flex-1 justify-end bg-black/50"
-      >
+      <Pressable onPress={onClose} className="flex-1 justify-end bg-black/50">
         <Pressable
           onPress={(e) => e.stopPropagation()}
           style={{ paddingBottom: Math.max(insets.bottom, 16) }}

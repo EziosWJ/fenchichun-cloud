@@ -40,7 +40,7 @@ import {
 } from '@/features/finance/format';
 import type { PaymentMethod, PaymentRequest } from '@/features/finance/types';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
-import { hasPermission, hasRole } from '@/services/permissions';
+import { hasPermission } from '@/services/permissions';
 import { useAuthStore } from '@/stores/auth';
 
 type CashierTab = 'queue' | 'records';
@@ -67,14 +67,16 @@ export default function FinanceCashierScreen() {
   const colors = useThemeColors();
   const qc = useQueryClient();
   const { isOffline } = useNetworkStatus();
-  const user = useAuthStore((s) => s.user);
+
   const permissions = useAuthStore((s) => s.permissions);
 
-  const params = useLocalSearchParams<{ tab?: string; requestId?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; requestId?: string; companyId?:string; currentMonth?:string }>();
+  const companyId=Number(params.companyId)||undefined;
+  const currentMonth=params.currentMonth==='1';
   const canCashier =
-    hasRole(user, ['CASHIER', 'ADMIN']) || hasPermission(permissions, ['finance:cashier']);
+    hasPermission(permissions, ['finance:cashier']);
   const canBookkeep =
-    hasRole(user, ['FINANCE', 'ADMIN']) || hasPermission(permissions, ['finance:bookkeeping']);
+    hasPermission(permissions, ['finance:bookkeeping']);
 
   const [tab, setTab] = useState<CashierTab>(
     params.tab === 'records' ? 'records' : 'queue',
@@ -121,16 +123,16 @@ export default function FinanceCashierScreen() {
       : '');
 
   const queueQuery = useQuery({
-    queryKey: ['app-cashier-queue', queuePage],
-    queryFn: () => fetchCashierQueue(queuePage),
+    queryKey: ['app-cashier-queue', queuePage,companyId],
+    queryFn: () => fetchCashierQueue(queuePage,companyId),
     enabled: tab === 'queue',
   });
 
   const recordsQuery = useQuery({
-    queryKey: ['app-payment-records', recordsPage, bkFilter],
+    queryKey: ['app-payment-records', recordsPage, bkFilter,companyId,currentMonth],
     queryFn: () =>
       fetchPaymentRecords({
-        page: recordsPage,
+        page: recordsPage,companyId,currentMonth,
         pageSize: 20,
         bookkeepingStatus: bkFilter === 'ALL' ? undefined : bkFilter,
       }),

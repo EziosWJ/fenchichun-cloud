@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter,useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, ChevronRight, Clock } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
@@ -43,9 +43,10 @@ export default function GuardExitCheckScreen() {
   const qc = useQueryClient();
   const { isOffline } = useNetworkStatus();
 
-  const [tab, setTab] = useState<ExitTab>('permit');
+  const params=useLocalSearchParams<{trip?:string;rejected?:string}>();
+  const [tab, setTab] = useState<ExitTab>(params.rejected==='1'?'rejection':'permit');
   const [keyword, setKeyword] = useState('');
-  const [activeTripId, setActiveTripId] = useState<number | null>(null);
+  const [activeTripId, setActiveTripId] = useState<number | null>(Number(params.trip)||null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const permitsQuery = useQuery({

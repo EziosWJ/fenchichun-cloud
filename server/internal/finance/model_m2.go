@@ -61,8 +61,8 @@ type BankAccount struct {
 	AccountNo      string    `gorm:"column:account_no" json:"accountNo"`
 	BankName       string    `gorm:"column:bank_name" json:"bankName"`
 	AccountType    string    `gorm:"column:account_type" json:"accountType"`
-	OpeningBalance Money     `gorm:"column:opening_balance" json:"openingBalance"`
-	CurrentBalance Money     `gorm:"column:current_balance" json:"currentBalance"`
+	OpeningBalance Money     `gorm:"column:opening_balance" json:"openingBalance" swaggertype:"string"`
+	CurrentBalance Money     `gorm:"column:current_balance" json:"currentBalance" swaggertype:"string"`
 	Status         int       `gorm:"column:status" json:"status"`
 	Remark         string    `gorm:"column:remark" json:"remark"`
 	CreatedAt      time.Time `gorm:"column:create_time;autoCreateTime" json:"createdAt"`
@@ -78,8 +78,8 @@ type AccountTxn struct {
 	CompanyID     int64     `gorm:"column:company_id" json:"companyId"`
 	BankAccountID int64     `gorm:"column:bank_account_id" json:"bankAccountId"`
 	TxnType       string    `gorm:"column:txn_type" json:"txnType"`
-	Amount        Money     `gorm:"column:amount" json:"amount"`
-	BalanceAfter  Money     `gorm:"column:balance_after" json:"balanceAfter"`
+	Amount        Money     `gorm:"column:amount" json:"amount" swaggertype:"string"`
+	BalanceAfter  Money     `gorm:"column:balance_after" json:"balanceAfter" swaggertype:"string"`
 	RefType       string    `gorm:"column:ref_type" json:"refType"`
 	RefID         *int64    `gorm:"column:ref_id" json:"refId"`
 	BizDate       string    `gorm:"column:biz_date" json:"bizDate"`
@@ -102,11 +102,11 @@ type PaymentRecord struct {
 	RecordType        string          `gorm:"column:record_type" json:"recordType"`
 	ReversalOfID      *int64          `gorm:"column:reversal_of_id" json:"reversalOfId"`
 	PaymentMethod     string          `gorm:"column:payment_method" json:"paymentMethod"`
-	Amount            Money           `gorm:"column:amount" json:"amount"`
+	Amount            Money           `gorm:"column:amount" json:"amount" swaggertype:"string"`
 	PayDate           string          `gorm:"column:pay_date" json:"payDate"`
 	BillNo            string          `gorm:"column:bill_no" json:"billNo"`
 	MaturityDate      *string         `gorm:"column:maturity_date" json:"maturityDate"`
-	ReceiptFileIDs    json.RawMessage `gorm:"column:receipt_file_ids;type:jsonb" json:"receiptFileIds"`
+	ReceiptFileIDs    json.RawMessage `gorm:"column:receipt_file_ids;type:jsonb" json:"receiptFileIds" swaggertype:"array,integer"`
 	Remark            string          `gorm:"column:remark" json:"remark"`
 	CashierID         int64           `gorm:"column:cashier_id" json:"cashierId"`
 	CashierName       string          `gorm:"-" json:"cashierName,omitempty"`
@@ -127,25 +127,25 @@ type PaymentRecordResult struct {
 }
 
 type Invoice struct {
-	ID              int64           `gorm:"column:id;primaryKey" json:"id"`
-	CompanyID       int64           `gorm:"column:company_id" json:"companyId"`
-	InvoiceCode     string          `gorm:"column:invoice_code" json:"invoiceCode"`
-	InvoiceNo       string          `gorm:"column:invoice_no" json:"invoiceNo"`
-	InvoiceType     string          `gorm:"column:invoice_type" json:"invoiceType"`
-	SellerPartyID   *int64          `gorm:"column:seller_party_id" json:"sellerPartyId"`
-	SellerName      string          `gorm:"column:seller_name" json:"sellerName"`
-	SellerTaxNo     string          `gorm:"column:seller_tax_no" json:"sellerTaxNo"`
-	InvoiceDate     string          `gorm:"column:invoice_date" json:"invoiceDate"`
-	AmountExclTax   Money           `gorm:"column:amount_excl_tax" json:"amountExclTax"`
-	TaxAmount       Money           `gorm:"column:tax_amount" json:"taxAmount"`
-	TotalAmount     Money           `gorm:"column:total_amount" json:"totalAmount"`
-	AllocatedAmount Money           `gorm:"column:allocated_amount" json:"allocatedAmount"`
-	FileIDs         json.RawMessage `gorm:"column:file_ids;type:jsonb" json:"fileIds"`
-	Remark          string          `gorm:"column:remark" json:"remark"`
-	CreatedAt       time.Time       `gorm:"column:create_time;autoCreateTime" json:"createdAt"`
-	CreateBy        *int64          `gorm:"column:create_by" json:"-"`
-	UpdateBy        *int64          `gorm:"column:update_by" json:"-"`
-	Deleted         int             `gorm:"column:deleted" json:"-"`
+	ID              int64               `gorm:"column:id;primaryKey" json:"id"`
+	CompanyID       int64               `gorm:"column:company_id" json:"companyId"`
+	InvoiceCode     string              `gorm:"column:invoice_code" json:"invoiceCode"`
+	InvoiceNo       string              `gorm:"column:invoice_no" json:"invoiceNo"`
+	InvoiceType     string              `gorm:"column:invoice_type" json:"invoiceType"`
+	SellerPartyID   *int64              `gorm:"column:seller_party_id" json:"sellerPartyId"`
+	SellerName      string              `gorm:"column:seller_name" json:"sellerName"`
+	SellerTaxNo     string              `gorm:"column:seller_tax_no" json:"sellerTaxNo"`
+	InvoiceDate     string              `gorm:"column:invoice_date" json:"invoiceDate"`
+	AmountExclTax   Money               `gorm:"column:amount_excl_tax" json:"amountExclTax" swaggertype:"string"`
+	TaxAmount       Money               `gorm:"column:tax_amount" json:"taxAmount" swaggertype:"string"`
+	TotalAmount     Money               `gorm:"column:total_amount" json:"totalAmount" swaggertype:"string"`
+	AllocatedAmount Money               `gorm:"column:allocated_amount" json:"allocatedAmount" swaggertype:"string"`
+	FileIDs         json.RawMessage     `gorm:"column:file_ids;type:jsonb" json:"fileIds"`
+	Remark          string              `gorm:"column:remark" json:"remark"`
+	CreatedAt       time.Time           `gorm:"column:create_time;autoCreateTime" json:"createdAt"`
+	CreateBy        *int64              `gorm:"column:create_by" json:"-"`
+	UpdateBy        *int64              `gorm:"column:update_by" json:"-"`
+	Deleted         int                 `gorm:"column:deleted" json:"-"`
 	Allocations     []InvoiceAllocation `gorm:"-" json:"allocations,omitempty"`
 }
 
@@ -158,10 +158,10 @@ type InvoiceAllocation struct {
 	InvoiceNo       string    `gorm:"-" json:"invoiceNo,omitempty"`
 	SellerName      string    `gorm:"-" json:"sellerName,omitempty"`
 	InvoiceDate     string    `gorm:"-" json:"invoiceDate,omitempty"`
-	InvoiceTotal    Money     `gorm:"-" json:"invoiceTotal,omitempty"`
+	InvoiceTotal    Money     `gorm:"-" json:"invoiceTotal,omitempty" swaggertype:"string"`
 	RequestID       int64     `gorm:"column:request_id" json:"requestId"`
 	RequestNo       string    `gorm:"-" json:"requestNo,omitempty"`
-	AllocatedAmount Money     `gorm:"column:allocated_amount" json:"allocatedAmount"`
+	AllocatedAmount Money     `gorm:"column:allocated_amount" json:"allocatedAmount" swaggertype:"string"`
 	OperatorID      int64     `gorm:"column:operator_id" json:"operatorId"`
 	Remark          string    `gorm:"column:remark" json:"remark"`
 	CreatedAt       time.Time `gorm:"column:create_time;autoCreateTime" json:"createdAt"`
@@ -172,14 +172,14 @@ func (InvoiceAllocation) TableName() string { return "fin_invoice_allocation" }
 
 type AccountTypeBalance struct {
 	AccountType string `json:"accountType"`
-	Total       Money  `json:"total"`
+	Total       Money  `json:"total" swaggertype:"string"`
 	Count       int64  `json:"count"`
 }
 
 type DashboardSummary struct {
 	Balances          []AccountTypeBalance `json:"balances"`
-	MonthPaidAmount   Money                `json:"monthPaidAmount"`
-	TotalUnbilled     Money                `json:"totalUnbilled"`
+	MonthPaidAmount   Money                `json:"monthPaidAmount" swaggertype:"string"`
+	TotalUnbilled     Money                `json:"totalUnbilled" swaggertype:"string"`
 	PendingCashierCnt int64                `json:"pendingCashierCount"`
 	DuePlanCount      int64                `json:"duePlanCount"`
 }
@@ -187,13 +187,19 @@ type DashboardSummary struct {
 type UnbilledReportItem struct {
 	PartyID        int64  `json:"partyId"`
 	PartyName      string `json:"partyName"`
-	PaidAmount     Money  `json:"paidAmount"`
-	InvoicedAmount Money  `json:"invoicedAmount"`
-	UnbilledAmount Money  `json:"unbilledAmount"`
+	PaidAmount     Money  `json:"paidAmount" swaggertype:"string"`
+	InvoicedAmount Money  `json:"invoicedAmount" swaggertype:"string"`
+	UnbilledAmount Money  `json:"unbilledAmount" swaggertype:"string"`
 	RequestCount   int64  `json:"requestCount"`
 }
 
+type paymentRecordsResponse struct {
+	Code    int                 `json:"code"`
+	Message string              `json:"message"`
+	Data    Page[PaymentRecord] `json:"data"`
+}
 type PaymentRecordQuery struct {
+	CurrentMonth      bool
 	CompanyID         *int64
 	RequestID         *int64
 	BankAccountID     *int64
@@ -271,6 +277,6 @@ type M2Store interface {
 
 type AllocationItemInput struct {
 	RequestID       int64  `json:"requestId"`
-	AllocatedAmount Money  `json:"allocatedAmount"`
+	AllocatedAmount Money  `json:"allocatedAmount" swaggertype:"string"`
 	Remark          string `json:"remark"`
 }

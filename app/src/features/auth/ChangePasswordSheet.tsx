@@ -3,7 +3,8 @@ import { View } from 'react-native';
 import { useMutation } from '@tanstack/react-query';
 import { Button, Input, Text } from '@/components/ui';
 import { BottomSheetModal } from '@/components/shared';
-import { toast } from '@/components/feedback';
+import { useAuthStore } from '@/stores/auth';
+import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { normalizeApiError } from '@/services/api';
 import { changePasswordApi } from './api';
 import {
@@ -25,6 +26,7 @@ const EMPTY_FORM: ChangePasswordFormValues = {
 };
 
 export function ChangePasswordSheet({ visible, onClose }: ChangePasswordSheetProps) {
+  const { isOffline } = useNetworkStatus();
   const [values, setValues] = useState<ChangePasswordFormValues>(EMPTY_FORM);
   const [errors, setErrors] = useState<ChangePasswordFieldErrors>({});
   const [submitError, setSubmitError] = useState('');
@@ -40,7 +42,7 @@ export function ChangePasswordSheet({ visible, onClose }: ChangePasswordSheetPro
     onSuccess: () => {
       resetForm();
       onClose();
-      toast.success('密码已修改', '下次登录请使用新密码');
+      void useAuthStore.getState().signOut('密码已修改，请重新登录');
     },
     onError: (error) => {
       const message = normalizeApiError(error).message;
@@ -72,6 +74,7 @@ export function ChangePasswordSheet({ visible, onClose }: ChangePasswordSheetPro
   };
 
   const handleSubmit = () => {
+    if (isOffline || mutation.isPending) return;
     const nextErrors = validateChangePassword(values);
     setErrors(nextErrors);
     setSubmitError('');
@@ -139,7 +142,7 @@ export function ChangePasswordSheet({ visible, onClose }: ChangePasswordSheetPro
         />
 
         <Text variant="caption" tone="secondary">
-          新密码长度为 6–50 个字符；修改成功后当前登录状态保持有效。
+          修改成功后需重新登录。
         </Text>
 
         <View className="flex-row gap-3">
@@ -152,6 +155,7 @@ export function ChangePasswordSheet({ visible, onClose }: ChangePasswordSheetPro
           />
           <Button
             label="保存新密码"
+            disabled={isOffline}
             className="flex-1"
             loading={mutation.isPending}
             onPress={handleSubmit}

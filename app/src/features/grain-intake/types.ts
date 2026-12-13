@@ -152,6 +152,7 @@ export interface GrainTripDetail {
 }
 
 export interface GrainTripsQuery {
+  queue?:string;
   page?: number;
   pageSize?: number;
   keyword?: string;

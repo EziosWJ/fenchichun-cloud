@@ -118,12 +118,12 @@ type Contract struct {
 	DeptName          string          `gorm:"-" json:"deptName,omitempty"`
 	OwnerID           int64           `gorm:"column:owner_id" json:"ownerId"`
 	OwnerName         string          `gorm:"-" json:"ownerName,omitempty"`
-	TotalAmount       Money           `gorm:"column:total_amount" json:"totalAmount"`
+	TotalAmount       Money           `gorm:"column:total_amount" json:"totalAmount" swaggertype:"string"`
 	SignedDate        *string         `gorm:"column:signed_date" json:"signedDate"`
 	StartDate         *string         `gorm:"column:start_date" json:"startDate"`
 	EndDate           *string         `gorm:"column:end_date" json:"endDate"`
 	Status            string          `gorm:"column:status" json:"status"`
-	AttachmentFileIDs json.RawMessage `gorm:"column:attachment_file_ids;type:jsonb" json:"attachmentFileIds"`
+	AttachmentFileIDs json.RawMessage `gorm:"column:attachment_file_ids;type:jsonb" json:"attachmentFileIds" swaggertype:"array,integer"`
 	Remark            string          `gorm:"column:remark" json:"remark"`
 	CreatedAt         time.Time       `gorm:"column:create_time;autoCreateTime" json:"createdAt"`
 	CreateBy          *int64          `gorm:"column:create_by" json:"-"`
@@ -131,10 +131,10 @@ type Contract struct {
 	Deleted           int             `gorm:"column:deleted" json:"-"`
 
 	// Aggregated execution metrics
-	RequestedAmount Money         `gorm:"-" json:"requestedAmount"`
-	PaidAmount      Money         `gorm:"-" json:"paidAmount"`
-	InvoicedAmount  Money         `gorm:"-" json:"invoicedAmount"`
-	UnbilledAmount  Money         `gorm:"-" json:"unbilledAmount"`
+	RequestedAmount Money         `gorm:"-" json:"requestedAmount" swaggertype:"string"`
+	PaidAmount      Money         `gorm:"-" json:"paidAmount" swaggertype:"string"`
+	InvoicedAmount  Money         `gorm:"-" json:"invoicedAmount" swaggertype:"string"`
+	UnbilledAmount  Money         `gorm:"-" json:"unbilledAmount" swaggertype:"string"`
 	Plans           []PaymentPlan `gorm:"-" json:"plans,omitempty"`
 }
 
@@ -144,7 +144,7 @@ type PaymentPlan struct {
 	ID         int64  `gorm:"column:id;primaryKey" json:"id"`
 	ContractID int64  `gorm:"column:contract_id" json:"contractId"`
 	StageName  string `gorm:"column:stage_name" json:"stageName"`
-	PlanAmount Money  `gorm:"column:plan_amount" json:"planAmount"`
+	PlanAmount Money  `gorm:"column:plan_amount" json:"planAmount" swaggertype:"string"`
 	DueDate    string `gorm:"column:due_date" json:"dueDate"`
 	SortOrder  int    `gorm:"column:sort_order" json:"sortOrder"`
 	Remark     string `gorm:"column:remark" json:"remark"`
@@ -166,9 +166,9 @@ type PaymentRequest struct {
 	PayeeNameSnapshot    string          `gorm:"column:payee_name_snapshot" json:"payeeNameSnapshot"`
 	PayeeBankSnapshot    string          `gorm:"column:payee_bank_snapshot" json:"payeeBankSnapshot"`
 	PayeeAccountSnapshot string          `gorm:"column:payee_account_snapshot" json:"payeeAccountSnapshot"`
-	Amount               Money           `gorm:"column:amount" json:"amount"`
-	PaidAmount           Money           `gorm:"column:paid_amount" json:"paidAmount"`
-	InvoicedAmount       Money           `gorm:"column:invoiced_amount" json:"invoicedAmount"`
+	Amount               Money           `gorm:"column:amount" json:"amount" swaggertype:"string"`
+	PaidAmount           Money           `gorm:"column:paid_amount" json:"paidAmount" swaggertype:"string"`
+	InvoicedAmount       Money           `gorm:"column:invoiced_amount" json:"invoicedAmount" swaggertype:"string"`
 	IsOverBudget         bool            `gorm:"column:is_over_budget" json:"isOverBudget"`
 	OverBudgetReason     string          `gorm:"column:over_budget_reason" json:"overBudgetReason"`
 	AuditStatus          string          `gorm:"column:audit_status" json:"auditStatus"`
@@ -180,7 +180,7 @@ type PaymentRequest struct {
 	DeptName             string          `gorm:"-" json:"deptName,omitempty"`
 	CurrentInstanceID    *int64          `gorm:"column:current_instance_id" json:"currentInstanceId"`
 	Purpose              string          `gorm:"column:purpose" json:"purpose"`
-	AttachmentFileIDs    json.RawMessage `gorm:"column:attachment_file_ids;type:jsonb" json:"attachmentFileIds"`
+	AttachmentFileIDs    json.RawMessage `gorm:"column:attachment_file_ids;type:jsonb" json:"attachmentFileIds" swaggertype:"array,integer"`
 	IdempotencyKey       *string         `gorm:"column:idempotency_key" json:"-"`
 	CreatedAt            time.Time       `gorm:"column:create_time;autoCreateTime" json:"createdAt"`
 	CreateBy             *int64          `gorm:"column:create_by" json:"-"`
@@ -207,7 +207,7 @@ type RiskContext struct {
 	ApplicantName    string             `json:"applicantName"`
 	DeptName         string             `json:"deptName"`
 	Purpose          string             `json:"purpose"`
-	RequestAmount    Money              `json:"requestAmount"`
+	RequestAmount    Money              `json:"requestAmount" swaggertype:"string"`
 	IsOverBudget     bool               `json:"isOverBudget"`
 	OverBudgetReason string             `json:"overBudgetReason"`
 	Contract         *ContractRiskBrief `json:"contract,omitempty"`
@@ -218,17 +218,17 @@ type ContractRiskBrief struct {
 	ContractID     int64   `json:"contractId"`
 	ContractNo     string  `json:"contractNo"`
 	Title          string  `json:"title"`
-	TotalAmount    Money   `json:"totalAmount"`
-	PaidAmount     Money   `json:"paidAmount"`
+	TotalAmount    Money   `json:"totalAmount" swaggertype:"string"`
+	PaidAmount     Money   `json:"paidAmount" swaggertype:"string"`
 	PaidRatio      float64 `json:"paidRatio"`
-	InvoicedAmount Money   `json:"invoicedAmount"`
-	UnbilledAmount Money   `json:"unbilledAmount"`
+	InvoicedAmount Money   `json:"invoicedAmount" swaggertype:"string"`
+	UnbilledAmount Money   `json:"unbilledAmount" swaggertype:"string"`
 }
 
 type PartyRiskBrief struct {
-	PaidAmount     Money `json:"paidAmount"`
-	InvoicedAmount Money `json:"invoicedAmount"`
-	UnbilledAmount Money `json:"unbilledAmount"`
+	PaidAmount     Money `json:"paidAmount" swaggertype:"string"`
+	InvoicedAmount Money `json:"invoicedAmount" swaggertype:"string"`
+	UnbilledAmount Money `json:"unbilledAmount" swaggertype:"string"`
 }
 
 type ActorScope struct {
@@ -246,7 +246,14 @@ type ContractQuery struct {
 	PageSize  int
 }
 
+type paymentPageResponse struct {
+	Code    int                  `json:"code"`
+	Message string               `json:"message"`
+	Data    Page[PaymentRequest] `json:"data"`
+}
+
 type PaymentRequestQuery struct {
+	Mine          bool
 	CompanyID     *int64
 	ContractID    *int64
 	PartyID       *int64

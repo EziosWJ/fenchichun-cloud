@@ -240,8 +240,9 @@ func (r *Repository) ListCashierQueue(ctx context.Context, companyID *int64, pag
 	return res, err
 }
 
-func (r *Repository) CashierReturnRequest(ctx context.Context, requestID, _ int64, _ string) (*PaymentRequest, error) {
+func (r *Repository) CashierReturnRequest(ctx context.Context, requestID, _ int64, reason string) (*PaymentRequest, error) {
 	var req PaymentRequest
+	var notify func()
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND deleted = 0", requestID).Take(&req).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -256,8 +257,13 @@ func (r *Repository) CashierReturnRequest(ctx context.Context, requestID, _ int6
 			return err
 		}
 		req.AuditStatus = AuditRejected
-		return nil
+		var err error
+		notify, err = r.messages.RecordPayment(ctx, tx, []int64{req.ApplicantID}, req.ID, "出纳退回付款申请", "付款申请 "+req.RequestNo+"已退回，原因："+reason, false)
+		return err
 	})
+	if err == nil && notify != nil {
+		notify()
+	}
 	return &req, err
 }
 
@@ -283,6 +289,10 @@ func (r *Repository) ListPaymentRecords(ctx context.Context, q PaymentRecordQuer
 	dbq := r.db.WithContext(ctx).Table("fin_payment_record pr").Where("pr.deleted = 0")
 	if q.CompanyID != nil && *q.CompanyID > 0 {
 		dbq = dbq.Where("pr.company_id = ?", *q.CompanyID)
+	}
+	if q.CurrentMonth {
+		start, end := paymentMonth(time.Now())
+		dbq = dbq.Where("pr.pay_date >= ? AND pr.pay_date < ?", start, end)
 	}
 	if q.RequestID != nil && *q.RequestID > 0 {
 		dbq = dbq.Where("pr.request_id = ?", *q.RequestID)
@@ -315,6 +325,7 @@ func (r *Repository) ListPaymentRecords(ctx context.Context, q PaymentRecordQuer
 
 func (r *Repository) CreatePaymentRecordTx(ctx context.Context, rec PaymentRecord, strictBalance bool) (PaymentRecordResult, error) {
 	var result PaymentRecordResult
+	var notify func()
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var req PaymentRequest
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND deleted = 0", rec.RequestID).Take(&req).Error; err != nil {
@@ -387,8 +398,13 @@ func (r *Repository) CreatePaymentRecordTx(ctx context.Context, rec PaymentRecor
 			return err
 		}
 		result.Record = rec
-		return nil
+		var err error
+		notify, err = r.messages.RecordPayment(ctx, tx, []int64{req.ApplicantID}, req.ID, "付款进度", "付款申请 "+req.RequestNo+"已登记实付", false)
+		return err
 	})
+	if err == nil && notify != nil {
+		notify()
+	}
 	return result, err
 }
 
@@ -427,6 +443,7 @@ func (r *Repository) ConfirmBookkeepingTx(ctx context.Context, recordID, actorID
 
 func (r *Repository) ReversePaymentRecordTx(ctx context.Context, recordID, actorID int64, reason, idemKey string) (*PaymentRecord, error) {
 	var rev PaymentRecord
+	var notify func()
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var orig PaymentRecord
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND deleted = 0", recordID).Take(&orig).Error; err != nil {
@@ -509,11 +526,19 @@ func (r *Repository) ReversePaymentRecordTx(ctx context.Context, recordID, actor
 			newPaid = 0
 		}
 		newPayStatus := computePayStatus(newPaid, req.Amount)
-		return tx.Model(&PaymentRequest{}).Where("id = ?", req.ID).Updates(map[string]any{
+		if err := tx.Model(&PaymentRequest{}).Where("id = ?", req.ID).Updates(map[string]any{
 			"paid_amount": newPaid,
 			"pay_status":  newPayStatus,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		var err error
+		notify, err = r.messages.RecordPayment(ctx, tx, []int64{req.ApplicantID}, req.ID, "付款红冲", "付款申请 "+req.RequestNo+"已红冲，请核对付款进度", false)
+		return err
 	})
+	if err == nil && notify != nil {
+		notify()
+	}
 	return &rev, err
 }
 

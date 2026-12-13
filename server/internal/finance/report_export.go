@@ -6,6 +6,11 @@ import (
 	"time"
 )
 
+func paymentMonth(now time.Time) (string, string) {
+	local := now.In(time.FixedZone("Asia/Shanghai", 8*3600))
+	first := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, local.Location())
+	return first.Format(time.DateOnly), first.AddDate(0, 1, 0).Format(time.DateOnly)
+}
 func (r *Repository) GetDashboardSummary(ctx context.Context, companyID *int64, dueDays int) (DashboardSummary, error) {
 	var summary DashboardSummary
 
@@ -19,10 +24,11 @@ func (r *Repository) GetDashboardSummary(ctx context.Context, companyID *int64, 
 		return summary, err
 	}
 
-	monthStart := time.Now().Format("2006-01") + "-01"
+	now := time.Now().In(time.FixedZone("Asia/Shanghai", 8*3600))
+	monthStart, nextMonth := paymentMonth(now)
 	qMonth := r.db.WithContext(ctx).Table("fin_payment_record").
 		Select("COALESCE(SUM(amount), 0)").
-		Where("deleted = 0 AND pay_date >= ?", monthStart)
+		Where("deleted = 0 AND pay_date >= ? AND pay_date < ?", monthStart, nextMonth)
 	if companyID != nil && *companyID > 0 {
 		qMonth = qMonth.Where("company_id = ?", *companyID)
 	}
@@ -49,7 +55,7 @@ func (r *Repository) GetDashboardSummary(ctx context.Context, companyID *int64, 
 		return summary, err
 	}
 
-	deadline := time.Now().AddDate(0, 0, dueDays).Format("2006-01-02")
+	deadline := now.AddDate(0, 0, dueDays).Format("2006-01-02")
 	qDue := r.db.WithContext(ctx).Table("fin_payment_plan p").
 		Joins("JOIN fin_contract c ON c.id = p.contract_id AND c.deleted = 0 AND c.status = ?", ContractActive).
 		Where("p.deleted = 0 AND p.due_date <= ?", deadline)

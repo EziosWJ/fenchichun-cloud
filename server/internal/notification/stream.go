@@ -22,7 +22,7 @@ func RegisterRealtimeRoutes(public, system gin.IRouter, h *Handler, authenticato
 // @Produce text/event-stream
 // @Success 200 {string} string "SSE ready/announcement/heartbeat"
 // @Router /api/v1/public/announcement/events [get]
-func (h *Handler) publicEvents(c *gin.Context) { h.stream(c, 0, ScopePublic, nil) }
+func (h *Handler) publicEvents(c *gin.Context) { h.service.stream(c, 0, ScopePublic, nil, "") }
 
 // privateEvents godoc
 // @Summary 当前用户公告、通知及已读变化 SSE
@@ -36,12 +36,24 @@ func (h *Handler) privateEvents(c *gin.Context) {
 	if !ok {
 		return
 	}
-	h.stream(c, p.UserID, ScopeInternal, h.authenticator)
+	h.service.stream(c, p.UserID, ScopeInternal, h.authenticator, "")
 }
 
-func (h *Handler) stream(c *gin.Context, userID int64, scope string, authenticator auth.Authenticator) {
+func (s *Service) CustomerStream(c *gin.Context, userID int64, party string, verifier auth.Authenticator) {
+	if party == "" || verifier == nil {
+		c.AbortWithStatus(http.StatusForbidden)
+		return
+	}
+	s.stream(c, userID, "", verifier, party)
+}
+
+func (s *Service) stream(c *gin.Context, userID int64, scope string, authenticator auth.Authenticator, party string) {
 	ctx := c.Request.Context()
-	subscription, unsubscribe := h.service.hub.subscribe(userID)
+	hub := s.hub
+	if party != "" {
+		hub = s.customerHub
+	}
+	subscription, unsubscribe := hub.subscribe(userID)
 	defer unsubscribe()
 	controller := http.NewResponseController(c.Writer)
 	// Disable the server's request-wide deadline only for this streaming route.
@@ -54,7 +66,13 @@ func (h *Handler) stream(c *gin.Context, userID int64, scope string, authenticat
 	c.Header("X-Accel-Buffering", "no")
 	send := func(change Change) bool {
 		if authenticator != nil {
-			if _, err := authenticator.Authenticate(ctx, c.GetHeader("Authorization")); err != nil {
+			if repo, ok := s.store.(*Repository); ok {
+				identity, err := auth.ResolveAppIdentity(repo.db.WithContext(ctx), userID)
+				if err != nil || (party == "" && identity.Kind != "employee") || (party != "" && (identity.Kind != "customer" || identity.Party != party)) {
+					return false
+				}
+			}
+			if p, err := authenticator.Authenticate(ctx, c.GetHeader("Authorization")); err != nil || p.UserID != userID {
 				return false
 			}
 		}
@@ -79,7 +97,10 @@ func (h *Handler) stream(c *gin.Context, userID int64, scope string, authenticat
 			default:
 			}
 		}
-		next, err := h.service.announcements.NextExpiry(ctx, scope)
+		if party != "" {
+			return true
+		}
+		next, err := s.announcements.NextExpiry(ctx, scope)
 		if err != nil {
 			return false
 		}

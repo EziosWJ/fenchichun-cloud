@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"errors"
+	"fenchichun.local/server/internal/notification"
 	"time"
 
 	"gorm.io/gorm"
@@ -10,8 +11,11 @@ import (
 )
 
 type Repository struct {
-	db *gorm.DB
+	messages *notification.Repository
+	db       *gorm.DB
 }
+
+func (r *Repository) WithMessages(m *notification.Repository) *Repository { r.messages = m; return r }
 
 func NewRepository(db *gorm.DB) *Repository {
 	return &Repository{db: db}
@@ -212,6 +216,7 @@ func (r *Repository) ResolveRoleUsers(ctx context.Context, roleID int64) ([]int6
 }
 
 func (r *Repository) CreateInstanceWithTasks(ctx context.Context, inst Instance, tasks []Task) (Instance, error) {
+	var notify func()
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&inst).Error; err != nil {
 			return err
@@ -223,8 +228,13 @@ func (r *Repository) CreateInstanceWithTasks(ctx context.Context, inst Instance,
 			}
 		}
 		inst.Tasks = tasks
-		return nil
+		var err error
+		notify, err = r.recordProgress(ctx, tx, inst, tasks, "", "")
+		return err
 	})
+	if err == nil && notify != nil {
+		notify()
+	}
 	return inst, err
 }
 
@@ -269,6 +279,7 @@ func (r *Repository) FindTask(ctx context.Context, taskID int64) (*Task, *Instan
 
 func (r *Repository) ApproveTask(ctx context.Context, taskID int64, actorID int64, comment string, nextStep int, nextTasks []Task, finishStatus string) (*Instance, error) {
 	var updated Instance
+	var notify func()
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var task Task
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", taskID).Take(&task).Error; err != nil {
@@ -326,13 +337,19 @@ func (r *Repository) ApproveTask(ctx context.Context, taskID int64, actorID int6
 			}
 			updated.Tasks = nextTasks
 		}
-		return nil
+		var err error
+		notify, err = r.recordProgress(ctx, tx, updated, nextTasks, finishStatus, "")
+		return err
 	})
+	if err == nil && notify != nil {
+		notify()
+	}
 	return &updated, err
 }
 
 func (r *Repository) RejectTask(ctx context.Context, taskID int64, actorID int64, comment string) (*Instance, error) {
 	var updated Instance
+	var notify func()
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var task Task
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", taskID).Take(&task).Error; err != nil {
@@ -373,8 +390,13 @@ func (r *Repository) RejectTask(ctx context.Context, taskID int64, actorID int64
 		}
 		updated.Status = InstanceStatusRejected
 		updated.FinishedAt = &now
-		return nil
+		var err error
+		notify, err = r.recordProgress(ctx, tx, updated, nil, InstanceStatusRejected, comment)
+		return err
 	})
+	if err == nil && notify != nil {
+		notify()
+	}
 	return &updated, err
 }
 
@@ -433,4 +455,24 @@ func (r *Repository) ListTasksByAssignee(ctx context.Context, assigneeID int64, 
 	}
 	res.Records = rows
 	return res, nil
+}
+
+func (r *Repository) recordProgress(ctx context.Context, tx *gorm.DB, inst Instance, tasks []Task, status, comment string) (func(), error) {
+	if inst.BizType != BizTypePaymentRequest {
+		return nil, nil
+	}
+	switch status {
+	case InstanceStatusApproved:
+		return r.messages.RecordPayment(ctx, tx, []int64{inst.ApplicantID}, inst.BizID, "审批已通过", "付款申请已进入待付款流程", false)
+	case InstanceStatusRejected:
+		return r.messages.RecordPayment(ctx, tx, []int64{inst.ApplicantID}, inst.BizID, "审批已驳回", "驳回原因："+comment, false)
+	}
+	if len(tasks) == 0 {
+		return nil, nil
+	}
+	ids := make([]int64, 0, len(tasks))
+	for _, t := range tasks {
+		ids = append(ids, t.AssigneeID)
+	}
+	return r.messages.RecordPayment(ctx, tx, ids, inst.BizID, "新审批待办", tasks[0].NodeName, true)
 }
