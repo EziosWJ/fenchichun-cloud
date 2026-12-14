@@ -23,10 +23,11 @@ function checkCertificate(path) {
   }
 }
 
-function androidOTA(appEnv, { OTA_BASE_URL: base, OTA_CERT_PATH: path }) {
+function androidOTA(appEnv, { OTA_BASE_URL: base, OTA_CERT_PATH: path, OTA_APP_SLUG: slug }) {
   if (!Number.isSafeInteger(android) || android < 1) {
     throw new Error('ota-runtime.json 中的 android 必须为正整数');
   }
+  const appSlug = (slug || 'fenchichun').trim();
   // 保留 runtimeVersion，确保从开启切换到关闭时支持增量 prebuild。
   const runtimeVersion = `${appEnv}-android-${android}`;
   if (!base && !path) return { runtimeVersion, updates: { enabled: false } };
@@ -43,7 +44,7 @@ function androidOTA(appEnv, { OTA_BASE_URL: base, OTA_CERT_PATH: path }) {
     runtimeVersion,
     updates: {
       enabled: true,
-      url: `${new URL(base).origin}/ota/manifest`,
+      url: `${new URL(base).origin}/ota/${appSlug}/manifest`,
       checkAutomatically: 'ON_LOAD',
       fallbackToCacheTimeout: 0,
       useEmbeddedUpdate: true,
