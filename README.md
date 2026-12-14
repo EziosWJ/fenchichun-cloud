@@ -87,6 +87,26 @@ task build
 
 `task build:check` 构建发布产物并执行带 `embedweb` 标签的测试和 vet。日常 `task api` 保持 API 开发模式，配合 `task web` 的 Vite 服务使用。Docker Compose 构建的 API 镜像也内嵌前端。
 
+## APP 发版（OTA / APK）
+
+移动 APP（`app/`）通过内网打包机 `bddq@192.168.1.71:/data/expo-builder` 构建，产物自动推送到公网 OTA 与 R2。首次使用：
+
+```bash
+brew install go-task            # 或 go install github.com/go-task/task/v3/cmd/task@latest
+ssh-copy-id bddq@192.168.1.71 && ssh bddq@192.168.1.71 true
+```
+
+常用命令（在仓库根目录执行）：
+
+```bash
+task mobile:ota MSG="修复打卡定位"   # 发 OTA 热更新：默认拉 GitHub main，先本地 typecheck
+task mobile:apk                      # 发整包 APK：默认拉 GitHub main
+task mobile:sync-ota MSG="本地联调"   # 未推送代码联调：rsync 当前仓库到打包机后发 OTA
+task mobile:status                   # 只读查看线上 OTA id / 发布时间与整包版本
+```
+
+何时需要 `CLEAN=true`：修改 `OTA_BASE_URL`、OTA 证书、原生插件/权限或 `app.config.ts` 中的原生字段后，整包必须全量 prebuild，执行 `task mobile:apk CLEAN=true`；日常 JS/TS 改动不需要。打包机地址可用 `BUILDER_HOST`、`BUILDER_DIR` 环境变量覆盖。
+
 ## 快速开始
 
 ### 使用 Task（推荐）

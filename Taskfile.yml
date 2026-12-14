@@ -6,6 +6,14 @@ env:
   APP_ENV: dev
   GOCACHE: '{{.ROOT_DIR}}/.task/go-build'
 
+# APP 发版目标（打包机地址可用环境变量覆盖）
+vars:
+  APP: fenchichun
+  BUILDER_HOST: '{{.BUILDER_HOST | default "bddq@192.168.1.71"}}'
+  BUILDER_DIR: '{{.BUILDER_DIR | default "/data/expo-builder"}}'
+  OTA_BASE: 'https://fcc.ota.ezio.wang'
+  RELEASE_BASE: 'https://fcc.release.jianwang.de'
+
 # 常用任务显示在默认列表；专项任务可通过 task tasks 查看。
 tasks:
   default:
@@ -552,3 +560,152 @@ tasks:
       FCC_ROLLBACK_ID: '{{.VERSION | default ""}}'
     cmds:
       - bash scripts/deploy/run.sh rollback
+
+  # ---- APP 移动端发版（内网打包机 + 公网 OTA / R2；指南见 README「APP 发版」）----
+  mobile:check:
+    desc: 移动 APP TypeScript 检查（mobile:ota 默认先执行）
+    dir: app
+    cmds:
+      - npm run typecheck
+
+  mobile:ota:
+    desc: 发布 APP OTA 热更新（默认 GitHub main；SKIP_CHECK=true 跳过本地 typecheck）
+    vars:
+      BRANCH: '{{.BRANCH | default "main"}}'
+      SKIP_CHECK: '{{.SKIP_CHECK | default "false"}}'
+      MSG: '{{.MSG | default ""}}'
+      MSG_B64:
+        sh: >-
+          printf '%s' {{.MSG | shellQuote}} | base64 | tr -d '\n'
+      REMOTE: 'cd {{.BUILDER_DIR | shellQuote}} && ./build-ctl.sh ota {{.APP}} --branch {{.BRANCH | shellQuote}} {{if .MSG}}--message "$(printf %s {{.MSG_B64 | shellQuote}} | base64 -d)"{{end}} && ./build-ctl.sh push {{.APP}}'
+    preconditions:
+      - sh: ssh -o BatchMode=yes -o ConnectTimeout=5 {{.BUILDER_HOST}} true 2>/dev/null
+        msg: '无法免密登录打包机 {{.BUILDER_HOST}}，请先配置 SSH 公钥（见 README「APP 发版」）。'
+    cmds:
+      - |
+        if [ "{{.SKIP_CHECK}}" != "true" ]; then
+          task mobile:check
+        fi
+      - 'ssh {{.BUILDER_HOST}} {{.REMOTE | shellQuote}}'
+
+  mobile:apk:
+    desc: 构建 APP 整包 APK 并推送 R2（默认 GitHub main；CLEAN=true 全量 prebuild）
+    vars:
+      BRANCH: '{{.BRANCH | default "main"}}'
+      CLEAN: '{{.CLEAN | default "false"}}'
+      REMOTE: 'cd {{.BUILDER_DIR | shellQuote}} && ./build-ctl.sh apk {{.APP}} --branch {{.BRANCH | shellQuote}} {{if eq .CLEAN "true"}}--clean{{end}} && ./build-ctl.sh push {{.APP}}'
+    preconditions:
+      - sh: ssh -o BatchMode=yes -o ConnectTimeout=5 {{.BUILDER_HOST}} true 2>/dev/null
+        msg: '无法免密登录打包机 {{.BUILDER_HOST}}，请先配置 SSH 公钥（见 README「APP 发版」）。'
+    cmds:
+      - 'ssh {{.BUILDER_HOST}} {{.REMOTE | shellQuote}}'
+      - 'echo "APK: {{.RELEASE_BASE}}/releases/{{.APP}}/latest.apk"'
+      - 'echo "元数据: {{.RELEASE_BASE}}/releases/{{.APP}}/latest.json"'
+
+  mobile:sync-ota:
+    desc: 同步本地代码到打包机并发 APP OTA（不拉 Git，仅联调）
+    vars:
+      MSG: '{{.MSG | default ""}}'
+      MSG_B64:
+        sh: >-
+          printf '%s' {{.MSG | shellQuote}} | base64 | tr -d '\n'
+      REMOTE: 'cd {{.BUILDER_DIR | shellQuote}} && ./build-ctl.sh ota {{.APP}} --no-sync {{if .MSG}}--message "$(printf %s {{.MSG_B64 | shellQuote}} | base64 -d)"{{end}} && ./build-ctl.sh push {{.APP}}'
+    preconditions:
+      - sh: ssh -o BatchMode=yes -o ConnectTimeout=5 {{.BUILDER_HOST}} true 2>/dev/null
+        msg: '无法免密登录打包机 {{.BUILDER_HOST}}，请先配置 SSH 公钥（见 README「APP 发版」）。'
+    cmds:
+      - >-
+        rsync -az --delete
+        --exclude '.git/'
+        --exclude 'node_modules/'
+        --exclude 'android/'
+        --exclude '.expo/'
+        --exclude '.task/'
+        --exclude 'dist/'
+        --exclude '.env*'
+        --exclude '.deploy.env'
+        --exclude '*.jks'
+        --exclude '*.keystore'
+        {{.ROOT_DIR}}/ {{.BUILDER_HOST}}:{{.BUILDER_DIR}}/apps/{{.APP}}/repo/
+      - 'ssh {{.BUILDER_HOST}} {{.REMOTE | shellQuote}}'
+
+  mobile:sync-apk:
+    desc: 同步本地代码到打包机并构建 APP 整包（不拉 Git，仅联调）
+    vars:
+      CLEAN: '{{.CLEAN | default "false"}}'
+      REMOTE: 'cd {{.BUILDER_DIR | shellQuote}} && ./build-ctl.sh apk {{.APP}} --no-sync {{if eq .CLEAN "true"}}--clean{{end}} && ./build-ctl.sh push {{.APP}}'
+    preconditions:
+      - sh: ssh -o BatchMode=yes -o ConnectTimeout=5 {{.BUILDER_HOST}} true 2>/dev/null
+        msg: '无法免密登录打包机 {{.BUILDER_HOST}}，请先配置 SSH 公钥（见 README「APP 发版」）。'
+    cmds:
+      - >-
+        rsync -az --delete
+        --exclude '.git/'
+        --exclude 'node_modules/'
+        --exclude 'android/'
+        --exclude '.expo/'
+        --exclude '.task/'
+        --exclude 'dist/'
+        --exclude '.env*'
+        --exclude '.deploy.env'
+        --exclude '*.jks'
+        --exclude '*.keystore'
+        {{.ROOT_DIR}}/ {{.BUILDER_HOST}}:{{.BUILDER_DIR}}/apps/{{.APP}}/repo/
+      - 'ssh {{.BUILDER_HOST}} {{.REMOTE | shellQuote}}'
+      - 'echo "APK: {{.RELEASE_BASE}}/releases/{{.APP}}/latest.apk"'
+      - 'echo "元数据: {{.RELEASE_BASE}}/releases/{{.APP}}/latest.json"'
+
+  mobile:rollback:
+    desc: APP OTA 秒级回滚（默认 staging-android-1 的上一版，RELEASE_ID 可指定）
+    vars:
+      RV: '{{.RV | default "staging-android-1"}}'
+      RELEASE_ID: '{{.RELEASE_ID | default ""}}'
+      REMOTE: 'cd {{.BUILDER_DIR | shellQuote}} && ./build-ctl.sh rollback {{.APP}} {{.RV | shellQuote}} {{if .RELEASE_ID}}{{.RELEASE_ID | shellQuote}}{{end}} && ./build-ctl.sh push {{.APP}}'
+    preconditions:
+      - sh: ssh -o BatchMode=yes -o ConnectTimeout=5 {{.BUILDER_HOST}} true 2>/dev/null
+        msg: '无法免密登录打包机 {{.BUILDER_HOST}}，请先配置 SSH 公钥（见 README「APP 发版」）。'
+    cmds:
+      - 'ssh {{.BUILDER_HOST}} {{.REMOTE | shellQuote}}'
+
+  mobile:status:
+    desc: 查看线上当前 APP OTA 与整包版本
+    silent: true
+    vars:
+      RV: '{{.RV | default "staging-android-1"}}'
+      MANIFEST_URL: '{{.OTA_BASE}}/ota/{{.APP}}/manifest'
+      LATEST_URL: '{{.RELEASE_BASE}}/releases/{{.APP}}/latest.json'
+    preconditions:
+      - sh: >-
+          printf '%s' {{.RV | shellQuote}} | grep -Eq '^[A-Za-z0-9._-]+$'
+        msg: 'RV 只能包含字母、数字、点、下划线和连字符，例如 staging-android-1。'
+    cmds:
+      - |
+        echo "== OTA 热更新（{{.APP}} / {{.RV}}）=="
+        body="$(curl -fsS --max-time 20 "{{.MANIFEST_URL}}" \
+          -H 'Expo-Protocol-Version: 1' \
+          -H 'Expo-Platform: android' \
+          -H "Expo-Runtime-Version: {{.RV}}" 2>/dev/null || true)"
+        if [ -n "$body" ]; then
+          printf '%s' "$body" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("当前 OTA id:", d.get("id","-")); print("发布时间:", d.get("createdAt","-"))'
+        else
+          echo "（该 runtimeVersion 暂无 OTA）"
+        fi
+        echo
+        echo "== 整包 APK =="
+        latest="$(curl -fsS --max-time 20 "{{.LATEST_URL}}" 2>/dev/null || true)"
+        if [ -n "$latest" ]; then
+          printf '%s' "$latest" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("版本:", d.get("version","-")); print("构建时间(UTC):", d.get("timestamp","-")); print("commit:", d.get("commit","-")); print("APK 大小: %.2f MiB" % (d.get("size",0)/1048576.0)); print("下载:", sys.argv[1])' "{{.RELEASE_BASE}}/releases/{{.APP}}/latest.apk"
+        else
+          echo "（暂无整包发布）"
+        fi
+
+  mobile:logs:
+    desc: 实时查看打包机 APP 最新构建日志
+    interactive: true
+    vars:
+      REMOTE: 'cd {{.BUILDER_DIR | shellQuote}} && ./build-ctl.sh logs {{.APP}} -f'
+    preconditions:
+      - sh: ssh -o BatchMode=yes -o ConnectTimeout=5 {{.BUILDER_HOST}} true 2>/dev/null
+        msg: '无法免密登录打包机 {{.BUILDER_HOST}}，请先配置 SSH 公钥（见 README「APP 发版」）。'
+    cmds:
+      - 'ssh -t {{.BUILDER_HOST}} {{.REMOTE | shellQuote}}'
