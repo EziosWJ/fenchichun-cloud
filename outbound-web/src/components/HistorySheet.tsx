@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { History, RotateCcw, Search } from 'lucide-react';
+import { RotateCcw, Search } from 'lucide-react';
 import type { Customer, WebHistoryItem } from '../types';
 import { getWebHistory } from '../api';
 import { formatPlateDisplay, normalizePlate } from '../plate';
@@ -27,7 +27,6 @@ export function HistorySheet({
   const [items, setItems] = useState<WebHistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [busyId, setBusyId] = useState<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -73,15 +72,11 @@ export function HistorySheet({
   );
 
   async function handleSelect(item: WebHistoryItem) {
-    if (busyId === item.id) return;
-    setBusyId(item.id);
     setError('');
     try {
       await onSelect(item);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '发起补打失败');
-    } finally {
-      setBusyId(null);
+      setError(failure instanceof Error ? failure.message : '打开补打页面失败');
     }
   }
 
@@ -89,7 +84,6 @@ export function HistorySheet({
     <Sheet
       open={open}
       title="历史过磅单补打"
-      subtitle="查看最近几天的酒糟过磅单，选择后可直接补打"
       onClose={onClose}
       full
     >
@@ -149,7 +143,6 @@ export function HistorySheet({
           <div className="history-list">
             {items.map((item) => {
               const atLimit = item.reprintCount >= 5;
-              const busy = busyId === item.id;
               return (
                 <section className="history-item" key={item.id}>
                   <div className="history-item-head">
@@ -170,12 +163,10 @@ export function HistorySheet({
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      disabled={busy || atLimit}
+                      disabled={atLimit}
                       onClick={() => void handleSelect(item)}
                     >
-                      {busy ? (
-                        '正在提交…'
-                      ) : atLimit ? (
+                      {atLimit ? (
                         '已达上限'
                       ) : (
                         <>
@@ -189,10 +180,6 @@ export function HistorySheet({
             })}
           </div>
         )}
-
-        <p className="history-tip">
-          <History size={14} /> 历史补打会直接发送到厂端打印机，请确认单号后再操作。
-        </p>
       </div>
     </Sheet>
   );

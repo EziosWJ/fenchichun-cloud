@@ -384,6 +384,7 @@ func (r *Repository) CancelWeb(ctx context.Context, session *WebSession, plate s
 
 // WebHistory lists completed mobile-web tickets for the reprint sheet. The
 // public page is scoped to the session's site/scale and a short recent window.
+// The plate filter matches any substring of the normalized plate.
 func (r *Repository) WebHistory(ctx context.Context, siteCode, scaleCode string, from time.Time, plate, partyCode string, limit int) ([]WebHistoryItem, error) {
 	if limit < 1 || limit > 100 {
 		limit = 50
@@ -409,7 +410,7 @@ func (r *Repository) WebHistory(ctx context.Context, siteCode, scaleCode string,
 		Where("COALESCE(w.ticket_no, '') <> ''").
 		Where("COALESCE(w.second_at, w.first_at) >= ?", from)
 	if plate = NormalizePlate(plate); plate != "" {
-		query = query.Where("w.plate = ?", plate)
+		query = query.Where("strpos(w.plate, ?) > 0", plate)
 	}
 	if partyCode = strings.TrimSpace(partyCode); partyCode != "" {
 		query = query.Where("w.party_code = ?", partyCode)

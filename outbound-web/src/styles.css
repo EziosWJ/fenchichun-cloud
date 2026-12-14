@@ -983,7 +983,7 @@ p {
 
 .sheet-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 18px 18px 10px;
@@ -3450,15 +3450,4 @@ body {
   border-radius: 11px;
   font-size: 14px;
   white-space: nowrap;
-}
-
-.history-tip {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 2px 0 6px;
-  color: var(--text-tertiary);
-  font-size: 11px;
-  text-align: center;
 }

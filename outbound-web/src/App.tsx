@@ -26,7 +26,6 @@ import {
   getWeight,
   loadStoredSession,
   resolveEntryKey,
-  startHistoryReprint,
   startPrint,
 } from './api';
 import type {
@@ -695,7 +694,6 @@ export default function App() {
   const handleHistorySelect = useCallback(
     async (item: WebHistoryItem) => {
       if (!session) throw new Error('网页会话已失效，请重新进入');
-      await startHistoryReprint(session.token, item.id);
       const target: Weighing = {
         id: item.id,
         status: 'completed',

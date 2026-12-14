@@ -186,7 +186,7 @@ export function PrintSheet({
     <Sheet
       open={open}
       title={history ? '历史单据补打' : '打印过磅单'}
-      subtitle={history ? '补打由厂端打印机执行' : '打印由厂端打印机执行'}
+      subtitle={history ? undefined : '打印由厂端打印机执行'}
       onClose={onClose}
       footer={
         <button type="button" className="btn btn-secondary btn-lg btn-block" onClick={onClose}>
@@ -250,7 +250,6 @@ export function PrintSheet({
             </div>
           ) : history && status.canPrint ? (
             <div className="stack-md">
-              <h3>{status.printStatus === 'unprinted' ? '首次打印' : '再次补打'}</h3>
               <button
                 type="button"
                 className="btn btn-primary btn-lg btn-block"
@@ -328,7 +327,7 @@ export function PrintSheet({
 
           {status.attempts.length > 0 ? (
             <section className="stack-sm">
-              <h3>打印记录</h3>
+              {history ? null : <h3>打印记录</h3>}
               <div className="attempt-list">
                 {status.attempts.map((attempt) => (
                   <div className="attempt-row" key={attempt.id}>
