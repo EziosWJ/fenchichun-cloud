@@ -4,7 +4,6 @@ import {
   createPrintScan,
   getPrintStatus,
   qrImageUrl,
-  startHistoryReprint,
   startPrint,
   verifyPrint,
 } from '../api';
@@ -17,6 +16,8 @@ import {
   printStatusLabel,
 } from '../format';
 import { Sheet, Spinner, StatusBadge } from './ui';
+
+const DEFAULT_REPRINT_REASON = '手机网页端申请补打';
 
 export function PrintSheet({
   open,
@@ -42,6 +43,7 @@ export function PrintSheet({
   const [qrValue, setQrValue] = useState('');
   const [qrExpiresAt, setQrExpiresAt] = useState('');
   const requestIdRef = useRef(0);
+  const qrValueRef = useRef('');
 
   const refresh = useCallback(async () => {
     const reqId = ++requestIdRef.current;
@@ -56,10 +58,11 @@ export function PrintSheet({
       setLoading(false);
       setError('');
       if (
-        qrValue &&
+        qrValueRef.current &&
         !next.pendingScan &&
         (next.activeCommand || ['printing', 'printed', 'failed'].includes(next.printStatus))
       ) {
+        qrValueRef.current = '';
         setQrValue('');
         setQrExpiresAt('');
         setNotice(
@@ -75,16 +78,17 @@ export function PrintSheet({
       setLoading(false);
       setError(err instanceof Error ? err.message : '读取打印状态失败');
     }
-  }, [token, weighing.id, qrValue, history]);
+  }, [token, weighing.id, history]);
 
   useEffect(() => {
     if (!open) return;
     setLoading(true);
     setError('');
     setNotice('');
+    qrValueRef.current = '';
     setQrValue('');
     setQrExpiresAt('');
-    setReason('');
+    setReason(DEFAULT_REPRINT_REASON);
     void refresh();
     const timer = window.setInterval(() => {
       if (!document.hidden) void refresh();
@@ -111,19 +115,18 @@ export function PrintSheet({
     }
   }, [status]);
 
+  const isReprint = !!status?.lastAttempt || !!status?.retryAsReprint;
+  const repeatPrint = history || isReprint;
+
   const handleInitialPrint = async () => {
     if (!status || submitting) return;
     setSubmitting(true);
     setError('');
-    setNotice(history ? '正在提交补打任务…' : '正在提交打印任务…');
+    setNotice('正在提交打印任务…');
     try {
-      if (history) {
-        await startHistoryReprint(token, weighing.id);
-      } else {
-        await startPrint(token, weighing.id);
-      }
+      await startPrint(token, weighing.id);
       onPrintStarted();
-      setNotice(history ? '补打任务已提交，等待厂端打印机…' : '打印任务已提交，等待厂端打印机…');
+      setNotice('打印任务已提交，等待厂端打印机…');
       await refresh();
     } catch (err) {
       setNotice('');
@@ -137,18 +140,24 @@ export function PrintSheet({
     if (!status || submitting) return;
     const trimmed = reason.trim();
     if (!trimmed) {
-      setError(status.lastAttempt || status.retryAsReprint ? '请填写补打原因' : '请填写打印原因');
+      setError(repeatPrint ? '请填写补打原因' : '请填写打印原因');
       return;
     }
     setSubmitting(true);
     setError('');
     setNotice('正在生成二维码…');
     try {
-      const result = await createPrintScan(token, weighing.id, trimmed);
+      const result = await createPrintScan(
+        token,
+        weighing.id,
+        trimmed,
+        history ? 'history' : 'completion',
+      );
       onPrintStarted();
+      qrValueRef.current = result.value;
       setQrValue(result.value);
       setQrExpiresAt(result.expiresAt);
-      setNotice('二维码已生成，请对准厂端扫码器');
+      setNotice('');
       await refresh();
     } catch (err) {
       setNotice('');
@@ -179,8 +188,6 @@ export function PrintSheet({
       setSubmitting(false);
     }
   };
-
-  const isReprint = !!status?.lastAttempt || !!status?.retryAsReprint;
 
   return (
     <Sheet
@@ -248,28 +255,12 @@ export function PrintSheet({
                 </button>
               </div>
             </div>
-          ) : history && status.canPrint ? (
-            <div className="stack-md">
-              <button
-                type="button"
-                className="btn btn-primary btn-lg btn-block"
-                disabled={submitting}
-                onClick={() => void handleInitialPrint()}
-              >
-                <Printer size={20} />
-                {submitting
-                  ? '正在提交…'
-                  : status.printStatus === 'unprinted'
-                    ? '打印过磅单'
-                    : '补打'}
-              </button>
-            </div>
-          ) : !history && qrValue ? (
+          ) : qrValue ? (
             <div className="stack-md qr-print">
               <h3>请将二维码对准厂端扫码器</h3>
               <img className="qr-image" src={qrImageUrl(qrValue)} alt="打印二维码" />
               <p className="caption">
-                扫码成功后自动{isReprint ? '补打' : '打印'}
+                扫码成功后自动{repeatPrint ? '补打' : '打印'}
                 {qrExpiresAt ? `，有效期至 ${formatTime(qrExpiresAt)}` : ''}
               </p>
             </div>
@@ -277,12 +268,12 @@ export function PrintSheet({
             <div className="stack-md">
               {status.scanRequired ? (
                 <>
-                  <h3>{isReprint ? '补打原因' : '打印原因'}</h3>
+                  <h3>{repeatPrint ? '补打原因' : '打印原因'}</h3>
                   <input
                     className="text-input"
                     value={reason}
                     onChange={(event) => setReason(event.target.value)}
-                    placeholder={isReprint ? '请填写补打原因' : '请填写打印原因'}
+                    placeholder={repeatPrint ? '请填写补打原因' : '请填写打印原因'}
                     maxLength={200}
                   />
                   <button
@@ -293,7 +284,7 @@ export function PrintSheet({
                   >
                     {submitting
                       ? '正在生成…'
-                      : isReprint
+                      : repeatPrint
                         ? '生成补打二维码'
                         : '生成打印二维码'}
                   </button>

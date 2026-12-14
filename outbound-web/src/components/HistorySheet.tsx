@@ -27,6 +27,7 @@ export function HistorySheet({
   const [items, setItems] = useState<WebHistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [maxReprints, setMaxReprints] = useState(5);
 
   useEffect(() => {
     if (!open) return;
@@ -49,6 +50,7 @@ export function HistorySheet({
         });
         if (!cancelled) {
           setItems(result.items ?? []);
+          setMaxReprints(result.maxReprints ?? 5);
           setError('');
         }
       } catch (failure) {
@@ -142,7 +144,7 @@ export function HistorySheet({
         ) : (
           <div className="history-list">
             {items.map((item) => {
-              const atLimit = item.reprintCount >= 5;
+              const atLimit = item.reprintCount >= maxReprints;
               return (
                 <section className="history-item" key={item.id}>
                   <div className="history-item-head">

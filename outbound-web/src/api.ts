@@ -199,7 +199,7 @@ export function getPrintStatus(
 export function getWebHistory(
   token: string,
   params: { days: number; plate?: string; partyCode?: string },
-): Promise<{ items: WebHistoryItem[] }> {
+): Promise<{ items: WebHistoryItem[]; maxReprints: number }> {
   const query = new URLSearchParams();
   query.set('days', String(params.days));
   if (params.plate) query.set('plate', params.plate);
@@ -227,9 +227,10 @@ export function createPrintScan(
   token: string,
   id: number,
   reason: string,
+  context: PrintContext = 'completion',
 ): Promise<{ value: string; expiresAt: string }> {
   return request(
-    `/grain-outbound/web/weighings/${id}/print-scan`,
+    `/grain-outbound/web/weighings/${id}/print-scan?context=${context}`,
     { method: 'POST', body: JSON.stringify({ reason }) },
     token,
   );

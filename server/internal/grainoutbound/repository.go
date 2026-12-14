@@ -75,6 +75,11 @@ const (
 	holdTTLDefault   = 10 * time.Minute
 	claimTimeout     = 5 * time.Minute
 
+	maxReprintsConfigKey = "grain.outbound-max-reprints"
+	maxReprintsDefault   = 5
+	maxReprintsMin       = 1
+	maxReprintsMax       = 20
+
 	admissionPrefix = "fc-admit:"
 	handoffPrefix   = "fc-handoff:"
 
@@ -407,6 +412,27 @@ func parseSessionTTL(raw string) time.Duration {
 		return sessionTTLDefault
 	}
 	return time.Duration(minutes) * time.Minute
+}
+
+// MaxReprints reads 配置管理 → 手机网页补打次数上限. Missing, disabled,
+// deleted or out-of-range values fall back to five.
+func (r *Repository) MaxReprints(ctx context.Context) int {
+	var raw string
+	err := r.db.WithContext(ctx).Table("sys_config").Select("config_value").
+		Where("config_key = ? AND deleted = 0 AND status = 1", maxReprintsConfigKey).
+		Scan(&raw).Error
+	if err != nil {
+		return maxReprintsDefault
+	}
+	return parseMaxReprints(raw)
+}
+
+func parseMaxReprints(raw string) int {
+	count, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || count < maxReprintsMin || count > maxReprintsMax {
+		return maxReprintsDefault
+	}
+	return count
 }
 
 // ForceReleaseHold is the supervisor escape hatch. An unscanned hold can be

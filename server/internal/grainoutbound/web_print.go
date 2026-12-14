@@ -1,6 +1,7 @@
 package grainoutbound
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -74,7 +75,7 @@ func (h *Handler) webPrintStatus(c *gin.Context) {
 	if contextValue != "history" && contextValue != "completion" {
 		contextValue = "completion"
 	}
-	platformhttp.OK(c, buildPrintStatus(row, contextValue, command, active, attempts, pendingScan))
+	platformhttp.OK(c, buildPrintStatus(row, contextValue, command, active, attempts, pendingScan, h.repo.MaxReprints(ctx)))
 }
 
 func (h *Handler) webStartInitialPrint(c *gin.Context) {
@@ -131,7 +132,7 @@ func (h *Handler) webStartInitialPrint(c *gin.Context) {
 }
 
 func (h *Handler) webStartPrintScan(c *gin.Context) {
-	row, session, ok := h.webPrintRecord(c)
+	row, _, ok := h.webPrintRecord(c)
 	if !ok {
 		return
 	}
@@ -162,13 +163,14 @@ func (h *Handler) webStartPrintScan(c *gin.Context) {
 			reprintCount++
 		}
 	}
+	maxReprints := h.repo.MaxReprints(ctx)
 	if len(attempts) > 0 {
 		if unresolvedPrintStatus(attempts[0].Status) {
 			platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "上次打印结果未知，请先核实", nil)
 			return
 		}
-		if reprintCount >= maxMobileReprints {
-			platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "补打次数已达上限，最多补打5次", nil)
+		if reprintCount >= maxReprints {
+			platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, fmt.Sprintf("补打次数已达上限，最多补打%d次", maxReprints), nil)
 			return
 		}
 	}
@@ -180,11 +182,11 @@ func (h *Handler) webStartPrintScan(c *gin.Context) {
 	now := time.Now()
 	scan := cloudPrintScan{
 		TokenHash: tokenHash, SiteCode: row.SiteCode, TicketNo: row.TicketNo,
-		WeighingID: row.ID, UserID: 0, WebSessionID: &session.ID,
+		WeighingID: row.ID, UserID: row.UserID, WebSessionID: row.WebSessionID,
 		DriverName: row.PartyName, Reason: in.Reason, ExpiresAt: now.Add(mobileScanTTL), CreatedAt: now,
 	}
 	err = h.repo.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("UPDATE wb_cloud_print_scan SET used_at = ? WHERE weighing_id = ? AND web_session_id = ? AND used_at IS NULL", now, row.ID, session.ID).Error; err != nil {
+		if err := tx.Exec("UPDATE wb_cloud_print_scan SET used_at = ? WHERE weighing_id = ? AND web_session_id IS NOT DISTINCT FROM ? AND used_at IS NULL", now, row.ID, row.WebSessionID).Error; err != nil {
 			return err
 		}
 		return tx.Create(&scan).Error

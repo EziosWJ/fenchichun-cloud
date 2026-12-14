@@ -367,5 +367,6 @@ type WebHistoryItem struct {
 }
 
 type WebHistoryResponse struct {
-	Items []WebHistoryItem `json:"items"`
+	Items       []WebHistoryItem `json:"items"`
+	MaxReprints int              `json:"maxReprints"`
 }

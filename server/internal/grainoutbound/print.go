@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,7 +19,6 @@ import (
 )
 
 const (
-	maxMobileReprints  = 5
 	mobileScanTTL      = 5 * time.Minute
 	mobileUnknownAfter = 30 * time.Second
 
@@ -396,7 +396,7 @@ func (h *Handler) printStatus(c *gin.Context) {
 	if contextValue != "history" && contextValue != "completion" {
 		contextValue = "completion"
 	}
-	view := buildPrintStatus(row, contextValue, command, active, attempts, pendingScan)
+	view := buildPrintStatus(row, contextValue, command, active, attempts, pendingScan, h.repo.MaxReprints(ctx))
 	platformhttp.OK(c, view)
 }
 
@@ -404,10 +404,10 @@ func unresolvedPrintStatus(status string) bool {
 	return status == printUnknown || status == "initiated"
 }
 
-func buildPrintStatus(row *Weighing, contextValue string, command, active *cloudPrintCommand, attempts []cloudPrintAttempt, pendingScan *cloudPrintScan) PrintStatusView {
+func buildPrintStatus(row *Weighing, contextValue string, command, active *cloudPrintCommand, attempts []cloudPrintAttempt, pendingScan *cloudPrintScan, maxReprints int) PrintStatusView {
 	view := PrintStatusView{
 		TicketNo: row.TicketNo, SiteCode: row.SiteCode, Plate: row.Plate,
-		NetMilliTonne: row.NetMilliTonne, MaxReprints: maxMobileReprints,
+		NetMilliTonne: row.NetMilliTonne, MaxReprints: maxReprints,
 		Attempts: []PrintAttemptView{}, PrintStatus: "unprinted",
 	}
 	reprintCount := 0
@@ -444,7 +444,7 @@ func buildPrintStatus(row *Weighing, contextValue string, command, active *cloud
 		if !attemptNewer {
 			view.PrintStatus = command.Status
 			view.NeedsVerify = false
-			if command.Status == printFailed && reprintCount < maxMobileReprints {
+			if command.Status == printFailed && reprintCount < maxReprints {
 				view.CanPrint = true
 				view.ScanRequired = true
 			}
@@ -473,7 +473,7 @@ func buildPrintStatus(row *Weighing, contextValue string, command, active *cloud
 		view.NeedsVerify = true
 		return view
 	}
-	if reprintCount >= maxMobileReprints && view.LastAttempt != nil && view.LastAttempt.Status != printPrinted {
+	if reprintCount >= maxReprints && view.LastAttempt != nil && view.LastAttempt.Status != printPrinted {
 		return view
 	}
 	if view.LastAttempt == nil {
@@ -482,7 +482,7 @@ func buildPrintStatus(row *Weighing, contextValue string, command, active *cloud
 		return view
 	}
 	if view.LastAttempt.Status == printPrinted || view.LastAttempt.Status == printFailed {
-		if reprintCount < maxMobileReprints {
+		if reprintCount < maxReprints {
 			view.CanPrint = true
 			view.ScanRequired = true
 		}
@@ -575,6 +575,7 @@ func (h *Handler) startPrintScan(c *gin.Context) {
 			reprintCount++
 		}
 	}
+	maxReprints := h.repo.MaxReprints(ctx)
 	if latest, lookupErr := h.repo.latestPrintCommand(ctx, row.SiteCode, row.TicketNo); lookupErr == nil && latest != nil && unresolvedPrintStatus(latest.Status) {
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "上次打印结果未知，请先核实", nil)
 		return
@@ -584,8 +585,8 @@ func (h *Handler) startPrintScan(c *gin.Context) {
 			platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "上次打印结果未知，请先核实", nil)
 			return
 		}
-		if reprintCount >= maxMobileReprints {
-			platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "补打次数已达上限，最多补打5次", nil)
+		if reprintCount >= maxReprints {
+			platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, fmt.Sprintf("补打次数已达上限，最多补打%d次", maxReprints), nil)
 			return
 		}
 	}

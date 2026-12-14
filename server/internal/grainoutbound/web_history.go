@@ -1,6 +1,7 @@
 package grainoutbound
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -47,7 +48,7 @@ func (h *Handler) webHistory(c *gin.Context) {
 			items[index].PrintStatus = printUnknown
 		}
 	}
-	platformhttp.OK(c, WebHistoryResponse{Items: items})
+	platformhttp.OK(c, WebHistoryResponse{Items: items, MaxReprints: h.repo.MaxReprints(c.Request.Context())})
 }
 
 // webHistoryReprint creates a direct reprint command for a recent completed
@@ -95,8 +96,9 @@ func (h *Handler) webHistoryReprint(c *gin.Context) {
 			reprintCount++
 		}
 	}
-	if reprintCount >= maxMobileReprints {
-		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, "补打次数已达上限，最多补打5次", nil)
+	maxReprints := h.repo.MaxReprints(ctx)
+	if reprintCount >= maxReprints {
+		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, fmt.Sprintf("补打次数已达上限，最多补打%d次", maxReprints), nil)
 		return
 	}
 	requestID, err := newPrintRequestID()
