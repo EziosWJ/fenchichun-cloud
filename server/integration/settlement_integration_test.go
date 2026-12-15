@@ -166,7 +166,17 @@ func TestPostgresGrainSettlement(t *testing.T) {
 	}
 	exec("UPDATE dg_price SET created_at = now() - interval '100 hours'")
 	messages(203, inbox, 4, 3)
+	var before, after int64
+	if err := db.GORM.Raw("SELECT last_value FROM dg_message_id_seq").Scan(&before).Error; err != nil {
+		t.Fatal(err)
+	}
 	messages(203, inbox, 4, 3)
+	if err := db.GORM.Raw("SELECT last_value FROM dg_message_id_seq").Scan(&after).Error; err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("unchanged reminders attempted inserts: %d -> %d", before, after)
+	}
 	call(203, inbox+"/read-all", struct{}{}, uuid.NewString(), 200)
 	messages(203, inbox, 4, 0)
 	exec("UPDATE sys_config SET config_value='3' WHERE config_key='grain.settlement-days'")

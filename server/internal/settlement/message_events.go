@@ -34,6 +34,11 @@ func recordPaymentMessage(tx *gorm.DB, actor int64, key string, in Command) erro
 // Recompute only reminders. A previously read reminder stays read if a
 // submission is withdrawn and the same due date becomes payable again.
 func reconcileReminders(db *gorm.DB, user int64, party string) ([]int64, error) {
+	// Both callers use a transaction. The recursive eligibility check inflates
+	// estimated costs even when no tickets have predecessors.
+	if err := db.Exec("SET LOCAL jit = off").Error; err != nil {
+		return nil, err
+	}
 	var ids []int64
 	err := db.Raw(`WITH scope AS (
         SELECT c.user_id,c.party FROM dg_customer c
@@ -66,7 +71,11 @@ func reconcileReminders(db *gorm.DB, user int64, party string) ([]int64, error) 
         ) ev(kind,title,at,active) WHERE ev.active
     ), published AS (
         INSERT INTO dg_message(user_id,party,kind,object_id,version,title,content,published_at)
-        SELECT user_id,party,kind,id,version,title,content,at FROM candidates
+        SELECT a.user_id,a.party,a.kind,a.id,a.version,a.title,a.content,a.at FROM candidates a
+        LEFT JOIN dg_message m ON (m.user_id,m.party,m.kind,m.object_id,m.version)
+                                = (a.user_id,a.party,a.kind,a.id,a.version)
+        -- Skip unchanged rows before ON CONFLICT takes a row lock.
+        WHERE m.id IS NULL OR NOT m.visible OR m.content<>a.content
         ON CONFLICT(user_id,party,kind,object_id,version) DO UPDATE SET visible=true,content=excluded.content
             WHERE NOT dg_message.visible OR dg_message.content<>excluded.content
     RETURNING user_id
@@ -87,7 +96,12 @@ func StartReminderLoop(ctx context.Context, db *gorm.DB, events *notification.Se
 		defer ticker.Stop()
 		for {
 			run, cancel := context.WithTimeout(ctx, time.Minute)
-			ids, err := reconcileReminders(db.WithContext(run), 0, "")
+			var ids []int64
+			err := db.WithContext(run).Transaction(func(tx *gorm.DB) error {
+				var err error
+				ids, err = reconcileReminders(tx, 0, "")
+				return err
+			})
 			if err == nil {
 				events.InboxChanged(ids, true)
 			}
