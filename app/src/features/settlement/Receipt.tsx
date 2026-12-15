@@ -1,150 +1,61 @@
-import { useAuthStore } from '@/stores/auth';
-import React, { useState } from 'react';
-import { View, Image } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
-import { Button, Input, Text, Separator } from '@/components/ui';
-import { DateField } from '@/components/shared';
-import { beijingToday, beijingDateOf } from '@/features/weighbridge/time';
-import { proof } from './api';
-import type { Payment, Access } from './types';
-import type { Run } from './PaymentForm';
-import { money, tons, status, proofUri } from './format';
+import React from 'react';
+import { Pressable, View } from 'react-native';
+import { ChevronRight } from 'lucide-react-native';
+import { useThemeColors } from '@/design-system';
+import { Text } from '@/components/ui';
+import { StatusBadge } from '@/components/shared';
+import { beijingDateOf } from '@/features/weighbridge/time';
+import { money, paymentTotal, paymentWeightKg, status, statusTone, tons } from './format';
+import type { Payment } from './types';
 
-function Screenshot({ id }: { id: number }) {
-  const version = useAuthStore((s) => s.sessionVersion);
-  const [show, set] = useState(false);
-  const q = useQuery({
-    queryKey: ['settlement-proof', version, id],
-    queryFn: () => proof(id),
-    enabled: show,
-    gcTime: 0,
-    retry: false,
-  });
-  return (
-    <>
-      <Button variant="outline" label={show ? '收起截图' : '查看截图'} onPress={() => set(!show)} />
-      {show && q.data ? (
-        <Image
-          accessibilityLabel="付款截图"
-          className="w-full h-96"
-          resizeMode="contain"
-          source={{ uri: proofUri(q.data.proof) }}
-        />
-      ) : null}
-      {show && q.isFetching ? <Text>加载中…</Text> : null}
-      {show && q.error ? <Text tone="danger">{q.error.message}</Text> : null}
-    </>
-  );
+export interface PaymentRowProps {
+  payment: Payment;
+  showPartyName?: boolean;
+  onPress: () => void;
 }
 
-export function Receipt({
-  initiallyExpanded = false,
-  p,
-  access,
-  disabled,
-  run,
-}: {
-  initiallyExpanded?: boolean;
-  p: Payment;
-  access: Access;
-  disabled: boolean;
-  run: Run;
-}) {
-  const [expanded, set] = useState(initiallyExpanded);
-  const [reason, setReason] = useState('');
-  const [transfers, update] = useState(p.transfers.map((t) => ({ id: t.id, serial: '', received: '' })));
-  function patch(index: number, value: Partial<(typeof transfers)[number]>) {
-    update((prev) => prev.map((v, i) => (i === index ? { ...v, ...value } : v)));
-  }
-  function action(label: string, name: string, blocked = false) {
-    return (
-      <Button
-        label={label}
-        variant={name === 'confirm' || name === 'review' ? 'primary' : 'outline'}
-        disabled={disabled || blocked}
-        onPress={() =>
-          run('确认' + label + '？', {
-            action: name,
-            paymentId: p.id,
-            reason,
-            ...(name === 'confirm' ? { transfers } : {}),
-          })
-        }
-      />
-    );
-  }
+export function PaymentRow({ payment, showPartyName = false, onPress }: PaymentRowProps) {
+  const c = useThemeColors();
+  const totalAmount = paymentTotal(payment);
+  const totalKg = paymentWeightKg(payment);
+  const createdDate = beijingDateOf(payment.createdAt);
+
   return (
-    <View className="gap-2">
-      <Separator />
-      <Text variant="body-strong">
-        {p.name} · 凭证 {p.id} · {status[p.state]}
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      className="gap-1.5 py-3.5 active:bg-surface-secondary"
+    >
+      <View className="flex-row items-center justify-between gap-2">
+        <View className="flex-1 flex-row flex-wrap items-center gap-2">
+          <Text variant="body-strong" numberOfLines={1}>
+            {showPartyName ? payment.name : `凭证 #${payment.id}`}
+          </Text>
+          <StatusBadge
+            label={status[payment.state] ?? payment.state}
+            tone={statusTone(payment.state)}
+          />
+          {payment.changed ? <StatusBadge label="磅单已变化" tone="danger" /> : null}
+        </View>
+        <View className="flex-row items-center gap-1">
+          <Text variant="body-strong" tabular>
+            {money(totalAmount)}
+          </Text>
+          <ChevronRight size={16} color={c.foregroundTertiary} />
+        </View>
+      </View>
+
+      <Text variant="caption" tone="secondary" tabular>
+        {showPartyName ? `#${payment.id} · ` : ''}
+        {createdDate ? `${createdDate} · ` : ''}
+        {payment.lines.length} 车 · {tons(totalKg)} · {payment.transfers.length} 笔转账
       </Text>
-      <Text>
-        {beijingDateOf(p.createdAt)} · {p.lines.length} 车 ·{' '}
-        {money(p.transfers.reduce((n, t) => n + t.amount, 0))}
-      </Text>
-      {p.reason ? <Text tone="warning">{p.reason}</Text> : null}
-      {p.changed ? <Text tone="danger">磅单已变化，请核对后处理</Text> : null}
-      <Button
-        variant="secondary"
-        label={expanded ? '收起' : '查看明细'}
-        onPress={() => set(!expanded)}
-      />
-      {expanded ? (
-        <>
-          {p.lines.map((t) => (
-            <Text key={t.id}>
-              {t.day} · {t.site} / {t.number} · {t.plate} · {tons(t.kg)} × {money(t.cents)} ={' '}
-              {money(t.amount)}
-            </Text>
-          ))}
-          {access.finance && p.account ? <Text>收款账户标识 {p.account}</Text> : null}
-          {p.transfers.map((t, i) => (
-            <View className="gap-2" key={t.id}>
-              <Text variant="body-strong">
-                转账 {i + 1} · {money(t.amount)} {t.received} {t.serial}
-              </Text>
-              {access.finance || access.customer ? <Screenshot id={t.id} /> : null}
-              {access.finance && p.state === 'review' ? (
-                <>
-                  <Input
-                    label="银行流水号"
-                    value={transfers[i]!.serial}
-                    onChangeText={(serial) => patch(i, { serial })}
-                  />
-                  <DateField
-                    value={transfers[i]!.received}
-                    onChange={(received) => patch(i, { received })}
-                    maxDate={beijingToday()}
-                    placeholder="实际到账日期"
-                  />
-                </>
-              ) : null}
-            </View>
-          ))}
-          {access.customer && p.state === 'submitted' ? action('撤回', 'withdraw') : null}
-          {access.finance && p.state === 'submitted' ? action('开始审核', 'review') : null}
-          {access.finance && p.state === 'review'
-            ? action(
-                '确认到账并下账',
-                'confirm',
-                p.changed || transfers.some((t) => !t.serial.trim() || !t.received),
-              )
-            : null}
-          {access.finance && ['review', 'paid'].includes(p.state) ? (
-            <>
-              <Input
-                label={p.state === 'paid' ? '撤销原因' : '退回原因'}
-                value={reason}
-                onChangeText={setReason}
-              />
-              {p.state === 'paid'
-                ? action('撤销下账', 'reverse', !reason.trim())
-                : action('退回', 'return', !reason.trim())}
-            </>
-          ) : null}
-        </>
+
+      {payment.reason ? (
+        <Text variant="caption" tone="warning" numberOfLines={1}>
+          {payment.reason}
+        </Text>
       ) : null}
-    </View>
+    </Pressable>
   );
 }

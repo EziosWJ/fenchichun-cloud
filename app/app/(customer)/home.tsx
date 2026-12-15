@@ -23,6 +23,8 @@ export default function CustomerHome() {
   const { isOffline } = useNetworkStatus();
   const q = useLedger();
   const data = q.error ? undefined : q.data;
+  const pendingPaymentCount =
+    data?.payments.filter((p) => p.state === 'submitted' || p.state === 'review').length ?? 0;
   const open = (view = 'tickets', state = 'all') =>
     router.navigate({
       pathname: '/(customer)/bills',
@@ -51,9 +53,11 @@ export default function CustomerHome() {
               action="去结算"
               onPress={() => open('tickets', 'open')}
             />
-            <Text variant="body-sm" style={{ color: c.onNavySecondary }}>
-              其中逾期 {money(data.total.overdue)}
-            </Text>
+            {data.total.overdue > 0 ? (
+              <Text variant="body-sm" style={{ color: c.onNavySecondary }}>
+                其中逾期 {money(data.total.overdue)}
+              </Text>
+            ) : null}
           </>
         ) : data ? (
           <Text style={{ color: c.champagne }}>尚未启用结算</Text>
@@ -92,6 +96,7 @@ export default function CustomerHome() {
             title="付款记录"
             icon={ReceiptText}
             color={c.moduleSite}
+            value={pendingPaymentCount > 0 ? `${pendingPaymentCount} 笔审核中` : undefined}
             onPress={() => open('payments')}
           />
           <ActionRow

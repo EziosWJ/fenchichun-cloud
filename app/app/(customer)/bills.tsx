@@ -1,34 +1,66 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, View } from 'react-native';
 import { Tabs, useLocalSearchParams } from 'expo-router';
-import { Square, SquareCheck } from 'lucide-react-native';
-import { Button, Text, SegmentedControl } from '@/components/ui';
-import { DateField, ScreenScaffold, PageHeader } from '@/components/shared';
-import { ConfirmDialog, ErrorState, OfflineBanner, LoadingState, toast } from '@/components/feedback';
-import { useNetworkStatus } from '@/hooks/useNetworkStatus';
+import { ChevronRight, Square, SquareCheck } from 'lucide-react-native';
+import { Button, SegmentedControl, Separator, Text } from '@/components/ui';
+import { PageHeader, ScreenScaffold, StatusBadge } from '@/components/shared';
+import {
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  OfflineBanner,
+  toast,
+} from '@/components/feedback';
 import { useAppTabBarOptions } from '@/components/navigation';
 import { useThemeColors } from '@/design-system';
+import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { queryClient } from '@/lib/query';
 import { generateIdempotencyKey, isConflictError, normalizeApiError } from '@/services/api';
 import { useAuthStore } from '@/stores/auth';
+import { useBeijingDayKey } from '@/features/weighbridge/time';
 import { executeWithKey } from '@/features/settlement/api';
-import { PaymentForm, type Run } from '@/features/settlement/PaymentForm';
-import { Receipt } from '@/features/settlement/Receipt';
-import { useLedger } from '@/features/settlement/useLedger';
 import { selectionValid } from '@/features/settlement/customer';
-import { money, status, tons } from '@/features/settlement/format';
+import {
+  filterPayments,
+  groupTicketsByDay,
+  money,
+  status,
+  statusTone,
+  tons,
+  type PaymentStateFilter,
+} from '@/features/settlement/format';
+import { PaymentDetailSheet } from '@/features/settlement/PaymentDetailSheet';
+import { PaymentForm, type Run } from '@/features/settlement/PaymentForm';
+import { PaymentRow } from '@/features/settlement/Receipt';
+import {
+  SettlementFilterBar,
+  SettlementFilterSheet,
+  type SettlementFilters,
+} from '@/features/settlement/SettlementFilterSheet';
+import { SummaryCard } from '@/features/settlement/SummaryCard';
 import type { Ticket } from '@/features/settlement/types';
+import { useLedger } from '@/features/settlement/useLedger';
 
-const views = [
+type ViewTab = 'tickets' | 'payments' | 'total';
+type TicketFilterValue = 'open' | 'pending' | 'paid' | 'unpriced' | 'all';
+type Command = { title: string; body: Record<string, unknown>; key: string };
+
+const VIEWS: { value: ViewTab; label: string }[] = [
   { value: 'tickets', label: '我的磅单' },
   { value: 'payments', label: '付款记录' },
   { value: 'total', label: '账单汇总' },
 ];
-const filters = ['open', 'pending', 'paid', 'unpriced', 'all'].map((value) => ({
-  value,
-  label: status[value] ?? '全部',
-}));
-type Command = { title: string; body: Record<string, unknown>; key: string };
+
+const TICKET_FILTER_VALUES: TicketFilterValue[] = ['open', 'pending', 'paid', 'unpriced', 'all'];
+
+const PAYMENT_FILTERS: { value: PaymentStateFilter; label: string }[] = [
+  { value: 'all', label: '全部' },
+  { value: 'todo', label: '处理中' },
+  { value: 'paid', label: '已结清' },
+  { value: 'closed', label: '已退回/撤回' },
+];
+
 export default function Bills() {
   const params = useLocalSearchParams<{
     view?: string;
@@ -37,117 +69,195 @@ export default function Bills() {
     payment?: string;
     visit?: string;
   }>();
-  return <LedgerView key={JSON.stringify(params)} {...params} />;
-}
 
-function LedgerView({
-  view,
-  state,
-  ticket,
-  payment,
-}: {
-  view?: string;
-  state?: string;
-  ticket?: string;
-  payment?: string;
-}) {
   const c = useThemeColors();
   const tabBar = useAppTabBarOptions();
   const version = useAuthStore((s) => s.sessionVersion);
   const { isOffline } = useNetworkStatus();
-  const [tab, change] = useState(
-    payment ? 'payments' : (views.find((v) => v.value === view)?.value ?? 'tickets'),
+  const { businessToday } = useBeijingDayKey();
+
+  const [tab, setTab] = useState<ViewTab>(() => {
+    if (Number(params.payment) > 0) return 'payments';
+    if (params.view === 'payments' || params.view === 'total' || params.view === 'tickets') {
+      return params.view;
+    }
+    return 'tickets';
+  });
+  const [ticketFilter, setTicketFilter] = useState<TicketFilterValue>(() => {
+    if (Number(params.ticket) > 0) return 'all';
+    if (params.state && TICKET_FILTER_VALUES.includes(params.state as TicketFilterValue)) {
+      return params.state as TicketFilterValue;
+    }
+    return 'open';
+  });
+  const [paymentFilter, setPaymentFilter] = useState<PaymentStateFilter>('all');
+  const [focusTicketId, setFocusTicketId] = useState<number>(() => Number(params.ticket) || 0);
+  const [focusPaymentId, setFocusPaymentId] = useState<number>(() => Number(params.payment) || 0);
+  const [selectedPaymentId, setSelectedPaymentId] = useState<number | null>(
+    () => Number(params.payment) || null,
   );
-  const [filter, filterBy] = useState(
-    ticket ? 'all' : (filters.find((v) => v.value === state)?.value ?? 'open'),
-  );
-  const [focus, setFocus] = useState(Number(ticket || payment) || 0);
-  const [from, start] = useState('');
-  const [to, end] = useState('');
-  const [limit, more] = useState(20);
-  const [chosen, choose] = useState<Ticket[]>([]);
-  const [paying, pay] = useState(false);
-  const [conflict, report] = useState(false);
-  const screenOptions = React.useMemo(
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [limit, setLimit] = useState(20);
+  const [chosen, setChosen] = useState<Ticket[]>([]);
+  const [paying, setPaying] = useState(false);
+  const [paymentFormDirty, setPaymentFormDirty] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [discard, setDiscard] = useState(false);
+  const [request, setRequest] = useState<Command>();
+  const [uncertain, setUncertain] = useState<Command>();
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+
+  const paramKey = [
+    params.view ?? '',
+    params.state ?? '',
+    params.ticket ?? '',
+    params.payment ?? '',
+    params.visit ?? '',
+  ].join('|');
+  const [syncedParamKey, setSyncedParamKey] = useState(paramKey);
+  if (syncedParamKey !== paramKey) {
+    setSyncedParamKey(paramKey);
+    const paramPayment = Number(params.payment) || 0;
+    const paramTicket = Number(params.ticket) || 0;
+
+    setPaying(false);
+    setPaymentFormDirty(false);
+    setDiscard(false);
+    setChosen([]);
+    setLimit(20);
+
+    if (paramPayment > 0) {
+      setTab('payments');
+      setPaymentFilter('all');
+      setFocusPaymentId(paramPayment);
+      setSelectedPaymentId(paramPayment);
+      setFocusTicketId(0);
+    } else if (paramTicket > 0) {
+      setTab('tickets');
+      setTicketFilter('all');
+      setFocusTicketId(paramTicket);
+      setFocusPaymentId(0);
+      setSelectedPaymentId(null);
+    } else {
+      if (params.view === 'payments' || params.view === 'total' || params.view === 'tickets') {
+        setTab(params.view);
+      }
+      if (params.state && TICKET_FILTER_VALUES.includes(params.state as TicketFilterValue)) {
+        setTicketFilter(params.state as TicketFilterValue);
+      }
+      setFocusTicketId(0);
+      setFocusPaymentId(0);
+      setSelectedPaymentId(null);
+    }
+  }
+
+  const screenOptions = useMemo(
     () => ({ tabBarStyle: paying ? { display: 'none' as const } : tabBar.tabBarStyle }),
     [paying, tabBar.tabBarStyle],
   );
-  const [confirm, ask] = useState(false);
-  const [discard, setDiscard] = useState(false);
-  const [request, setRequest] = useState<Command>();
-  const [uncertain, retry] = useState<Command>();
-  const [busy, lock] = useState(false);
-  const pending = useRef(false);
+
   const q = useLedger(from, to);
   const data = q.data;
   const sum = chosen.reduce((s, t) => s + t.amount, 0);
+  const chosenKg = chosen.reduce((s, t) => s + t.kg, 0);
   const valid = !chosen.length || !data || selectionValid(chosen, data.tickets);
-  const disabled = isOffline || busy || q.isFetching || !!q.error || !valid;
-  function reset() {
-    if (chosen.length) toast.info('范围已改变，请重新选择磅单');
-    choose([]);
-    setFocus(0);
-    more(20);
-    ask(false);
-    pay(false);
-  }
+  const disabled = isOffline || busy || q.isFetching || Boolean(q.error) || !valid;
+
   if (!valid && !busy) {
-    choose([]);
-    pay(false);
-    ask(false);
+    setChosen([]);
+    setPaying(false);
+    setPaymentFormDirty(false);
     setRequest(undefined);
-    report(true);
+    setConflict(true);
   }
+
+  const handleExitPaying = () => {
+    if (busy) return;
+    if (paymentFormDirty) {
+      setDiscard(true);
+    } else {
+      setPaying(false);
+      setPaymentFormDirty(false);
+    }
+  };
 
   useEffect(() => {
     if (!paying) return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!busy) setDiscard(true);
+      if (!busy) {
+        if (paymentFormDirty) setDiscard(true);
+        else {
+          setPaying(false);
+          setPaymentFormDirty(false);
+        }
+      }
       return true;
     });
     return () => listener.remove();
-  }, [paying, busy]);
+  }, [paying, busy, paymentFormDirty]);
+
+  const resetScope = () => {
+    if (chosen.length) toast.info('范围已改变，请重新选择磅单');
+    setChosen([]);
+    setFocusTicketId(0);
+    setFocusPaymentId(0);
+    setLimit(20);
+    setPaying(false);
+    setPaymentFormDirty(false);
+  };
+
   const run: Run = (title, body) => {
     if (!disabled && !pending.current) setRequest({ title, body, key: generateIdempotencyKey() });
   };
+
   async function send(cmd: Command) {
     if (disabled || pending.current) return;
     pending.current = true;
-    lock(true);
+    setBusy(true);
     setRequest(undefined);
     const current = () => useAuthStore.getState().sessionVersion === version;
     try {
       await executeWithKey(cmd.body, cmd.key);
       if (!current()) return;
-      retry(undefined);
-      choose([]);
-      pay(false);
-      setFocus(0);
-      start('');
-      end('');
-      more(20);
+      setUncertain(undefined);
+      setChosen([]);
+      setPaying(false);
+      setPaymentFormDirty(false);
+      setSelectedPaymentId(null);
+      setFocusTicketId(0);
+      setFocusPaymentId(0);
+      setFrom('');
+      setTo('');
+      setLimit(20);
       if (cmd.body.action === 'submit') {
-        change('payments');
+        setTab('payments');
+        setPaymentFilter('all');
         toast.success('已提交，等待财务确认');
       } else {
-        change('tickets');
-        filterBy('open');
+        setTab('tickets');
+        setTicketFilter('open');
         toast.success('已撤回，可重新选单');
       }
     } catch (e) {
       if (!current()) return;
       const err = normalizeApiError(e);
       if (isConflictError(err)) {
-        retry(undefined);
-        choose([]);
-        pay(false);
-        setFocus(0);
+        setUncertain(undefined);
+        setChosen([]);
+        setPaying(false);
+        setPaymentFormDirty(false);
+        setSelectedPaymentId(null);
+        setFocusTicketId(0);
+        setFocusPaymentId(0);
         toast.warning('状态已变化，刷新后请重新选择');
       } else if (['network', 'timeout', 'server'].includes(err.kind)) {
-        retry(cmd);
+        setUncertain(cmd);
         toast.warning('结果未确认，请先核对付款记录');
       } else {
-        retry(undefined);
+        setUncertain(undefined);
         toast.error(err.message);
       }
     } finally {
@@ -157,19 +267,99 @@ function LedgerView({
             queryClient.invalidateQueries({ queryKey: [key] }),
           ),
         );
-        lock(false);
+        setBusy(false);
       }
       pending.current = false;
     }
   }
-  const tickets = (data?.tickets ?? []).filter(
-    (t) => (!focus || focus === t.id) && (filter === 'all' || filter === t.state),
+
+  const ticketCounts = useMemo(() => {
+    const counts: Record<TicketFilterValue, number> = {
+      open: 0,
+      pending: 0,
+      paid: 0,
+      unpriced: 0,
+      all: 0,
+    };
+    for (const t of data?.tickets ?? []) {
+      counts.all += 1;
+      if (t.state in counts) {
+        const k = t.state as TicketFilterValue;
+        counts[k] += 1;
+      }
+    }
+    return counts;
+  }, [data?.tickets]);
+
+  const paymentTodoCount = useMemo(
+    () =>
+      (data?.payments ?? []).filter((p) => p.state === 'submitted' || p.state === 'review')
+        .length,
+    [data?.payments],
   );
-  const payments = (data?.payments ?? []).filter((p) => !focus || focus === p.id);
-  const selectable = tickets.filter((t) => t.state === 'open');
-  const ids = new Set(chosen.map((t) => t.id));
+
+  const tickets = useMemo(
+    () =>
+      (data?.tickets ?? []).filter(
+        (t) =>
+          (!focusTicketId || focusTicketId === t.id) &&
+          (ticketFilter === 'all' || ticketFilter === t.state),
+      ),
+    [data?.tickets, focusTicketId, ticketFilter],
+  );
+
+  const dayGroups = useMemo(
+    () => groupTicketsByDay(tickets.slice(0, limit)),
+    [tickets, limit],
+  );
+
+  const payments = useMemo(
+    () => filterPayments(data?.payments ?? [], paymentFilter, focusPaymentId),
+    [data?.payments, paymentFilter, focusPaymentId],
+  );
+
+  const selectedPayment = useMemo(
+    () =>
+      selectedPaymentId !== null
+        ? (data?.payments.find((p) => p.id === selectedPaymentId) ?? null)
+        : null,
+    [data?.payments, selectedPaymentId],
+  );
+
+  const selectable = useMemo(() => tickets.filter((t) => t.state === 'open'), [tickets]);
+  const overdueSelectable = useMemo(
+    () => selectable.filter((t) => t.overdue),
+    [selectable],
+  );
+  const chosenIds = useMemo(() => new Set(chosen.map((t) => t.id)), [chosen]);
   const total = data?.total;
-  const canSelect = !!data?.start && tab === 'tickets' && !paying && ['all', 'open'].includes(filter);
+  const canSelect =
+    Boolean(data?.start) && tab === 'tickets' && !paying && ['all', 'open'].includes(ticketFilter);
+
+  const allSelected = selectable.length > 0 && selectable.every((t) => chosenIds.has(t.id));
+  const allOverdueSelected =
+    overdueSelectable.length > 0 && overdueSelectable.every((t) => chosenIds.has(t.id));
+
+  const toggleGroupSelection = (openRows: Ticket[]) => {
+    const groupAllSelected = openRows.every((t) => chosenIds.has(t.id));
+    if (groupAllSelected) {
+      const removeIds = new Set(openRows.map((t) => t.id));
+      setChosen((prev) => prev.filter((t) => !removeIds.has(t.id)));
+    } else {
+      const next = [...chosen];
+      for (const t of openRows) {
+        if (!chosenIds.has(t.id)) next.push(t);
+      }
+      setChosen(next);
+    }
+  };
+
+  const applyDateFilters = (next: SettlementFilters) => {
+    resetScope();
+    setFrom(next.from);
+    setTo(next.to);
+  };
+
   return (
     <ScreenScaffold
       scroll
@@ -178,244 +368,422 @@ function LedgerView({
       contentClassName="gap-3"
       footer={
         canSelect ? (
-          <Button
-            disabled={disabled || !chosen.length || !!uncertain}
-            label={chosen.length ? '确认 ' + chosen.length + ' 车 · ' + money(sum) : '请选择待付款磅单'}
-            onPress={() => ask(true)}
-          />
+          <View className="flex-row items-center justify-between gap-3">
+            <View className="flex-1">
+              {chosen.length > 0 ? (
+                <>
+                  <Text variant="caption" tone="secondary" tabular>
+                    已选 {chosen.length} 车 · {tons(chosenKg)}
+                  </Text>
+                  <Text variant="title-sm" tabular>
+                    {money(sum)}
+                  </Text>
+                </>
+              ) : (
+                <Text variant="body-sm" tone="secondary">
+                  勾选待付款磅单后上传凭证
+                </Text>
+              )}
+            </View>
+            <Button
+              disabled={disabled || !chosen.length || Boolean(uncertain)}
+              label={chosen.length ? '去上传凭证' : '去结算'}
+              onPress={() => {
+                setConflict(false);
+                setPaymentFormDirty(false);
+                setPaying(true);
+              }}
+            />
+          </View>
         ) : undefined
       }
     >
       <PageHeader
         title={paying ? '提交付款凭证' : '酒糟账单'}
-        onBack={
-          paying
-            ? () => {
-                if (!busy) setDiscard(true);
-              }
-            : undefined
-        }
+        onBack={paying ? handleExitPaying : undefined}
       />
       <Tabs.Screen options={screenOptions} />
-      {conflict && !chosen.length ? <Text tone="warning">磅单已变化，请重新选择</Text> : null}
+
+      {conflict && !chosen.length ? (
+        <View className="rounded-xl border border-warning-border bg-warning-subtle px-3.5 py-2.5">
+          <Text variant="body-sm" tone="warning">
+            磅单已变化，请重新选择
+          </Text>
+        </View>
+      ) : null}
+
       {isOffline ? <OfflineBanner message="离线，暂不能提交或撤回" /> : null}
       {q.error ? <ErrorState message={q.error.message} onRetry={() => void q.refetch()} /> : null}
       {q.isLoading ? <LoadingState /> : null}
+
       {uncertain ? (
-        <View className="gap-2 bg-warning-subtle p-3 rounded-xl">
-          <Text tone="warning">上次操作结果未确认，请核对付款记录</Text>
+        <View className="gap-2 rounded-xl border border-warning-border bg-warning-subtle p-3.5">
+          <Text variant="body-sm" tone="warning">
+            上次操作结果未确认，请核对付款记录
+          </Text>
           <Button
             label="核对付款记录"
             variant="secondary"
+            size="sm"
             onPress={() => {
-              pay(false);
-              change('payments');
-              setFocus(0);
-              start('');
-              end('');
+              setPaying(false);
+              setPaymentFormDirty(false);
+              setTab('payments');
+              setFocusPaymentId(0);
+              setFocusTicketId(0);
+              setFrom('');
+              setTo('');
               void q.refetch();
             }}
           />
           {tab === 'payments' ? (
-            <>
-              <Button label="按原请求重试" disabled={disabled} onPress={() => setRequest(uncertain)} />
+            <View className="flex-row gap-2">
+              <Button
+                label="按原请求重试"
+                size="sm"
+                className="flex-1"
+                disabled={disabled}
+                onPress={() => setRequest(uncertain)}
+              />
               <Button
                 label="已完成核对"
                 variant="ghost"
+                size="sm"
+                className="flex-1"
                 disabled={busy}
                 onPress={() => {
-                  retry(undefined);
-                  choose([]);
+                  setUncertain(undefined);
+                  setChosen([]);
                 }}
               />
-            </>
+            </View>
           ) : null}
         </View>
       ) : null}
+
       {paying ? (
-        <PaymentForm rows={chosen} run={run} disabled={disabled || !!uncertain} />
+        <PaymentForm
+          rows={chosen}
+          run={run}
+          disabled={disabled || Boolean(uncertain)}
+          submitting={busy}
+          onDirtyChange={setPaymentFormDirty}
+        />
       ) : (
         <>
           <SegmentedControl
             value={tab}
-            options={views}
+            options={VIEWS.map((v) => ({
+              ...v,
+              badge: v.value === 'payments' && paymentTodoCount > 0 ? paymentTodoCount : undefined,
+            }))}
             onChange={(v) => {
-              reset();
-              change(v);
+              resetScope();
+              setTab(v);
             }}
           />
-          {focus ? <Button variant="ghost" label="显示全部记录" onPress={reset} /> : null}
-          <View className="flex-row gap-2">
-            <DateField
-              className="flex-1"
-              value={from}
-              maxDate={to || undefined}
-              clearable
-              placeholder="起始日期"
-              onChange={(v) => {
-                reset();
-                start(v);
-              }}
-            />
-            <DateField
-              className="flex-1"
-              value={to}
-              minDate={from || undefined}
-              clearable
-              placeholder="截止日期"
-              onChange={(v) => {
-                reset();
-                end(v);
-              }}
-            />
-          </View>
-          {data && !data.start ? <Text tone="warning">尚未启用结算</Text> : null}
+
+          <SettlementFilterBar
+            filters={{ party: '', from, to }}
+            today={businessToday}
+            onChange={applyDateFilters}
+            onOpenSheet={() => setFilterSheetOpen(true)}
+          />
+
+          {data && !data.start ? (
+            <View className="rounded-xl border border-warning-border bg-warning-subtle px-3.5 py-2.5">
+              <Text variant="body-sm" tone="warning">
+                尚未启用结算
+              </Text>
+            </View>
+          ) : null}
+
           {data?.start && tab === 'tickets' ? (
-            <>
-              <SegmentedControl
-                scrollable
-                value={filter}
-                options={filters}
-                onChange={(v) => {
-                  reset();
-                  filterBy(v);
-                }}
-              />
-              <View className="rounded-2xl bg-surface px-4">
-                {selectable.length ? (
+            <View className="gap-3">
+              {focusTicketId > 0 ? (
+                <Button
+                  variant="ghost"
+                  label="显示全部磅单"
+                  onPress={() => {
+                    setFocusTicketId(0);
+                    setLimit(20);
+                  }}
+                />
+              ) : (
+                <SegmentedControl
+                  scrollable
+                  size="sm"
+                  value={ticketFilter}
+                  options={TICKET_FILTER_VALUES.map((value) => ({
+                    value,
+                    label: status[value] ?? '全部',
+                    badge: ticketCounts[value] > 0 ? ticketCounts[value] : undefined,
+                  }))}
+                  onChange={(v) => {
+                    resetScope();
+                    setTicketFilter(v);
+                  }}
+                />
+              )}
+
+              {selectable.length > 0 ? (
+                <View className="flex-row flex-wrap items-center gap-2">
                   <Button
-                    variant="ghost"
+                    variant="secondary"
+                    size="sm"
                     disabled={busy}
-                    label={
-                      chosen.length === selectable.length
-                        ? '取消全选'
-                        : '全选可付款 ' + selectable.length + ' 车'
-                    }
-                    onPress={() => choose(chosen.length === selectable.length ? [] : selectable)}
+                    label={allSelected ? '取消全选' : `全选待付 (${selectable.length})`}
+                    onPress={() => setChosen(allSelected ? [] : selectable)}
                   />
-                ) : null}
-                {tickets.slice(0, limit).map((t) => {
-                  const selected = ids.has(t.id);
-                  const Icon = selected ? SquareCheck : Square;
-                  return (
-                    <Pressable
-                      key={t.id}
-                      className="border-b border-border py-4 gap-2 active:bg-surface-secondary"
-                      accessibilityRole={
-                        t.state === 'open' ? 'checkbox' : t.paymentId ? 'button' : 'text'
-                      }
-                      accessibilityState={{ checked: selected }}
-                      disabled={busy || (t.state !== 'open' && !t.paymentId)}
+                  {overdueSelectable.length > 0 ? (
+                    <Button
+                      variant={allOverdueSelected ? 'primary' : 'outline'}
+                      size="sm"
+                      disabled={busy}
+                      label={`选逾期 (${overdueSelectable.length})`}
                       onPress={() => {
-                        if (t.state === 'open')
-                          choose(selected ? chosen.filter((x) => x.id !== t.id) : [...chosen, t]);
-                        else {
-                          reset();
-                          setFocus(t.paymentId);
-                          change('payments');
+                        if (allOverdueSelected) {
+                          const overdueIds = new Set(overdueSelectable.map((t) => t.id));
+                          setChosen((prev) => prev.filter((t) => !overdueIds.has(t.id)));
+                        } else {
+                          toggleGroupSelection(overdueSelectable);
                         }
                       }}
-                    >
-                      <View className="flex-row flex-wrap items-center gap-2">
-                        {t.state === 'open' ? <Icon size={21} color={c.brandText} /> : null}
-                        <Text variant="body-strong" className="grow">
-                          {t.plate}
-                        </Text>
-                        <Text tone={t.overdue ? 'danger' : 'brand'}>
-                          {status[t.state]}
-                          {t.overdue ? ' · 已逾期' : ''}
-                        </Text>
+                    />
+                  ) : null}
+                </View>
+              ) : null}
+
+              <View className="overflow-hidden rounded-2xl border border-border bg-surface px-4">
+                {dayGroups.length === 0 ? (
+                  <EmptyState title="暂无符合条件的磅单" />
+                ) : (
+                  dayGroups.map((group, groupIndex) => {
+                    const groupSelected =
+                      group.openTickets.length > 0 &&
+                      group.openTickets.every((t) => chosenIds.has(t.id));
+                    return (
+                      <View key={group.day}>
+                        {groupIndex > 0 ? <Separator /> : null}
+                        <View className="-mx-4 flex-row items-center justify-between gap-2 bg-surface-secondary px-4 py-2.5">
+                          <Text variant="caption" tone="secondary" tabular className="font-medium">
+                            {group.day} · {group.tickets.length} 车 · {tons(group.totalKg)}
+                          </Text>
+                          {group.openTickets.length > 0 ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={busy}
+                              onPress={() => toggleGroupSelection(group.openTickets)}
+                              className="py-0.5 active:opacity-60"
+                            >
+                              <Text variant="caption" tone="brand" className="font-semibold">
+                                {groupSelected ? '取消当日' : '全选当日'}
+                              </Text>
+                            </Pressable>
+                          ) : group.totalAmount > 0 ? (
+                            <Text variant="caption" tone="secondary" tabular>
+                              {money(group.totalAmount)}
+                            </Text>
+                          ) : null}
+                        </View>
+
+                        {group.tickets.map((t, rowIndex) => {
+                          const selected = chosenIds.has(t.id);
+                          const Icon = selected ? SquareCheck : Square;
+                          const canPress = t.state === 'open' || t.paymentId > 0;
+                          return (
+                            <React.Fragment key={t.id}>
+                              {rowIndex > 0 ? <Separator /> : null}
+                              <Pressable
+                                className="gap-1.5 py-3.5 active:bg-surface-secondary"
+                                accessibilityRole={
+                                  t.state === 'open'
+                                    ? 'checkbox'
+                                    : t.paymentId
+                                      ? 'button'
+                                      : 'text'
+                                }
+                                accessibilityState={{ checked: selected }}
+                                disabled={busy || !canPress}
+                                onPress={() => {
+                                  if (t.state === 'open') {
+                                    setChosen(
+                                      selected
+                                        ? chosen.filter((x) => x.id !== t.id)
+                                        : [...chosen, t],
+                                    );
+                                  } else if (t.paymentId > 0) {
+                                    setSelectedPaymentId(t.paymentId);
+                                  }
+                                }}
+                              >
+                                <View className="flex-row items-center justify-between gap-2">
+                                  <View className="flex-1 flex-row flex-wrap items-center gap-2">
+                                    {t.state === 'open' ? (
+                                      <Icon size={20} color={c.brandText} />
+                                    ) : null}
+                                    <Text variant="body-strong" tabular>
+                                      {t.plate}
+                                    </Text>
+                                    <StatusBadge
+                                      label={`${status[t.state] ?? t.state}${t.overdue ? ' · 已逾期' : ''}`}
+                                      tone={statusTone(t.state, t.overdue)}
+                                    />
+                                  </View>
+                                  <View className="flex-row items-center gap-1">
+                                    {t.state !== 'unpriced' ? (
+                                      <Text variant="body-strong" tabular>
+                                        {money(t.amount)}
+                                      </Text>
+                                    ) : null}
+                                    {t.state !== 'open' && t.paymentId > 0 ? (
+                                      <ChevronRight size={16} color={c.foregroundTertiary} />
+                                    ) : null}
+                                  </View>
+                                </View>
+                                <Text variant="caption" tone="secondary" tabular>
+                                  {t.number} · {tons(t.kg)}
+                                  {t.state !== 'unpriced'
+                                    ? ` × ${money(t.cents)}/吨`
+                                    : ''}
+                                </Text>
+                              </Pressable>
+                            </React.Fragment>
+                          );
+                        })}
                       </View>
-                      <Text variant="caption" tone="secondary">
-                        {t.day} · {t.number}
-                      </Text>
-                      <Text tabular>
-                        {tons(t.kg)}
-                        {t.state !== 'unpriced'
-                          ? ' × ' + money(t.cents) + '/吨 = ' + money(t.amount)
-                          : ''}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-                {!tickets.length ? <Text className="py-5">暂无符合条件的磅单</Text> : null}
+                    );
+                  })
+                )}
               </View>
-            </>
+            </View>
           ) : null}
+
           {data?.start && tab === 'payments' ? (
-            <View className="rounded-2xl bg-surface p-4 gap-3">
-              {payments.slice(0, limit).map((p) => (
-                <Receipt
-                  key={p.id + '-' + p.state}
-                  p={p}
-                  initiallyExpanded={!!focus}
-                  access={data.access}
-                  disabled={disabled || !!uncertain}
-                  run={run}
+            <View className="gap-3">
+              {focusPaymentId > 0 ? (
+                <Button
+                  variant="ghost"
+                  label="显示全部付款记录"
+                  onPress={() => {
+                    setFocusPaymentId(0);
+                    setPaymentFilter('all');
+                  }}
                 />
-              ))}
-              {!payments.length ? <Text>暂无付款记录</Text> : null}
+              ) : (
+                <SegmentedControl
+                  scrollable
+                  size="sm"
+                  value={paymentFilter}
+                  options={PAYMENT_FILTERS.map((opt) => ({
+                    ...opt,
+                    badge:
+                      opt.value === 'todo' && paymentTodoCount > 0 ? paymentTodoCount : undefined,
+                  }))}
+                  onChange={(v) => {
+                    setPaymentFilter(v);
+                    setLimit(20);
+                  }}
+                />
+              )}
+
+              <View className="rounded-2xl border border-border bg-surface px-4">
+                {payments.length === 0 ? (
+                  <EmptyState title="暂无付款记录" />
+                ) : (
+                  payments.slice(0, limit).map((p, index) => (
+                    <React.Fragment key={p.id}>
+                      {index > 0 ? <Separator /> : null}
+                      <PaymentRow
+                        payment={p}
+                        onPress={() => setSelectedPaymentId(p.id)}
+                      />
+                    </React.Fragment>
+                  ))
+                )}
+              </View>
             </View>
           ) : null}
+
           {data?.start && tab === 'total' && total ? (
-            <View className="rounded-2xl bg-surface p-4 gap-4">
-              <Text variant="title-sm">
-                过磅业务日 · {total.count} 车 · {tons(total.kg)}
-              </Text>
-              <Text tabular>
-                待定价 {data.tickets.filter((t) => t.state === 'unpriced').length} 车 ·{' '}
-                {tons(total.unpriced)}
-              </Text>
-              <Text tabular>
-                待付款 {tons(total.openKg)} · {money(total.open)}
-              </Text>
-              <Text tone="danger" tabular>
-                其中逾期 {tons(total.overdueKg)} · {money(total.overdue)}
-              </Text>
-              <Text tabular>
-                待确认 {tons(total.pendingKg)} · {money(total.pending)}
-              </Text>
-              <Text tabular>
-                已结清 {tons(total.paidKg)} · {money(total.paid)}
-              </Text>
-              <Text variant="title-sm" tabular>
-                实际到账（到账日） {money(total.received)}
-              </Text>
-            </View>
+            <SummaryCard
+              summary={total}
+              days={data.days}
+              unpricedCount={ticketCounts.unpriced}
+              title="过磅业务日汇总"
+              onPressOverdue={
+                total.overdue > 0
+                  ? () => {
+                      resetScope();
+                      setTicketFilter('open');
+                      setTab('tickets');
+                    }
+                  : undefined
+              }
+            />
           ) : null}
-          {(tab === 'tickets' ? tickets.length : tab === 'payments' ? payments.length : 0) > limit ? (
-            <Button label="加载更多" variant="secondary" onPress={() => more(limit + 20)} />
+
+          {(tab === 'tickets' ? tickets.length : tab === 'payments' ? payments.length : 0) >
+          limit ? (
+            <Button
+              label="加载更多"
+              variant="secondary"
+              onPress={() => setLimit((prev) => prev + 20)}
+            />
           ) : null}
         </>
       )}
-      <ConfirmDialog
-        visible={confirm}
-        title="确认结算金额"
-        description={chosen.length + ' 车 · ' + money(sum)}
-        confirmLabel="添加付款凭证"
-        onCancel={() => ask(false)}
-        onConfirm={() => {
-          ask(false);
-          if (!disabled) pay(true);
-        }}
+
+      <SettlementFilterSheet
+        visible={filterSheetOpen}
+        values={{ party: '', from, to }}
+        showPartyFilter={false}
+        today={businessToday}
+        onApply={applyDateFilters}
+        onClose={() => setFilterSheetOpen(false)}
       />
+
+      {data ? (
+        <PaymentDetailSheet
+          visible={Boolean(selectedPayment)}
+          payment={selectedPayment}
+          access={data.access}
+          disabled={disabled || Boolean(uncertain)}
+          submitting={busy}
+          onClose={() => setSelectedPaymentId(null)}
+          onExecute={(body) =>
+            void send({
+              title: '',
+              body,
+              key: generateIdempotencyKey(),
+            })
+          }
+        />
+      ) : null}
+
       <ConfirmDialog
-        visible={!!request}
+        visible={Boolean(request)}
         title={request?.title ?? ''}
-        description={request?.body.action === 'submit' ? '提交后等待财务确认' : '撤回后需重新勾选磅单'}
+        description={
+          request?.body.action === 'submit' ? '提交后等待财务确认' : '撤回后需重新勾选磅单'
+        }
+        loading={busy}
         onCancel={() => setRequest(undefined)}
         onConfirm={() => {
           if (request) void send(request);
         }}
       />
+
       <ConfirmDialog
         visible={discard}
         title="放弃填写？"
         description="已添加的转账截图将被清除"
+        destructive
         onCancel={() => setDiscard(false)}
         onConfirm={() => {
           setDiscard(false);
-          pay(false);
+          setPaying(false);
+          setPaymentFormDirty(false);
         }}
       />
     </ScreenScaffold>
