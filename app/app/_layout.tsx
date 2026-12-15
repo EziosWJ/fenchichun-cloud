@@ -20,6 +20,7 @@ import { canOpenPath, moduleForPath } from '@/features/workspace/modules';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { useMessageEvents } from '@/features/messages/useMessageEvents';
 import { useUpdatesBridge } from '@/features/updates/useUpdatesBridge';
+import { AppUpdateGate } from '@/features/updates/AppUpdateGate';
 
 const businessPaths = [
   'business/koji-stats',
@@ -182,7 +183,9 @@ export default function RootLayout() {
         >
           <QueryClientProvider client={queryClient}>
             <ToastProvider>
-              <RootNavigator />
+              <AppUpdateGate>
+                <RootNavigator />
+              </AppUpdateGate>
             </ToastProvider>
           </QueryClientProvider>
         </ErrorBoundary>

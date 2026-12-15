@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { logger } from '@/services/logger';
 import {
   expoUpdatesDriver,
+  type ApkAvailableInfo,
   type NativeUpdateSnapshot,
   type RuntimeSnapshot,
   type UpdatesDriver,
@@ -12,9 +13,11 @@ export interface UpdateStoreState {
   runtime: RuntimeSnapshot;
   status: UpdateStatus;
   syncNativeSnapshot: (snapshot: NativeUpdateSnapshot) => void;
-  checkApkSilently: () => Promise<void>;
+  checkApkSilently: (force?: boolean) => Promise<void>;
   checkAndDownload: () => Promise<void>;
   applyUpdate: () => Promise<void>;
+  downloadApkUpdate: () => Promise<void>;
+  installApkUpdate: () => Promise<void>;
   openApkDownload: () => Promise<boolean>;
   _resetForTest: (driver?: UpdatesDriver) => void;
 }
@@ -22,12 +25,34 @@ export interface UpdateStoreState {
 let activeDriver: UpdatesDriver = expoUpdatesDriver;
 let manualCheckInFlight = false;
 let apkSilentChecked = false;
+let apkDownloadInFlight = false;
 let lastLoggedNativeError = '';
 
 function initialStatusFor(runtime: RuntimeSnapshot): UpdateStatus {
   return runtime.isOtaEnabled || runtime.isApkCheckEnabled
     ? { phase: 'idle' }
     : { phase: 'unavailable' };
+}
+
+function isApkStatus(status: UpdateStatus): boolean {
+  return (
+    status.phase === 'apk-available' ||
+    status.phase === 'apk-downloading' ||
+    status.phase === 'apk-ready' ||
+    status.phase === 'apk-error'
+  );
+}
+
+function apkOfStatus(status: UpdateStatus): ApkAvailableInfo | null {
+  switch (status.phase) {
+    case 'apk-available':
+    case 'apk-downloading':
+    case 'apk-ready':
+    case 'apk-error':
+      return status.apk;
+    default:
+      return null;
+  }
 }
 
 function getErrorMessage(error: unknown): string {
@@ -44,6 +69,13 @@ function toUserErrorMessage(error: unknown): string {
     }
   }
   return '检查更新失败，请稍后重试';
+}
+
+function toApkDownloadMessage(error: unknown): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return '安装包下载失败，请稍后重试';
 }
 
 function logNativeErrorOnce(snapshot: NativeUpdateSnapshot): void {
@@ -69,7 +101,7 @@ export const useUpdateStore = create<UpdateStoreState>((set, get) => ({
     logNativeErrorOnce(snapshot);
 
     const current = get().status;
-    if (current.phase === 'restarting' || current.phase === 'apk-available') {
+    if (current.phase === 'restarting' || isApkStatus(current)) {
       return;
     }
 
@@ -117,20 +149,37 @@ export const useUpdateStore = create<UpdateStoreState>((set, get) => ({
     }
   },
 
-  async checkApkSilently() {
+  async checkApkSilently(force = false) {
     const { runtime, status } = get();
+    if (!runtime.isApkCheckEnabled || manualCheckInFlight || status.phase === 'restarting') {
+      return;
+    }
+    if (!force && apkSilentChecked) {
+      return;
+    }
     if (
-      !runtime.isApkCheckEnabled ||
-      apkSilentChecked ||
-      manualCheckInFlight ||
-      status.phase === 'restarting'
+      status.phase === 'checking' ||
+      status.phase === 'downloading' ||
+      status.phase === 'ready' ||
+      status.phase === 'apk-downloading' ||
+      status.phase === 'apk-ready'
     ) {
       return;
     }
     apkSilentChecked = true;
     try {
       const apk = await activeDriver.checkApkRelease();
-      if (apk && !manualCheckInFlight && get().status.phase !== 'restarting') {
+      const latest = get().status;
+      if (
+        apk &&
+        !manualCheckInFlight &&
+        latest.phase !== 'restarting' &&
+        latest.phase !== 'checking' &&
+        latest.phase !== 'downloading' &&
+        latest.phase !== 'ready' &&
+        latest.phase !== 'apk-downloading' &&
+        latest.phase !== 'apk-ready'
+      ) {
         logger.info('updates.apk', 'Silent APK update found', {
           context: { version: apk.version, versionCode: apk.versionCode },
         });
@@ -150,7 +199,9 @@ export const useUpdateStore = create<UpdateStoreState>((set, get) => ({
       current.phase === 'unavailable' ||
       current.phase === 'checking' ||
       current.phase === 'downloading' ||
-      current.phase === 'restarting'
+      current.phase === 'restarting' ||
+      current.phase === 'apk-downloading' ||
+      current.phase === 'apk-ready'
     ) {
       return;
     }
@@ -247,11 +298,70 @@ export const useUpdateStore = create<UpdateStoreState>((set, get) => ({
     }
   },
 
-  async openApkDownload() {
+  async downloadApkUpdate() {
     const current = get().status;
-    if (current.phase !== 'apk-available') return false;
+    if (current.phase !== 'apk-available' && current.phase !== 'apk-error') return;
+    if (apkDownloadInFlight) return;
+    const apk = current.apk;
+    apkDownloadInFlight = true;
+    set({ status: { phase: 'apk-downloading', apk, progress: 0 } });
     try {
-      await activeDriver.openExternalUrl(current.apk.downloadUrl);
+      const { uri } = await activeDriver.downloadApk(apk, (progress) => {
+        const latest = get().status;
+        if (latest.phase === 'apk-downloading' && latest.apk.version === apk.version) {
+          set({
+            status: {
+              phase: 'apk-downloading',
+              apk,
+              progress: progress.ratio,
+            },
+          });
+        }
+      });
+      logger.info('updates.apk', 'APK downloaded', {
+        context: { version: apk.version },
+      });
+      set({ status: { phase: 'apk-ready', apk, apkUri: uri } });
+    } catch (error) {
+      logger.warn('updates.apk', 'APK download failed', {
+        context: { error: getErrorMessage(error) },
+      });
+      set({
+        status: {
+          phase: 'apk-error',
+          apk,
+          message: toApkDownloadMessage(error),
+        },
+      });
+    } finally {
+      apkDownloadInFlight = false;
+    }
+  },
+
+  async installApkUpdate() {
+    const current = get().status;
+    if (current.phase !== 'apk-ready') return;
+    try {
+      await activeDriver.installApk(current.apkUri);
+    } catch (error) {
+      logger.warn('updates.apk', 'Failed to launch APK installer', {
+        context: { error: getErrorMessage(error) },
+      });
+      set({
+        status: {
+          phase: 'apk-error',
+          apk: current.apk,
+          message: '无法打开系统安装器，请确认已允许本应用安装未知应用',
+        },
+      });
+    }
+  },
+
+  async openApkDownload() {
+    const apk = apkOfStatus(get().status);
+    if (!apk) return false;
+    try {
+      await activeDriver.openExternalUrl(apk.downloadUrl);
       return true;
     } catch (error) {
       logger.error('updates.apk', 'Failed to open APK download URL', {
@@ -265,6 +375,7 @@ export const useUpdateStore = create<UpdateStoreState>((set, get) => ({
     activeDriver = customDriver ?? expoUpdatesDriver;
     manualCheckInFlight = false;
     apkSilentChecked = false;
+    apkDownloadInFlight = false;
     lastLoggedNativeError = '';
     const nextRuntime = activeDriver.getRuntimeSnapshot();
     set({

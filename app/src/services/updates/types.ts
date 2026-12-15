@@ -30,6 +30,9 @@ export interface ApkReleaseMetadata {
   versionCode?: number;
   runtimeVersion?: string;
   apkUrl?: string;
+  filename?: string;
+  sha256?: string;
+  md5?: string;
   size?: number;
   timestamp?: string;
   commit?: string;
@@ -41,8 +44,18 @@ export interface ApkAvailableInfo {
   versionCode?: number;
   runtimeVersion?: string;
   downloadUrl: string;
+  filename?: string;
+  sha256?: string;
+  md5?: string;
   sizeBytes?: number;
+  publishedAt?: string;
   notes?: string;
+}
+
+export interface ApkDownloadProgress {
+  written: number;
+  total: number;
+  ratio: number;
 }
 
 export type UpdateStatus =
@@ -53,8 +66,18 @@ export type UpdateStatus =
   | { phase: 'up-to-date'; checkedAt: number }
   | { phase: 'ready'; downloadedUpdateId?: string }
   | { phase: 'apk-available'; apk: ApkAvailableInfo }
+  | { phase: 'apk-downloading'; apk: ApkAvailableInfo; progress: number }
+  | { phase: 'apk-ready'; apk: ApkAvailableInfo; apkUri: string }
+  | { phase: 'apk-error'; apk: ApkAvailableInfo; message: string }
   | { phase: 'restarting' }
   | { phase: 'error'; message: string };
+
+export type ApkUpdateStatus = Extract<
+  UpdateStatus,
+  { phase: 'apk-available' | 'apk-downloading' | 'apk-ready' | 'apk-error' }
+>;
+
+export type ApkUpdatePhase = 'available' | 'downloading' | 'ready' | 'error';
 
 export interface UpdatesDriver {
   getRuntimeSnapshot(): RuntimeSnapshot;
@@ -62,5 +85,10 @@ export interface UpdatesDriver {
   fetchOtaUpdate(): Promise<{ downloaded: boolean; updateId?: string }>;
   reload(): Promise<void>;
   checkApkRelease(): Promise<ApkAvailableInfo | null>;
+  downloadApk(
+    apk: ApkAvailableInfo,
+    onProgress: (progress: ApkDownloadProgress) => void,
+  ): Promise<{ uri: string }>;
+  installApk(uri: string): Promise<void>;
   openExternalUrl(url: string): Promise<void>;
 }

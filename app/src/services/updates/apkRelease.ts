@@ -10,6 +10,7 @@ export interface ApkUrlPolicy {
   allowedOrigin: string;
   defaultApkUrl: string;
   requireHttps: boolean;
+  manifestUrl?: string;
 }
 
 const RUNTIME_VERSION_PATTERN = /^(development|staging|production)-android-([1-9]\d*)$/;
@@ -83,10 +84,30 @@ export function parseApkReleaseMetadata(raw: unknown): ApkReleaseMetadata | null
     return null;
   }
 
-  for (const field of ['runtimeVersion', 'apkUrl', 'timestamp', 'commit', 'notes'] as const) {
+  for (const field of [
+    'runtimeVersion',
+    'apkUrl',
+    'filename',
+    'timestamp',
+    'commit',
+    'notes',
+  ] as const) {
     if (record[field] !== undefined && typeof record[field] !== 'string') {
       return null;
     }
+  }
+
+  if (
+    record.sha256 !== undefined &&
+    (typeof record.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(record.sha256))
+  ) {
+    return null;
+  }
+  if (
+    record.md5 !== undefined &&
+    (typeof record.md5 !== 'string' || !/^[a-f0-9]{32}$/i.test(record.md5))
+  ) {
+    return null;
   }
 
   if (
@@ -96,6 +117,7 @@ export function parseApkReleaseMetadata(raw: unknown): ApkReleaseMetadata | null
     return null;
   }
 
+  const filename = typeof record.filename === 'string' ? record.filename.trim() : '';
   return {
     version: record.version.trim(),
     ...(record.versionCode !== undefined ? { versionCode: record.versionCode as number } : {}),
@@ -103,6 +125,11 @@ export function parseApkReleaseMetadata(raw: unknown): ApkReleaseMetadata | null
       ? { runtimeVersion: (record.runtimeVersion as string).trim() }
       : {}),
     ...(record.apkUrl !== undefined ? { apkUrl: (record.apkUrl as string).trim() } : {}),
+    ...(filename ? { filename } : {}),
+    ...(record.sha256 !== undefined
+      ? { sha256: (record.sha256 as string).toLowerCase() }
+      : {}),
+    ...(record.md5 !== undefined ? { md5: (record.md5 as string).toLowerCase() } : {}),
     ...(record.size !== undefined ? { size: record.size as number } : {}),
     ...(record.timestamp !== undefined ? { timestamp: record.timestamp as string } : {}),
     ...(record.commit !== undefined ? { commit: record.commit as string } : {}),
@@ -122,8 +149,16 @@ export function evaluateApkUpdate(
     }
   }
 
+  let remoteApkUrl = remote.apkUrl;
+  if (!remoteApkUrl && remote.filename && urlPolicy.manifestUrl) {
+    try {
+      remoteApkUrl = new URL(remote.filename, urlPolicy.manifestUrl).toString();
+    } catch {
+      remoteApkUrl = undefined;
+    }
+  }
   const downloadUrl = resolveSafeApkUrl(
-    remote.apkUrl,
+    remoteApkUrl,
     urlPolicy.defaultApkUrl,
     urlPolicy.allowedOrigin,
     urlPolicy.requireHttps,
@@ -135,7 +170,11 @@ export function evaluateApkUpdate(
     ...(remote.versionCode !== undefined ? { versionCode: remote.versionCode } : {}),
     ...(remote.runtimeVersion !== undefined ? { runtimeVersion: remote.runtimeVersion } : {}),
     downloadUrl,
+    ...(remote.filename ? { filename: remote.filename } : {}),
+    ...(remote.sha256 ? { sha256: remote.sha256 } : {}),
+    ...(remote.md5 ? { md5: remote.md5 } : {}),
     ...(remote.size !== undefined ? { sizeBytes: remote.size } : {}),
+    ...(remote.timestamp ? { publishedAt: remote.timestamp } : {}),
     ...(remote.notes?.trim() ? { notes: remote.notes.trim() } : {}),
   };
 

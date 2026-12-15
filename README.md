@@ -100,7 +100,7 @@ ssh-copy-id bddq@192.168.1.71 && ssh bddq@192.168.1.71 true
 
 ```bash
 task mobile:ota MSG="修复打卡定位"   # 发 OTA 热更新：默认拉 GitHub main，先本地 typecheck
-task mobile:apk                      # 发整包 APK：默认拉 GitHub main
+task mobile:apk                      # 发整包 APK：仅推 CDN（不发布到线上服务器），默认拉 GitHub main
 task mobile:sync-ota MSG="本地联调"   # 未推送代码联调：rsync 当前仓库到打包机后发 OTA
 task mobile:status                   # 只读查看线上 OTA id / 发布时间与整包版本
 ```

@@ -37,7 +37,7 @@ const nativeBrand: {
 const config: ExpoConfig = {
   name: nativeBrand.name,
   slug: 'fenchichun',
-  version: '0.1.0',
+  version: '0.1.1',
   updates,
   orientation: 'default',
   scheme: 'fenchichun',
@@ -49,13 +49,13 @@ const config: ExpoConfig = {
   },
   android: {
     package: 'wang.ezio.fcc.app',
-    versionCode: 3,
+    versionCode: 4,
     runtimeVersion,
     adaptiveIcon: {
       foregroundImage: nativeBrand.androidForeground,
       backgroundColor: nativeBrand.androidBackgroundColor,
     },
-    permissions: ['INTERNET', 'ACCESS_NETWORK_STATE'],
+    permissions: ['INTERNET', 'ACCESS_NETWORK_STATE', 'REQUEST_INSTALL_PACKAGES'],
   },
   web: {
     bundler: 'metro',

@@ -1,4 +1,5 @@
 import React from 'react';
+import { View } from 'react-native';
 import { Button, Text } from '@/components/ui';
 import { toast } from '@/components/feedback';
 import { brand } from '@/generated/branding/brand';
@@ -12,14 +13,35 @@ export function AboutUpdateSection() {
   const status = useUpdateStore((s) => s.status);
   const checkAndDownload = useUpdateStore((s) => s.checkAndDownload);
   const applyUpdate = useUpdateStore((s) => s.applyUpdate);
+  const downloadApkUpdate = useUpdateStore((s) => s.downloadApkUpdate);
+  const installApkUpdate = useUpdateStore((s) => s.installApkUpdate);
   const openApkDownload = useUpdateStore((s) => s.openApkDownload);
 
-  const apkSize = status.phase === 'apk-available' ? formatApkSize(status.apk.sizeBytes) : null;
+  const apkSize =
+    status.phase === 'apk-available' ||
+    status.phase === 'apk-downloading' ||
+    status.phase === 'apk-ready' ||
+    status.phase === 'apk-error'
+      ? formatApkSize(status.apk.sizeBytes)
+      : null;
+  const busy =
+    status.phase === 'checking' ||
+    status.phase === 'downloading' ||
+    status.phase === 'apk-downloading' ||
+    status.phase === 'apk-ready' ||
+    status.phase === 'restarting';
+
+  const handleBrowserDownload = () => {
+    void openApkDownload().then((ok) => {
+      if (!ok) toast.error('无法打开下载链接');
+    });
+  };
 
   return (
     <>
       <Text>
         {brand.brandName} · v{runtime.appVersion}
+        {runtime.androidVersionCode ? `（${runtime.androidVersionCode}）` : ''}
       </Text>
 
       {status.phase === 'unavailable' ? (
@@ -53,7 +75,7 @@ export function AboutUpdateSection() {
       {status.phase === 'apk-available' ? (
         <>
           <Text variant="body-sm">
-            {`发现新安装包 v${status.apk.version}${apkSize ? ` · ${apkSize}` : ''}`}
+            {`发现新版本 v${status.apk.version}${apkSize ? ` · ${apkSize}` : ''}`}
           </Text>
           {status.apk.notes ? (
             <Text variant="body-sm" tone="secondary">
@@ -61,6 +83,30 @@ export function AboutUpdateSection() {
             </Text>
           ) : null}
         </>
+      ) : null}
+
+      {status.phase === 'apk-downloading' ? (
+        <View className="gap-2">
+          <Text variant="body-sm" tone="secondary" tabular>
+            正在下载更新 {Math.round(status.progress * 100)}%
+          </Text>
+          <View className="h-2 overflow-hidden rounded-full bg-surface-secondary">
+            <View
+              className="h-2 rounded-full bg-brand"
+              style={{ width: `${Math.max(2, Math.round(status.progress * 100))}%` }}
+            />
+          </View>
+        </View>
+      ) : null}
+
+      {status.phase === 'apk-ready' ? (
+        <Text variant="body-sm">新版本已下载，可以安装</Text>
+      ) : null}
+
+      {status.phase === 'apk-error' ? (
+        <Text variant="body-sm" tone="danger">
+          {status.message}
+        </Text>
       ) : null}
 
       {status.phase === 'up-to-date' ? (
@@ -83,16 +129,22 @@ export function AboutUpdateSection() {
 
       {status.phase === 'ready' ? (
         <Button label="立即重启更新" onPress={() => void applyUpdate()} />
+      ) : status.phase === 'apk-ready' ? (
+        <Button label="立即安装" onPress={() => void installApkUpdate()} />
       ) : status.phase === 'apk-available' ? (
-        <Button
-          label="前往下载安装包"
-          disabled={isOffline}
-          onPress={() => {
-            void openApkDownload().then((ok) => {
-              if (!ok) toast.error('无法打开下载链接');
-            });
-          }}
-        />
+        <Button label="立即更新" onPress={() => void downloadApkUpdate()} />
+      ) : status.phase === 'apk-error' ? (
+        <>
+          <Button label="重试下载" onPress={() => void downloadApkUpdate()} />
+          <Button
+            label="用浏览器下载"
+            variant="outline"
+            size="sm"
+            onPress={handleBrowserDownload}
+          />
+        </>
+      ) : status.phase === 'apk-downloading' ? (
+        <Button label={`下载中 ${Math.round(status.progress * 100)}%`} loading />
       ) : status.phase === 'restarting' ? (
         <Button label="正在重启…" loading />
       ) : status.phase === 'checking' ? (
@@ -102,7 +154,7 @@ export function AboutUpdateSection() {
       ) : status.phase !== 'unavailable' ? (
         <Button
           label="检查更新"
-          disabled={isOffline}
+          disabled={isOffline || busy}
           onPress={() => void checkAndDownload()}
         />
       ) : null}

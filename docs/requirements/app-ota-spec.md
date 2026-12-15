@@ -4,9 +4,9 @@
 
 员工在现场操作时，兼容当前 APK 的 JS、Hermes 字节码与静态资源可在下一次冷启动生效，或由用户在「我的 → 关于」主动检查并确认重启后立即生效。更新不得强制重启、打断填单、修改业务登录地址或清除离线数据。首次启用需同包名、同 APK 签名覆盖安装新 Release。保留 [原 APK 分发流程](../adr/0015-android-internal-apk-signing.md)。
 
-本期只支持 Android 自托管发布。业务 API、数据库、iOS、Web 均不变。无在线上传接口、差分补丁、按用户灰度、强制更新或应用内静默安装 APK（不申请 `REQUEST_INSTALL_PACKAGES` 权限）。SQLite 迁移须由发布人验证前后兼容，回滚不会还原用户数据。
+本期只支持 Android 自托管发布。业务 API、数据库、iOS、Web 均不变。无在线上传接口、差分补丁、按用户灰度或强制更新。整包更新由客户端在应用内下载 APK 并调起系统安装器，用户确认后安装（申请 `REQUEST_INSTALL_PACKAGES` 权限）。SQLite 迁移须由发布人验证前后兼容，回滚不会还原用户数据。
 
-可选配置整包发布源（`RELEASE_BASE_URL`）后，客户端会在联网启动及手动检查时读取同源 `latest.json`；当检测到更高 `runtimeVersion` 或 `versionCode` 的整包时，在「我的 → 关于」提示有新安装包并由用户手动跳转外部浏览器下载覆盖安装。
+可选配置整包发布源（`RELEASE_BASE_URL`）后，客户端会在联网启动、回到前台（间隔检查）及「我的 → 关于」手动检查时读取同源 `latest.json`；发现更高版本时弹出可选更新提示，用户可稍后或立即更新，下载完成后进入系统安装。版本比较优先使用 `runtimeVersion` 与 `versionCode`，缺少时回退到 `version` SemVer 比较。
 
 ## 客户端与兼容性
 

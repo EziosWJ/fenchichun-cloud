@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApkAvailableInfo, RuntimeSnapshot, UpdatesDriver } from '@/services/updates';
+import type {
+  ApkAvailableInfo,
+  ApkDownloadProgress,
+  RuntimeSnapshot,
+  UpdatesDriver,
+} from '@/services/updates';
 import { useUpdateStore } from '@/stores/updates';
 
 const loggerMock = vi.hoisted(() => ({
@@ -22,6 +27,11 @@ vi.mock('expo-constants', () => ({
 
 vi.mock('expo-linking', () => ({
   openURL: vi.fn(),
+}));
+
+vi.mock('expo-application', () => ({
+  nativeApplicationVersion: '0.1.0',
+  nativeBuildVersion: '3',
 }));
 
 vi.mock('expo-updates', () => ({
@@ -69,6 +79,8 @@ function makeDriver(
     fetchOtaUpdate: vi.fn(async () => ({ downloaded: false })),
     reload: vi.fn(async () => undefined),
     checkApkRelease: vi.fn(async () => null),
+    downloadApk: vi.fn(async () => ({ uri: 'file:///updates/fenchichun-0.2.0.apk' })),
+    installApk: vi.fn(async () => undefined),
     openExternalUrl: vi.fn(async () => undefined),
     ...methodOverrides,
   };
@@ -310,6 +322,120 @@ describe('stores/updates', () => {
     expect(useUpdateStore.getState().status).toEqual({
       phase: 'apk-available',
       apk: sampleApk,
+    });
+  });
+
+  it('allows a forced silent APK recheck on foreground', async () => {
+    const checkApkRelease = vi.fn(async () => null);
+    const driver = makeDriver({}, { checkApkRelease });
+    useUpdateStore.getState()._resetForTest(driver);
+    await useUpdateStore.getState().checkApkSilently();
+    await useUpdateStore.getState().checkApkSilently();
+    expect(checkApkRelease).toHaveBeenCalledTimes(1);
+    await useUpdateStore.getState().checkApkSilently(true);
+    expect(checkApkRelease).toHaveBeenCalledTimes(2);
+  });
+
+  it('downloads APK with progress into ready and installs it', async () => {
+    let progressCallback: ((progress: ApkDownloadProgress) => void) | undefined;
+    let resolveDownload: ((value: { uri: string }) => void) | undefined;
+    const downloadApk = vi.fn(
+      (
+        _apk: ApkAvailableInfo,
+        onProgress: (progress: ApkDownloadProgress) => void,
+      ) =>
+        new Promise<{ uri: string }>((resolve) => {
+          progressCallback = onProgress;
+          resolveDownload = resolve;
+        }),
+    );
+    const installApk = vi.fn(async () => undefined);
+    const driver = makeDriver(
+      {},
+      {
+        checkApkRelease: vi.fn(async () => sampleApk),
+        downloadApk,
+        installApk,
+      },
+    );
+    useUpdateStore.getState()._resetForTest(driver);
+    await useUpdateStore.getState().checkAndDownload();
+    expect(useUpdateStore.getState().status.phase).toBe('apk-available');
+
+    const pending = useUpdateStore.getState().downloadApkUpdate();
+    expect(useUpdateStore.getState().status).toEqual({
+      phase: 'apk-downloading',
+      apk: sampleApk,
+      progress: 0,
+    });
+
+    progressCallback?.({ written: 50, total: 100, ratio: 0.5 });
+    expect(useUpdateStore.getState().status).toEqual({
+      phase: 'apk-downloading',
+      apk: sampleApk,
+      progress: 0.5,
+    });
+
+    resolveDownload?.({ uri: 'file:///updates/fenchichun-0.2.0.apk' });
+    await pending;
+    expect(useUpdateStore.getState().status).toEqual({
+      phase: 'apk-ready',
+      apk: sampleApk,
+      apkUri: 'file:///updates/fenchichun-0.2.0.apk',
+    });
+
+    await useUpdateStore.getState().installApkUpdate();
+    expect(installApk).toHaveBeenCalledWith('file:///updates/fenchichun-0.2.0.apk');
+  });
+
+  it('records APK download failure and allows retrying', async () => {
+    const downloadApk = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('安装包下载失败（HTTP 502）'))
+      .mockResolvedValueOnce({ uri: 'file:///updates/fenchichun-0.2.0.apk' });
+    const driver = makeDriver(
+      {},
+      {
+        checkApkRelease: vi.fn(async () => sampleApk),
+        downloadApk,
+      },
+    );
+    useUpdateStore.getState()._resetForTest(driver);
+    await useUpdateStore.getState().checkAndDownload();
+    await useUpdateStore.getState().downloadApkUpdate();
+    expect(useUpdateStore.getState().status).toEqual({
+      phase: 'apk-error',
+      apk: sampleApk,
+      message: '安装包下载失败（HTTP 502）',
+    });
+
+    await useUpdateStore.getState().downloadApkUpdate();
+    expect(useUpdateStore.getState().status).toEqual({
+      phase: 'apk-ready',
+      apk: sampleApk,
+      apkUri: 'file:///updates/fenchichun-0.2.0.apk',
+    });
+  });
+
+  it('reports installer launch failure as an APK error', async () => {
+    const installApk = vi.fn(async () => {
+      throw new Error('no activity');
+    });
+    const driver = makeDriver(
+      {},
+      {
+        checkApkRelease: vi.fn(async () => sampleApk),
+        installApk,
+      },
+    );
+    useUpdateStore.getState()._resetForTest(driver);
+    await useUpdateStore.getState().checkAndDownload();
+    await useUpdateStore.getState().downloadApkUpdate();
+    await useUpdateStore.getState().installApkUpdate();
+    expect(useUpdateStore.getState().status).toEqual({
+      phase: 'apk-error',
+      apk: sampleApk,
+      message: '无法打开系统安装器，请确认已允许本应用安装未知应用',
     });
   });
 });

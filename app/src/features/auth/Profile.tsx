@@ -56,7 +56,11 @@ export default function Profile() {
   const router = useRouter();
   const updateRuntime = useUpdateStore((s) => s.runtime);
   const updateStatus = useUpdateStore((s) => s.status);
-  const hasUpdate = updateStatus.phase === 'ready' || updateStatus.phase === 'apk-available';
+  const hasUpdate =
+    updateStatus.phase === 'ready' ||
+    updateStatus.phase === 'apk-available' ||
+    updateStatus.phase === 'apk-downloading' ||
+    updateStatus.phase === 'apk-ready';
   const [panel, set] = useState('');
   const close = () => set('');
   const customer = user?.appIdentity === 'customer';

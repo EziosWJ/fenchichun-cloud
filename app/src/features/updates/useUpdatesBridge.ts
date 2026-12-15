@@ -1,11 +1,9 @@
 import { useEffect } from 'react';
 import * as Updates from 'expo-updates';
-import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useUpdateStore } from '@/stores/updates';
 
 export function useUpdatesBridge() {
   const updates = Updates.useUpdates();
-  const { isOffline } = useNetworkStatus();
 
   useEffect(() => {
     useUpdateStore.getState().syncNativeSnapshot({
@@ -28,10 +26,4 @@ export function useUpdatesBridge() {
     updates.checkError,
     updates.downloadError,
   ]);
-
-  useEffect(() => {
-    if (!isOffline) {
-      void useUpdateStore.getState().checkApkSilently();
-    }
-  }, [isOffline]);
 }

@@ -11,7 +11,10 @@ export {
 export type { ApkUrlPolicy, ParsedRuntimeVersion } from './apkRelease';
 export type {
   ApkAvailableInfo,
+  ApkDownloadProgress,
   ApkReleaseMetadata,
+  ApkUpdatePhase,
+  ApkUpdateStatus,
   NativeUpdateSnapshot,
   RuntimeSnapshot,
   UpdatesDriver,

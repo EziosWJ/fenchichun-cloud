@@ -191,4 +191,49 @@ describe('services/updates/apkRelease', () => {
       }),
     ).toBe('production-android-1 · abcdef12 · 异常回退');
   });
+
+  it('parses builder latest.json metadata and resolves the filename against the manifest', () => {
+    const metadata = parseApkReleaseMetadata({
+      version: '0.1.1',
+      timestamp: '20261215-010203',
+      filename: 'fenchichun-0.1.1-20261215-010203.apk',
+      sha256: 'a'.repeat(64),
+      md5: 'b'.repeat(32),
+      size: 48_887_191,
+      abi: 'arm64-v8a',
+      commit: 'abc1234',
+      branch: 'main',
+    });
+    expect(metadata).toEqual({
+      version: '0.1.1',
+      filename: 'fenchichun-0.1.1-20261215-010203.apk',
+      sha256: 'a'.repeat(64),
+      md5: 'b'.repeat(32),
+      size: 48_887_191,
+      timestamp: '20261215-010203',
+      commit: 'abc1234',
+    });
+    expect(
+      evaluateApkUpdate(baseLocal, metadata!, {
+        allowedOrigin: 'https://fcc.release.jianwang.de',
+        defaultApkUrl: 'https://fcc.release.jianwang.de/releases/fenchichun/latest.apk',
+        requireHttps: true,
+        manifestUrl: 'https://fcc.release.jianwang.de/releases/fenchichun/latest.json',
+      }),
+    ).toEqual({
+      version: '0.1.1',
+      downloadUrl:
+        'https://fcc.release.jianwang.de/releases/fenchichun/fenchichun-0.1.1-20261215-010203.apk',
+      filename: 'fenchichun-0.1.1-20261215-010203.apk',
+      sha256: 'a'.repeat(64),
+      md5: 'b'.repeat(32),
+      sizeBytes: 48_887_191,
+      publishedAt: '20261215-010203',
+    });
+  });
+
+  it('rejects malformed APK hashes', () => {
+    expect(parseApkReleaseMetadata({ version: '0.1.1', sha256: 'abc' })).toBeNull();
+    expect(parseApkReleaseMetadata({ version: '0.1.1', md5: 'abc' })).toBeNull();
+  });
 });

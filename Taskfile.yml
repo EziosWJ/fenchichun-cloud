@@ -589,11 +589,11 @@ tasks:
       - 'ssh {{.BUILDER_HOST}} {{.REMOTE | shellQuote}}'
 
   mobile:apk:
-    desc: 构建 APP 整包 APK 并推送 R2（默认 GitHub main；CLEAN=true 全量 prebuild）
+    desc: 构建 APP 整包 APK 并推送 CDN（默认 GitHub main；不发布到线上服务器；CLEAN=true 全量 prebuild）
     vars:
       BRANCH: '{{.BRANCH | default "main"}}'
       CLEAN: '{{.CLEAN | default "false"}}'
-      REMOTE: 'cd {{.BUILDER_DIR | shellQuote}} && ./build-ctl.sh apk {{.APP}} --branch {{.BRANCH | shellQuote}} {{if eq .CLEAN "true"}}--clean{{end}} && ./build-ctl.sh push {{.APP}}'
+      REMOTE: 'cd {{.BUILDER_DIR | shellQuote}} && ./build-ctl.sh apk {{.APP}} --branch {{.BRANCH | shellQuote}} {{if eq .CLEAN "true"}}--clean{{end}} && ./build-ctl.sh push {{.APP}} --cdn-only'
     preconditions:
       - sh: ssh -o BatchMode=yes -o ConnectTimeout=5 {{.BUILDER_HOST}} true 2>/dev/null
         msg: '无法免密登录打包机 {{.BUILDER_HOST}}，请先配置 SSH 公钥（见 README「APP 发版」）。'
@@ -630,10 +630,10 @@ tasks:
       - 'ssh {{.BUILDER_HOST}} {{.REMOTE | shellQuote}}'
 
   mobile:sync-apk:
-    desc: 同步本地代码到打包机并构建 APP 整包（不拉 Git，仅联调）
+    desc: 同步本地代码到打包机并构建 APP 整包（只推 CDN，不发布到线上服务器）
     vars:
       CLEAN: '{{.CLEAN | default "false"}}'
-      REMOTE: 'cd {{.BUILDER_DIR | shellQuote}} && ./build-ctl.sh apk {{.APP}} --no-sync {{if eq .CLEAN "true"}}--clean{{end}} && ./build-ctl.sh push {{.APP}}'
+      REMOTE: 'cd {{.BUILDER_DIR | shellQuote}} && ./build-ctl.sh apk {{.APP}} --no-sync {{if eq .CLEAN "true"}}--clean{{end}} && ./build-ctl.sh push {{.APP}} --cdn-only'
     preconditions:
       - sh: ssh -o BatchMode=yes -o ConnectTimeout=5 {{.BUILDER_HOST}} true 2>/dev/null
         msg: '无法免密登录打包机 {{.BUILDER_HOST}}，请先配置 SSH 公钥（见 README「APP 发版」）。'
@@ -656,9 +656,9 @@ tasks:
       - 'echo "元数据: {{.RELEASE_BASE}}/releases/{{.APP}}/latest.json"'
 
   mobile:rollback:
-    desc: APP OTA 秒级回滚（默认 staging-android-1 的上一版，RELEASE_ID 可指定）
+    desc: APP OTA 秒级回滚（默认 staging-android-2 的上一版，RELEASE_ID 可指定）
     vars:
-      RV: '{{.RV | default "staging-android-1"}}'
+      RV: '{{.RV | default "staging-android-2"}}'
       RELEASE_ID: '{{.RELEASE_ID | default ""}}'
       REMOTE: 'cd {{.BUILDER_DIR | shellQuote}} && ./build-ctl.sh rollback {{.APP}} {{.RV | shellQuote}} {{if .RELEASE_ID}}{{.RELEASE_ID | shellQuote}}{{end}} && ./build-ctl.sh push {{.APP}}'
     preconditions:
@@ -671,7 +671,7 @@ tasks:
     desc: 查看线上当前 APP OTA 与整包版本
     silent: true
     vars:
-      RV: '{{.RV | default "staging-android-1"}}'
+      RV: '{{.RV | default "staging-android-2"}}'
       MANIFEST_URL: '{{.OTA_BASE}}/ota/{{.APP}}/manifest'
       LATEST_URL: '{{.RELEASE_BASE}}/releases/{{.APP}}/latest.json'
     preconditions:

@@ -1,12 +1,29 @@
 import { Platform } from 'react-native';
+import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
 import * as Updates from 'expo-updates';
 import { env } from '@/config/env';
+import { downloadApkFile, installApkFile } from './apkFile';
 import { evaluateApkUpdate, parseApkReleaseMetadata } from './apkRelease';
-import type { ApkAvailableInfo, RuntimeSnapshot, UpdatesDriver } from './types';
+import type {
+  ApkAvailableInfo,
+  ApkDownloadProgress,
+  RuntimeSnapshot,
+  UpdatesDriver,
+} from './types';
 
 const APK_CHECK_TIMEOUT_MS = 10_000;
+
+function getInstalledVersionName(): string {
+  return Application.nativeApplicationVersion || env.appVersion;
+}
+
+function getInstalledVersionCode(): number | null {
+  const parsed = Number(Application.nativeBuildVersion);
+  if (Number.isInteger(parsed) && parsed > 0) return parsed;
+  return env.androidVersionCode;
+}
 
 function readConfigRuntimeVersion(): string | null {
   const raw = Constants.expoConfig?.android?.runtimeVersion;
@@ -21,8 +38,8 @@ function getRuntimeSnapshot(): RuntimeSnapshot {
     Updates.runtimeVersion || Constants.expoRuntimeVersion || readConfigRuntimeVersion();
 
   return {
-    appVersion: env.appVersion,
-    androidVersionCode: env.androidVersionCode,
+    appVersion: getInstalledVersionName(),
+    androidVersionCode: getInstalledVersionCode(),
     appEnv: env.appEnv,
     isOtaEnabled,
     isApkCheckEnabled,
@@ -84,10 +101,23 @@ async function checkApkRelease(): Promise<ApkAvailableInfo | null> {
       allowedOrigin: env.releaseBaseUrl,
       defaultApkUrl: env.apkDefaultDownloadUrl,
       requireHttps: env.appEnv !== 'development',
+      manifestUrl: env.apkReleaseMetadataUrl,
     });
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function downloadApk(
+  apk: ApkAvailableInfo,
+  onProgress: (progress: ApkDownloadProgress) => void,
+): Promise<{ uri: string }> {
+  const uri = await downloadApkFile(apk, onProgress);
+  return { uri };
+}
+
+async function installApk(uri: string): Promise<void> {
+  await installApkFile(uri);
 }
 
 async function openExternalUrl(url: string): Promise<void> {
@@ -108,5 +138,7 @@ export const expoUpdatesDriver: UpdatesDriver = {
   fetchOtaUpdate,
   reload,
   checkApkRelease,
+  downloadApk,
+  installApk,
   openExternalUrl,
 };
