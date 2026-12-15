@@ -113,7 +113,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
     async hydrate() {
       const version = get().sessionVersion;
       const saved = await kvStorage.getItem(SERVER_URL_STORAGE_KEY);
-      const serverUrl = (saved && validateApiBaseUrl(saved).normalized) || env.defaultApiBaseUrl;
+      const validated = saved ? validateApiBaseUrl(saved) : null;
+      const serverUrl = validated?.valid ? validated.normalized : env.defaultApiBaseUrl;
       const session = await readPersistedSession();
       if (get().sessionVersion !== version) return;
       setApiBaseUrl(serverUrl);

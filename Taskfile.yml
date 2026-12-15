@@ -616,7 +616,7 @@ tasks:
     cmds:
       - >-
         rsync -az --delete
-        --exclude '.git/'
+        --exclude '.git'
         --exclude 'node_modules/'
         --exclude 'android/'
         --exclude '.expo/'
@@ -640,7 +640,7 @@ tasks:
     cmds:
       - >-
         rsync -az --delete
-        --exclude '.git/'
+        --exclude '.git'
         --exclude 'node_modules/'
         --exclude 'android/'
         --exclude '.expo/'
@@ -694,7 +694,7 @@ tasks:
         echo "== 整包 APK =="
         latest="$(curl -fsS --max-time 20 "{{.LATEST_URL}}" 2>/dev/null || true)"
         if [ -n "$latest" ]; then
-          printf '%s' "$latest" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("版本:", d.get("version","-")); print("构建时间(UTC):", d.get("timestamp","-")); print("commit:", d.get("commit","-")); print("APK 大小: %.2f MiB" % (d.get("size",0)/1048576.0)); print("下载:", sys.argv[1])' "{{.RELEASE_BASE}}/releases/{{.APP}}/latest.apk"
+          printf '%s' "$latest" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("版本:", d.get("version","-")); print("versionCode:", d.get("versionCode","-")) if "versionCode" in d else None; print("runtimeVersion:", d.get("runtimeVersion","-")) if "runtimeVersion" in d else None; print("构建时间(UTC):", d.get("timestamp","-")); print("commit:", d.get("commit","-")); print("APK 大小: %.2f MiB" % (d.get("size",0)/1048576.0)); print("下载:", sys.argv[1])' "{{.RELEASE_BASE}}/releases/{{.APP}}/latest.apk"
         else
           echo "（暂无整包发布）"
         fi

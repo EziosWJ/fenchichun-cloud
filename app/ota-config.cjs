@@ -54,4 +54,34 @@ function androidOTA(appEnv, { OTA_BASE_URL: base, OTA_CERT_PATH: path, OTA_APP_S
   };
 }
 
-module.exports = { androidOTA };
+function androidRelease(
+  appEnv,
+  { RELEASE_BASE_URL: releaseBase, EXPO_PUBLIC_RELEASE_BASE_URL: publicBase, OTA_APP_SLUG: slug } = {},
+) {
+  const raw = (releaseBase ?? publicBase ?? '').trim();
+  if (!raw) return null;
+  const appSlug = (slug || 'fenchichun').trim();
+  if (!/^[A-Za-z0-9._-]+$/.test(appSlug)) {
+    throw new Error('OTA_APP_SLUG 只能包含字母、数字、点、下划线和连字符');
+  }
+  const pattern =
+    appEnv === 'development'
+      ? /^https?:\/\/[^/?#@\\\s]+\/?$/
+      : /^https:\/\/[^/?#@\\\s]+\/?$/;
+  if (!pattern.test(raw) || !URL.canParse(raw)) {
+    throw new Error(
+      appEnv === 'development'
+        ? 'RELEASE_BASE_URL 必须为 HTTP/HTTPS 源地址，不含路径、凭据或查询参数'
+        : 'RELEASE_BASE_URL 必须为 HTTPS 源地址，不含路径、凭据或查询参数',
+    );
+  }
+  const baseUrl = new URL(raw).origin;
+  return {
+    baseUrl,
+    appSlug,
+    metadataUrl: `${baseUrl}/releases/${appSlug}/latest.json`,
+    defaultApkUrl: `${baseUrl}/releases/${appSlug}/latest.apk`,
+  };
+}
+
+module.exports = { androidOTA, androidRelease };

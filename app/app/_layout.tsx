@@ -19,6 +19,7 @@ import { Button, Text } from '@/components/ui';
 import { canOpenPath, moduleForPath } from '@/features/workspace/modules';
 import { useWorkspaceStore } from '@/stores/workspace';
 import { useMessageEvents } from '@/features/messages/useMessageEvents';
+import { useUpdatesBridge } from '@/features/updates/useUpdatesBridge';
 
 const businessPaths = [
   'business/koji-stats',
@@ -46,6 +47,7 @@ const businessPaths = [
 
 function RootNavigator() {
   useMessageEvents();
+  useUpdatesBridge();
   const reduceMotion = useReducedMotion();
   const { isDark, colors } = useTheme();
   const { status, user, notice, signOut, refreshContext, sessionVersion } = useAuthStore();

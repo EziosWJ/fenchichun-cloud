@@ -8,8 +8,18 @@ import { AndroidConfig, withAndroidManifest } from 'expo/config-plugins';
 
 const appEnv = process.env.EXPO_PUBLIC_APP_ENV ?? 'development';
 const apiBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-const { runtimeVersion, updates }: { runtimeVersion: string; updates: ExpoConfig['updates'] } =
-  createRequire(__filename)('./ota-config.cjs').androidOTA(appEnv, process.env);
+const otaConfig = createRequire(__filename)('./ota-config.cjs') as {
+  androidOTA: (
+    appEnv: string,
+    env: NodeJS.ProcessEnv,
+  ) => { runtimeVersion: string; updates: ExpoConfig['updates'] };
+  androidRelease: (
+    appEnv: string,
+    env: NodeJS.ProcessEnv,
+  ) => { baseUrl: string; appSlug: string; metadataUrl: string; defaultApkUrl: string } | null;
+};
+const { runtimeVersion, updates } = otaConfig.androidOTA(appEnv, process.env);
+const release = otaConfig.androidRelease(appEnv, process.env);
 
 // Expo 直接解析动态配置或运行 prebuild 时也同步资源。
 const { sync } = createRequire(__filename)('../branding/sync.cjs') as { sync: (targets: string[]) => void };
@@ -70,6 +80,7 @@ const config: ExpoConfig = {
   extra: {
     appEnv,
     apiBaseUrl,
+    releaseBaseUrl: release?.baseUrl ?? '',
   },
 };
 

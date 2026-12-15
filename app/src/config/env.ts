@@ -5,6 +5,7 @@ export type AppEnvironment = 'development' | 'staging' | 'production';
 export const API_PREFIX = '/api/v1';
 
 const DEFAULT_DEV_BASE_URL = 'http://127.0.0.1:8100';
+export const DEFAULT_ONLINE_API_BASE_URL = 'https://fcc.admin.ezio.wang';
 
 function readAppEnv(): AppEnvironment {
   const raw =
@@ -17,17 +18,62 @@ function readAppEnv(): AppEnvironment {
   return 'development';
 }
 
-function readDefaultBaseUrl(): string {
+export function resolveDefaultApiBaseUrl(
+  rawUrl: string | undefined,
+  appEnv: AppEnvironment,
+): string {
+  const trimmed = (rawUrl ?? '').trim();
+  if (trimmed) {
+    return normalizeBaseUrl(trimmed);
+  }
+  return appEnv === 'development' ? DEFAULT_DEV_BASE_URL : DEFAULT_ONLINE_API_BASE_URL;
+}
+
+function readDefaultBaseUrl(appEnv: AppEnvironment): string {
   const raw =
     process.env.EXPO_PUBLIC_API_BASE_URL ??
     (Constants.expoConfig?.extra?.apiBaseUrl as string | undefined) ??
     '';
-  const trimmed = raw.trim();
-  if (trimmed) {
-    return normalizeBaseUrl(trimmed);
-  }
+  return resolveDefaultApiBaseUrl(raw, appEnv);
+}
 
-  return DEFAULT_DEV_BASE_URL;
+export function normalizeReleaseBaseUrl(
+  rawUrl: string,
+  appEnv: AppEnvironment = readAppEnv(),
+): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return '';
+  }
+  if (parsed.pathname !== '/' || parsed.username || parsed.password || parsed.search || parsed.hash) {
+    return '';
+  }
+  if (appEnv === 'development') {
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+  } else if (parsed.protocol !== 'https:') {
+    return '';
+  }
+  return parsed.origin;
+}
+
+function readReleaseBaseUrl(appEnv: AppEnvironment): string {
+  const raw =
+    process.env.EXPO_PUBLIC_RELEASE_BASE_URL ??
+    (Constants.expoConfig?.extra?.releaseBaseUrl as string | undefined) ??
+    '';
+  return normalizeReleaseBaseUrl(raw, appEnv);
+}
+
+function readAndroidVersionCode(): number | null {
+  const raw =
+    Constants.platform?.android?.versionCode ??
+    Constants.expoConfig?.android?.versionCode ??
+    null;
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 ? raw : null;
 }
 
 export function normalizeBaseUrl(url: string): string {
@@ -65,8 +111,17 @@ export function buildApiPrefixUrl(baseUrl: string): string {
   return `${normalizeBaseUrl(baseUrl)}${API_PREFIX}`;
 }
 
+const appEnv = readAppEnv();
+const appSlug = Constants.expoConfig?.slug ?? 'fenchichun';
+const releaseBaseUrl = readReleaseBaseUrl(appEnv);
+
 export const env = {
-  appEnv: readAppEnv(),
-  defaultApiBaseUrl: readDefaultBaseUrl(),
+  appEnv,
+  appSlug,
+  defaultApiBaseUrl: readDefaultBaseUrl(appEnv),
   appVersion: Constants.expoConfig?.version ?? '0.1.0',
+  androidVersionCode: readAndroidVersionCode(),
+  releaseBaseUrl,
+  apkReleaseMetadataUrl: releaseBaseUrl ? `${releaseBaseUrl}/releases/${appSlug}/latest.json` : '',
+  apkDefaultDownloadUrl: releaseBaseUrl ? `${releaseBaseUrl}/releases/${appSlug}/latest.apk` : '',
 };

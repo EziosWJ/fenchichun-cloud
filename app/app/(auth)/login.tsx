@@ -10,6 +10,7 @@ import { brand } from '@/generated/branding/brand';
 import { useThemeColors } from '@/design-system';
 import { Button, Card, Input, Text } from '@/components/ui';
 import { BrandLogo, FormField, PageContainer } from '@/components/shared';
+import { env } from '@/config/env';
 import { loginFormSchema, type LoginFormValues } from '@/features/auth/schema';
 import { normalizeApiError } from '@/services/api';
 import { kvStorage } from '@/services/storage';
@@ -214,7 +215,11 @@ export default function LoginScreen() {
             <View className="mt-4">
               <FormField label="后端服务地址" error={serverError ?? undefined}>
                 <Input
-                  placeholder="例如 http://192.168.1.100:8100"
+                  placeholder={
+                    env.appEnv === 'development'
+                      ? '例如 http://192.168.1.100:8100'
+                      : '例如 https://fcc.admin.ezio.wang'
+                  }
                   autoCapitalize="none"
                   autoCorrect={false}
                   value={serverDraft}

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AxiosHeaders } from 'axios';
 import { apiClient } from '@/services/api';
+import { env } from '@/config/env';
+import { kvStorage } from '@/services/storage';
 import { useAuthStore } from '@/stores/auth';
 import { useWorkspaceStore } from '@/stores/workspace';
 
@@ -122,6 +124,14 @@ describe('stores/auth & stores/workspace', () => {
     const res = await useAuthStore.getState().setServerUrl('http://192.168.1.88:8100/');
     expect(res.ok).toBe(true);
     expect(useAuthStore.getState().serverUrl).toBe('http://192.168.1.88:8100');
+  });
+
+  it('falls back to defaultApiBaseUrl when persisted serverUrl is invalid on hydrate', async () => {
+    vi.spyOn(kvStorage, 'getItem').mockImplementation(async (key) =>
+      key === 'fenchichun.config.serverUrl.v1' ? 'ftp://invalid.example.com' : null,
+    );
+    await useAuthStore.getState().hydrate();
+    expect(useAuthStore.getState().serverUrl).toBe(env.defaultApiBaseUrl);
   });
 });
 

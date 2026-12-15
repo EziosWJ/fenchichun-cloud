@@ -10,6 +10,7 @@
 export EXPO_PUBLIC_APP_ENV=staging
 export EXPO_PUBLIC_API_BASE_URL=''
 export OTA_BASE_URL=https://updates.example.com
+export RELEASE_BASE_URL=https://fcc.release.jianwang.de
 export OTA_ROOT="$HOME/fcc-releases/$EXPO_PUBLIC_APP_ENV"
 export OTA_CERT_PATH="$HOME/fcc-signing/$EXPO_PUBLIC_APP_ENV/certificate.pem"
 export OTA_KEY_PATH="$HOME/fcc-signing/$EXPO_PUBLIC_APP_ENV/private.pem"
@@ -35,12 +36,21 @@ mkdir -p "$OTA_ROOT"
 
 ## 首次安装与后续发布
 
-1. 使用 [Android 构建工具链和现有内部 APK 签名](../app/README.md#本地构建-arm64-内测-apk)，在上述环境执行 `task app:apk`。检查 app/dist 下名称含 ota-staging 或 ota-production 的 Release APK。同一包名、同一签名才可覆盖安装，内测和生产包不能并存。正式分发若使用其他签名，沿用原分发渠道签名。构建机只需 OTA 公钥证书。
+1. 使用 [Android 构建工具链和现有内部 APK 签名](../app/README.md#本地构建-arm64-内测-apk)，在上述环境执行 `task app:apk`。检查 app/dist 下名称含 ota-staging 或 ota-production 的 Release APK。同一包名、同一签名才可覆盖安装，内测和生产包不能并存。正式分发若使用其他签名，沿用原分发渠道签名。构建机只需 OTA 公钥证书；若需客户端「我的 → 关于」支持整包升级提示，需在构建环境同时提供 `RELEASE_BASE_URL`（或 `EXPO_PUBLIC_RELEASE_BASE_URL`）。
 2. 在相同代码及环境下执行 `task app:ota:publish`。它运行 app:check、导出 Android Hermes 包和公开配置、签名、压缩并更新本地 OTA_ROOT。保存输出 UUID 作为首次回滚基线。以后兼容改动重复此任务。使用显式环境变量，任务不读取 app/.env。保持 API 配置与 APK 一致。
 3. 发布目录已挂载到服务端时，原子切换 current.json 即生效。分机部署时先同步 assets/ 和对应 channels/<runtime>/history/，完成后将 current.json 写到目标同目录临时文件再重命名。禁止直接覆盖线上文件、同步私钥或删除旧资源。服务账号只需读取目录与文件的权限。同步失败时恢复上一份指针或重新同步完整发布，保留历史。
-4. 安装带 OTA 的 APK 后，使用联网冷启动拉取，保持运行直到下载完成，退出进程后重新打开。首次接入和每次原生变更按[验收清单](requirements/app-ota-spec.md#验收)在真机验证。
+4. 安装带 OTA 的 APK 后，使用联网冷启动拉取，保持运行直到下载完成，退出进程后重新打开（或在「我的 → 关于」点击「检查更新」并确认「立即重启更新」）。首次接入和每次原生变更按[验收清单](requirements/app-ota-spec.md#验收)在真机验证。
 
 发布目录包含所有历史版本，按容量定期备份和检查。原生能力、更新源、证书发生变化时递增 app/ota-runtime.json 的 android 数字和 APK versionCode，重新打包。提前规划证书到期前覆盖安装。旧 runtime 不会收到新 runtime 的更新，仍需支持的旧版本用对应源码分支发布。
+
+### 整包元数据（`latest.json`）扩展契约
+
+整包 APK 发布目录（`{RELEASE_BASE_URL}/releases/{slug}/latest.json`）在既有 `version`、`timestamp`、`commit`、`size` 基础上，支持由内网打包机（`192.168.1.71:/data/expo-builder`）追加以下字段以支持客户端主动整包提示：
+
+- `versionCode`（正整数）：与 `app.config.ts` 中 `android.versionCode` 对齐，客户端优先通过 `runtimeVersion` 与 `versionCode` 判断是否需要覆盖安装整包。
+- `runtimeVersion`（如 `staging-android-1`、`production-android-1`）：用于环境隔离与跨原生兼容版本判断；当发布端的 `android` 编号大于客户端时直接触发整包提示。
+- `apkUrl`（可选 HTTPS URL，须与 `RELEASE_BASE_URL` 同源）：省略时默认拼接 `{RELEASE_BASE_URL}/releases/{slug}/latest.apk`。
+- `notes`（可选短文本）：在「我的 → 关于」发现新安装包时展示。
 
 ## 启动只读服务
 

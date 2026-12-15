@@ -29,7 +29,9 @@ import { draftRepository } from '@/services/storage';
 import { put } from '@/services/api';
 import { env } from '@/config/env';
 import { logger } from '@/services/logger';
-import { brand } from '@/generated/branding/brand';
+import { formatRuntimeDiagnostic } from '@/services/updates';
+import { useUpdateStore } from '@/stores/updates';
+import { AboutUpdateSection } from '@/features/updates/AboutUpdateSection';
 import { ChangePasswordSheet } from './ChangePasswordSheet';
 
 const avatars = [
@@ -52,6 +54,9 @@ export default function Profile() {
   const { colors: c, preference, setPreference } = useTheme();
   const { isOffline } = useNetworkStatus();
   const router = useRouter();
+  const updateRuntime = useUpdateStore((s) => s.runtime);
+  const updateStatus = useUpdateStore((s) => s.status);
+  const hasUpdate = updateStatus.phase === 'ready' || updateStatus.phase === 'apk-available';
   const [panel, set] = useState('');
   const close = () => set('');
   const customer = user?.appIdentity === 'customer';
@@ -161,7 +166,13 @@ export default function Profile() {
             value={themes.find(([v]) => v === preference)?.[1]}
             onPress={() => set('外观')}
           />
-          <ActionRow icon={Info} title="关于" onPress={() => set('关于')} />
+          <ActionRow
+            icon={Info}
+            title="关于"
+            unread={hasUpdate}
+            value={hasUpdate ? '有新版本' : undefined}
+            onPress={() => set('关于')}
+          />
           {!customer ? (
             <ActionRow icon={Settings} title="运行与诊断" onPress={() => set('运行与诊断')} />
           ) : null}
@@ -226,16 +237,18 @@ export default function Profile() {
                 />
               ))
             : null}
-          {panel === '关于' ? (
-            <Text>
-              {brand.brandName} · v{env.appVersion}
-            </Text>
-          ) : null}
+          {panel === '关于' ? <AboutUpdateSection /> : null}
           {panel === '运行与诊断' && !customer ? (
             <>
               <Text>
                 {env.appEnv} · v{env.appVersion}
               </Text>
+              <Text selectable>{formatRuntimeDiagnostic(updateRuntime)}</Text>
+              {updateRuntime.isEmergencyLaunch && updateRuntime.emergencyLaunchReason ? (
+                <Text variant="body-sm" tone="danger">
+                  {updateRuntime.emergencyLaunchReason}
+                </Text>
+              ) : null}
               <Text selectable>{serverUrl}</Text>
               <Text>权限 {permissions.length} 项</Text>
               <Button

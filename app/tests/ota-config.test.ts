@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
 const localRequire = createRequire(import.meta.url);
-const { androidOTA } = localRequire('../ota-config.cjs');
+const { androidOTA, androidRelease } = localRequire('../ota-config.cjs');
 const { android } = localRequire('../ota-runtime.json');
 const { pki, md } = localRequire('node-forge');
 const directory = mkdtempSync(join(tmpdir(), 'fcc-ota-'));
@@ -61,13 +61,63 @@ describe('Android OTA', () => {
       runtimeVersion: `${appEnv}-android-${android}`,
       updates: {
         enabled: true,
-        url: 'https://updates.example.org:8443/ota/manifest',
+        url: 'https://updates.example.org:8443/ota/fenchichun/manifest',
         checkAutomatically: 'ON_LOAD',
         fallbackToCacheTimeout: 0,
         useEmbeddedUpdate: true,
         codeSigningCertificate: expect.stringMatching(/certificate\.pem$/),
         codeSigningMetadata: { keyid: 'main', alg: 'rsa-v1_5-sha256' },
       },
+    });
+  });
+});
+
+describe('Android APK Release', () => {
+  it('默认未配置时返回 null', () => {
+    expect(androidRelease('production', {})).toBeNull();
+    expect(androidRelease('staging', { RELEASE_BASE_URL: '   ' })).toBeNull();
+  });
+
+  it('staging 和 production 拒绝非 HTTPS 或含路径、凭据的源地址', () => {
+    for (const url of [
+      'http://release.example.com',
+      'https://user@release.example.com',
+      'https://release.example.com/releases',
+      'https://release.example.com?q=1',
+      'https://release.example.com#hash',
+      'not-a-url',
+    ]) {
+      expect(() => androidRelease('production', { RELEASE_BASE_URL: url })).toThrow(/HTTPS/);
+      expect(() => androidRelease('staging', { RELEASE_BASE_URL: url })).toThrow(/HTTPS/);
+    }
+  });
+
+  it('development 允许 HTTP 与 HTTPS 源地址并拒绝不合法 slug', () => {
+    expect(androidRelease('development', { RELEASE_BASE_URL: 'http://127.0.0.1:9000/' })).toEqual({
+      baseUrl: 'http://127.0.0.1:9000',
+      appSlug: 'fenchichun',
+      metadataUrl: 'http://127.0.0.1:9000/releases/fenchichun/latest.json',
+      defaultApkUrl: 'http://127.0.0.1:9000/releases/fenchichun/latest.apk',
+    });
+    expect(() =>
+      androidRelease('production', {
+        RELEASE_BASE_URL: 'https://fcc.release.jianwang.de',
+        OTA_APP_SLUG: 'bad/slug',
+      }),
+    ).toThrow(/OTA_APP_SLUG/);
+  });
+
+  it('支持自定义 OTA_APP_SLUG 与 EXPO_PUBLIC_RELEASE_BASE_URL 回退', () => {
+    expect(
+      androidRelease('production', {
+        EXPO_PUBLIC_RELEASE_BASE_URL: 'https://fcc.release.jianwang.de/',
+        OTA_APP_SLUG: 'fcc-prod',
+      }),
+    ).toEqual({
+      baseUrl: 'https://fcc.release.jianwang.de',
+      appSlug: 'fcc-prod',
+      metadataUrl: 'https://fcc.release.jianwang.de/releases/fcc-prod/latest.json',
+      defaultApkUrl: 'https://fcc.release.jianwang.de/releases/fcc-prod/latest.apk',
     });
   });
 });
