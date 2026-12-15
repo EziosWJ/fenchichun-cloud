@@ -23,7 +23,15 @@ import dayjs from 'dayjs';
 import { PageHeader } from '../../components/PageHeader';
 import { useListUrlState } from '../../hooks/useListUrlState';
 import { ledger, proof, execute } from '../../features/settlement/api';
-import { money, tons, metrics, status, csv } from '../../features/settlement/format';
+import {
+  money,
+  tons,
+  metrics,
+  status,
+  csv,
+  groupLinesByDayAndPrice,
+  type SettlementSegment,
+} from '../../features/settlement/format';
 import type { Ledger, Payment, Ticket, Summary, Binding } from '../../features/settlement/types';
 
 const config = {
@@ -46,6 +54,13 @@ const columns: ColumnsType<Ticket> = [
   { title: '净重（吨）', dataIndex: 'kg', render: tons },
   { title: '单价（元/吨）', dataIndex: 'cents', render: (n: number) => (n ? money(n) : '—') },
   { title: '金额（元）', dataIndex: 'amount', render: (n: number) => (n ? money(n) : '—') },
+];
+const segmentColumns: ColumnsType<SettlementSegment> = [
+  { title: '业务日', dataIndex: 'day' },
+  { title: '单价（元/吨）', dataIndex: 'cents', render: (n: number) => (n ? money(n) : '—') },
+  { title: '车次', dataIndex: 'count' },
+  { title: '净重（吨）', dataIndex: 'totalKg', render: tons },
+  { title: '小计金额（元）', dataIndex: 'totalAmount', render: (n: number) => (n ? money(n) : '—') },
 ];
 function Proof({ id }: { id: number }) {
   const [show, set] = useState(false);
@@ -72,6 +87,11 @@ function Proof({ id }: { id: number }) {
 function Review({ p, finance, run, busy }: { p: Payment; finance: boolean; run: Run; busy: boolean }) {
   const [reason, set] = useState('');
   const [rows, update] = useState(p.transfers.map((t) => ({ id: t.id, serial: '', received: '' })));
+  const segments = groupLinesByDayAndPrice(p.lines);
+  const sortedLines = [...p.lines].sort((a, b) => a.day.localeCompare(b.day) || a.id - b.id);
+  const totalCount = p.lines.length;
+  const totalKg = p.lines.reduce((n, t) => n + t.kg, 0);
+  const totalAmount = p.lines.reduce((n, t) => n + t.amount, 0);
   function patch(i: number, change: Partial<(typeof rows)[number]>) {
     update((prev) => prev.map((v, j) => (j === i ? { ...v, ...change } : v)));
   }
@@ -101,7 +121,33 @@ function Review({ p, finance, run, busy }: { p: Payment; finance: boolean; run: 
       </Typography.Title>
       {p.changed && <Alert type="error" title="磅单已作废或归属发生变化，请核对后处理" />}
       {p.reason && <Alert type="warning" title={p.reason} />}
-      <Table size="small" columns={columns} rowKey="id" dataSource={p.lines} scroll={{ x: 720 }} />
+      <Typography.Text strong>按日期 / 单价分段小计</Typography.Text>
+      <Table<SettlementSegment>
+        size="small"
+        pagination={false}
+        columns={segmentColumns}
+        rowKey="key"
+        dataSource={segments}
+        scroll={{ x: 560 }}
+        summary={() => (
+          <Table.Summary.Row>
+            <Table.Summary.Cell index={0}>
+              <strong>合计</strong>
+            </Table.Summary.Cell>
+            <Table.Summary.Cell index={1}>—</Table.Summary.Cell>
+            <Table.Summary.Cell index={2}>
+              <strong>{totalCount}</strong>
+            </Table.Summary.Cell>
+            <Table.Summary.Cell index={3}>
+              <strong>{tons(totalKg)}</strong>
+            </Table.Summary.Cell>
+            <Table.Summary.Cell index={4}>
+              <strong>{totalAmount ? money(totalAmount) : '—'}</strong>
+            </Table.Summary.Cell>
+          </Table.Summary.Row>
+        )}
+      />
+      <Table size="small" columns={columns} rowKey="id" dataSource={sortedLines} scroll={{ x: 720 }} />
       {p.account && <Typography.Text>收款账户标识 {p.account}</Typography.Text>}
       {p.transfers.map((t, i) => (
         <Space wrap key={t.id}>

@@ -132,8 +132,8 @@ export default function Profile() {
             {customer ? (
               <ActionRow
                 icon={ReceiptText}
-                title="付款记录"
-                onPress={() => open('/(customer)/bills?view=payments&visit=' + Date.now())}
+                title="结算记录"
+                onPress={() => open('/(customer)/records?visit=' + Date.now())}
               />
             ) : (
               <>

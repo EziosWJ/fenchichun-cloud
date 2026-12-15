@@ -156,7 +156,12 @@ export function Messages() {
           data.access.party === user?.customerParty &&
           (match[1] === 'ticket' ? data.tickets : data.payments)?.some((t) => t.id === Number(match[2]))
         )
-          return '/(customer)/bills?' + match[1] + '=' + match[2] + '&visit=' + Date.now();
+          return (
+            (match[1] === 'payment' ? '/(customer)/records?payment=' : '/customer-bills?ticket=') +
+            match[2] +
+            '&visit=' +
+            Date.now()
+          );
       } else if (!customer) {
         const req = /^\/finance\/(?:requests|approvals)\?requestId=([1-9]\d*)$/.exec(target);
         const dest = req ? '/finance/requests/' + req[1] : target;

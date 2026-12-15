@@ -12,7 +12,13 @@ import {
 } from '@/components/shared';
 import { ConfirmDialog, EmptyState } from '@/components/feedback';
 import { beijingBusinessToday } from '@/features/weighbridge/time';
-import { cents, money, resolveEffectivePrices, tons } from './format';
+import {
+  buildDailyPriceSchedule,
+  cents,
+  money,
+  resolveEffectivePrices,
+  tons,
+} from './format';
 import type { Ledger } from './types';
 
 export interface PricingViewProps {
@@ -38,6 +44,8 @@ export function PricingView({
   const [priceText, setPriceText] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [historyExpanded, setHistoryExpanded] = useState(false);
+  const [scheduleParty, setScheduleParty] = useState('');
+  const [scheduleExpanded, setScheduleExpanded] = useState(false);
 
   const unpricedCount = useMemo(
     () => data.tickets.filter((t) => t.state === 'unpriced').length,
@@ -49,14 +57,19 @@ export function PricingView({
     [data.prices, data.parties, today],
   );
 
+  const schedule = useMemo(
+    () => buildDailyPriceSchedule(data.prices, scheduleParty, today, scheduleExpanded ? 14 : 7),
+    [data.prices, scheduleParty, today, scheduleExpanded],
+  );
+
   const partyNames = useMemo(
     () => new Map(data.parties.map((p) => [p.code, p.name])),
     [data.parties],
   );
 
-  const openEditor = (targetParty: string) => {
+  const openEditor = (targetParty: string, targetDay = beijingBusinessToday()) => {
     setParty(targetParty);
-    setDay(beijingBusinessToday());
+    setDay(targetDay);
     setPriceText('');
     setSheetOpen(true);
   };
@@ -75,6 +88,12 @@ export function PricingView({
     if (!item?.current) return undefined;
     return `当前生效 ${money(item.current.cents)}/吨（${item.inherited ? '统一价' : '专属价'}）`;
   }, [party, effective]);
+
+  const editorPlaceholder = useMemo(() => {
+    if (!day) return '请输入单价';
+    const dayEntry = buildDailyPriceSchedule(data.prices, party, day, 1)[0];
+    return dayEntry && dayEntry.cents > 0 ? `当前 ${(dayEntry.cents / 100).toFixed(2)}` : '请输入单价';
+  }, [data.prices, party, day]);
 
   const handleConfirmSave = async () => {
     setConfirmOpen(false);
@@ -131,6 +150,84 @@ export function PricingView({
               {effective.uniformCurrent.day} 起生效
             </Text>
           ) : null}
+        </View>
+      </View>
+
+      <View className="gap-2.5">
+        <SectionHeader
+          title="每日价格"
+          className="mb-0"
+          action={
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setScheduleExpanded((prev) => !prev)}
+              className="py-1 active:opacity-60"
+            >
+              <Text variant="body-sm" tone="brand">
+                {scheduleExpanded ? '近7天' : '近14天'}
+              </Text>
+            </Pressable>
+          }
+        />
+
+        <SearchableSelect
+          title="查看对象"
+          placeholder="统一价"
+          searchPlaceholder="搜索客户名称或编码..."
+          clearable
+          disabled={disabled}
+          value={scheduleParty || undefined}
+          options={data.parties.map((p) => ({
+            value: p.code,
+            label: p.name,
+            subtitle: p.code,
+          }))}
+          onChange={(v) => setScheduleParty(v ?? '')}
+        />
+
+        <View className="rounded-2xl border border-border bg-surface px-4">
+          {schedule.map((entry, index) => (
+            <React.Fragment key={`${scheduleParty || 'uniform'}-${entry.day}`}>
+              {index > 0 ? <Separator /> : null}
+              <Pressable
+                accessibilityRole="button"
+                disabled={disabled}
+                onPress={() => openEditor(scheduleParty, entry.day)}
+                className="flex-row items-center justify-between gap-2 py-3 active:bg-surface-secondary"
+              >
+                <View className="flex-1 flex-row flex-wrap items-center gap-2">
+                  <Text variant="body-sm" className="font-medium" tabular>
+                    {entry.day === today ? `${entry.day} · 今天` : entry.day}
+                  </Text>
+                  <StatusBadge
+                    label={
+                      entry.source === 'adjusted'
+                        ? '调价'
+                        : entry.source === 'inherited'
+                          ? '沿用'
+                          : '未定价'
+                    }
+                    tone={
+                      entry.source === 'adjusted'
+                        ? 'brand'
+                        : entry.source === 'inherited'
+                          ? 'neutral'
+                          : 'warning'
+                    }
+                  />
+                  {scheduleParty && entry.isExclusive ? (
+                    <StatusBadge label="专属" tone="info" />
+                  ) : null}
+                </View>
+                <View className="flex-row items-center gap-1">
+                  <Text variant="body-strong" tabular>
+                    {entry.cents > 0 ? `${money(entry.cents)}/吨` : '—'}
+                  </Text>
+                  <ChevronRight size={16} color={c.foregroundTertiary} />
+                </View>
+              </Pressable>
+            </React.Fragment>
+          ))}
         </View>
       </View>
 
@@ -275,7 +372,7 @@ export function PricingView({
 
           <Input
             label="单价（元/吨）"
-            placeholder="请输入单价"
+            placeholder={editorPlaceholder}
             keyboardType="decimal-pad"
             editable={!disabled && !submitting}
             value={priceText}

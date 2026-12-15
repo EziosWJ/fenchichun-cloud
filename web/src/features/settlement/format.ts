@@ -1,6 +1,40 @@
-import type { Summary } from './types';
+import type { Summary, Ticket } from './types';
 export const money = (n: number) => (n / 100).toFixed(2);
 export const tons = (n: number) => (n / 1000).toFixed(3);
+
+export interface SettlementSegment {
+  key: string;
+  day: string;
+  cents: number;
+  count: number;
+  totalKg: number;
+  totalAmount: number;
+}
+
+export function groupLinesByDayAndPrice(lines: Ticket[]): SettlementSegment[] {
+  const buckets = new Map<string, SettlementSegment>();
+  for (const t of lines) {
+    const key = `${t.day}|${t.cents}`;
+    let seg = buckets.get(key);
+    if (!seg) {
+      seg = {
+        key,
+        day: t.day,
+        cents: t.cents,
+        count: 0,
+        totalKg: 0,
+        totalAmount: 0,
+      };
+      buckets.set(key, seg);
+    }
+    seg.count += 1;
+    seg.totalKg += t.kg;
+    seg.totalAmount += t.amount;
+  }
+  return Array.from(buckets.values()).sort(
+    (a, b) => a.day.localeCompare(b.day) || a.cents - b.cents,
+  );
+}
 export const status: Record<string, string> = {
   open: '待付款',
   unpriced: '待定价',

@@ -64,12 +64,21 @@ describe('services/permissions & workspace modules', () => {
 
   it('uses one catalog for search, routes, and saved or default favorites', () => {
     const admin = makeUser(['ADMIN']);
-    expect(APP_MODULES).toHaveLength(14);
+    expect(APP_MODULES).toHaveLength(17);
     for (const mod of APP_MODULES) {
       expect(canOpenPath(mod.route.slice(1), [mod.id])).toBe(true);
       expect(canOpenPath(mod.route.slice(1), [])).toBe(false);
       expect(getGroupedAccessibleModules(admin, mod.subtitle)[0]?.modules).toContain(mod);
     }
+    expect(getGroupedAccessibleModules(admin, '酒糟结算单')[0]?.modules[0]?.id).toBe(
+      'grain-settlement-form',
+    );
+    expect(getGroupedAccessibleModules(admin, '酒糟结算记录')[0]?.modules[0]?.id).toBe(
+      'grain-settlement-records',
+    );
+    expect(getGroupedAccessibleModules(admin, '酒糟定价')[0]?.modules[0]?.id).toBe(
+      'grain-settlement-pricing',
+    );
     expect(getGroupedAccessibleModules(admin, '出纳与实付流水')[0]?.modules[0]?.id).toBe(
       'finance-cashier',
     );

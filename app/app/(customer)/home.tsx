@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { ChartPie, ReceiptText, Scale } from 'lucide-react-native';
+import { ChartPie, ClipboardList, ReceiptText, Scale } from 'lucide-react-native';
 import { ScreenScaffold } from '@/components/shared';
 import { BrandHeader, LeadAction } from '@/components/shared/BrandHeader';
 import { ActionRow } from '@/components/shared/ActionRow';
@@ -23,12 +23,23 @@ export default function CustomerHome() {
   const { isOffline } = useNetworkStatus();
   const q = useLedger();
   const data = q.error ? undefined : q.data;
+  const openCount = data?.tickets.filter((t) => t.state === 'open').length ?? 0;
   const pendingPaymentCount =
     data?.payments.filter((p) => p.state === 'submitted' || p.state === 'review').length ?? 0;
-  const open = (view = 'tickets', state = 'all') =>
+  const openSettle = () =>
     router.navigate({
-      pathname: '/(customer)/bills',
-      params: { view, state, visit: String(Date.now()), payment: '', ticket: '' },
+      pathname: '/(customer)/settle',
+      params: { visit: String(new Date().getTime()) },
+    });
+  const openRecords = () =>
+    router.navigate({
+      pathname: '/(customer)/records',
+      params: { visit: String(new Date().getTime()), payment: '' },
+    });
+  const openBills = (view = 'tickets', state = 'all') =>
+    router.push({
+      pathname: '/customer-bills',
+      params: { view, state, visit: String(new Date().getTime()), payment: '', ticket: '' },
     });
   return (
     <ScreenScaffold
@@ -51,7 +62,7 @@ export default function CustomerHome() {
               label="待付款（元）"
               value={money(data.total.open)}
               action="去结算"
-              onPress={() => open('tickets', 'open')}
+              onPress={openSettle}
             />
             {data.total.overdue > 0 ? (
               <Text variant="body-sm" style={{ color: c.onNavySecondary }}>
@@ -77,7 +88,7 @@ export default function CustomerHome() {
                 key={k}
                 accessibilityRole="button"
                 className="grow min-h-12 items-center justify-center active:opacity-60"
-                onPress={() => open('tickets', k)}
+                onPress={() => (k === 'open' ? openSettle() : openBills('tickets', k))}
               >
                 <Text variant="title-sm" tabular>
                   {data.tickets.filter((t) => t.state === k).length} 车
@@ -91,19 +102,25 @@ export default function CustomerHome() {
         ) : null}
         <View className="rounded-2xl bg-surface p-4">
           <Text variant="body-strong">我的账务</Text>
-          <ActionRow title="我的磅单" icon={Scale} onPress={() => open()} />
           <ActionRow
-            title="付款记录"
+            title="结算单"
+            icon={ClipboardList}
+            value={openCount > 0 ? `${openCount} 车待付` : undefined}
+            onPress={openSettle}
+          />
+          <ActionRow
+            title="结算记录"
             icon={ReceiptText}
             color={c.moduleSite}
             value={pendingPaymentCount > 0 ? `${pendingPaymentCount} 笔审核中` : undefined}
-            onPress={() => open('payments')}
+            onPress={openRecords}
           />
+          <ActionRow title="我的磅单" icon={Scale} onPress={() => openBills('tickets', 'all')} />
           <ActionRow
             title="账单汇总"
             icon={ChartPie}
             color={c.moduleSettlement}
-            onPress={() => open('total')}
+            onPress={() => openBills('total')}
           />
         </View>
         <CustomerActivity />

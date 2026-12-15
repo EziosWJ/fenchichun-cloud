@@ -1,6 +1,6 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
-import { House, ReceiptText, UserRound } from 'lucide-react-native';
+import { ClipboardList, House, ReceiptText, UserRound } from 'lucide-react-native';
 import { tabIcon, useAppTabBarOptions } from '@/components/navigation';
 
 export const unstable_settings = { initialRouteName: 'home' };
@@ -17,9 +17,16 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="bills"
+        name="settle"
         options={{
-          title: '酒糟账单',
+          title: '结算单',
+          tabBarIcon: tabIcon(ClipboardList),
+        }}
+      />
+      <Tabs.Screen
+        name="records"
+        options={{
+          title: '结算记录',
           tabBarIcon: tabIcon(ReceiptText),
         }}
       />

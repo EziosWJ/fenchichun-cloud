@@ -3,11 +3,12 @@ import { Image, Pressable, View } from 'react-native';
 import { File } from 'expo-file-system';
 import { CheckCircle2, ImagePlus, Trash2, ZoomIn } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
-import { Button, Input, Separator, Text } from '@/components/ui';
+import { Button, Input, Text } from '@/components/ui';
 import { toast } from '@/components/feedback';
 import { paymentBody, proofError } from './customer';
-import { cents, money, proofUri, tons } from './format';
+import { cents, money, proofUri } from './format';
 import { ProofPreviewModal } from './ProofPreviewModal';
+import { SettlementBreakdown } from './SettlementBreakdown';
 import type { Ticket } from './types';
 
 export type Run = (title: string, input: Record<string, unknown>) => void;
@@ -29,10 +30,8 @@ export function PaymentForm({
 }: PaymentFormProps) {
   const c = useThemeColors();
   const total = rows.reduce((n, t) => n + t.amount, 0);
-  const totalKg = rows.reduce((n, t) => n + t.kg, 0);
   const initialValue = (total / 100).toFixed(2);
   const [picking, setPicking] = useState(false);
-  const [rowsExpanded, setRowsExpanded] = useState(false);
   const [items, setItems] = useState([{ value: initialValue, proof: '' }]);
   const [preview, setPreview] = useState<{ uri: string; title: string; subtitle: string } | null>(
     null,
@@ -78,55 +77,7 @@ export function PaymentForm({
 
   return (
     <View className="gap-3">
-      <View className="gap-2 rounded-2xl border border-border bg-surface p-4">
-        <View className="flex-row items-baseline justify-between gap-2">
-          <View className="gap-0.5">
-            <Text variant="caption" tone="secondary">
-              结算金额
-            </Text>
-            <Text tabular variant="display">
-              {money(total)}
-            </Text>
-          </View>
-          <Text variant="body-sm" tone="secondary" tabular>
-            {rows.length} 车 · {tons(totalKg)}
-          </Text>
-        </View>
-
-        {rows.length > 2 ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setRowsExpanded((prev) => !prev)}
-            className="pt-1"
-          >
-            <Text variant="body-sm" tone="brand">
-              {rowsExpanded ? '收起已选磅单' : `查看已选 ${rows.length} 车明细`}
-            </Text>
-          </Pressable>
-        ) : null}
-
-        {rows.length <= 2 || rowsExpanded ? (
-          <View className="pt-1">
-            <Separator className="mb-2" />
-            {rows.map((t, index) => (
-              <View key={t.id} className="gap-0.5 py-1.5">
-                {index > 0 ? <Separator className="mb-1.5" /> : null}
-                <View className="flex-row items-center justify-between gap-2">
-                  <Text variant="body-strong">
-                    {t.plate} · {t.number}
-                  </Text>
-                  <Text variant="body-sm" tabular>
-                    {money(t.amount)}
-                  </Text>
-                </View>
-                <Text variant="caption" tone="secondary" tabular>
-                  {t.day} · {tons(t.kg)} × {money(t.cents)}/吨
-                </Text>
-              </View>
-            ))}
-          </View>
-        ) : null}
-      </View>
+      <SettlementBreakdown rows={rows} showTotalHeader />
 
       {items.map((v, i) => {
         const uri = v.proof ? proofUri(v.proof) : '';

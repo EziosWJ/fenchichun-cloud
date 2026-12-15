@@ -60,7 +60,7 @@ function target(id: ModuleId, item?: WorkspaceQueue['items'][number]) {
     return '/grain-intake/trips/' + item.id;
   }
   if (id === 'grain-settlement')
-    return '/finance/grain-settlement?pending=1' + (item ? '&payment=' + item.id : '');
+    return '/finance/grain-settlement-records?pending=1' + (item ? '&payment=' + item.id : '');
   if (item) return '/finance/requests/' + item.id;
   return id === 'finance-approvals'
     ? '/finance/approvals'
@@ -86,7 +86,10 @@ export default function WorkspaceScreen() {
   const field = useQuery({
     queryKey: [...key, 'field'],
     queryFn: ({ signal }) => fetchQueues(signal),
-    enabled: ids.some((id) => id.startsWith('grain-intake-')) || ids.includes('grain-settlement'),
+    enabled:
+      ids.some((id) => id.startsWith('grain-intake-')) ||
+      ids.includes('grain-settlement') ||
+      ids.includes('grain-settlement-records'),
     retry: false,
   });
   const approval = useQuery({
@@ -251,7 +254,9 @@ export default function WorkspaceScreen() {
     ) : null;
   const showFundsFirst = approval.data?.total === 0 && !primary && !lead?.total;
   const showPrice =
-    !lead && mod?.id === 'grain-settlement' && user.roles.some((r) => r.roleCode === 'DG_OWNER');
+    !lead &&
+    (mod?.id === 'grain-settlement' || mod?.id === 'grain-settlement-pricing') &&
+    user.roles.some((r) => r.roleCode === 'DG_OWNER');
   return (
     <ScreenScaffold
       branded
@@ -281,7 +286,7 @@ export default function WorkspaceScreen() {
             onPress={() =>
               go(
                 showPrice
-                  ? '/finance/grain-settlement?price=1'
+                  ? '/finance/grain-settlement-pricing'
                   : mod.id === 'grain-intake-store' && permissions.includes('grain-intake:trip-edit')
                     ? '/grain-intake/register'
                     : mod.id.startsWith('grain-intake-') || !lead

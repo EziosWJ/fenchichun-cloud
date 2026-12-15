@@ -20,6 +20,24 @@ export interface EffectivePartyPrice {
   upcoming?: Price;
 }
 
+export interface SettlementSegment {
+  key: string;
+  day: string;
+  cents: number;
+  tickets: Ticket[];
+  count: number;
+  totalKg: number;
+  totalAmount: number;
+}
+
+export interface DailyPriceEntry {
+  day: string;
+  cents: number;
+  source: 'adjusted' | 'inherited' | 'unpriced';
+  isExclusive: boolean;
+  effectiveFrom: string;
+}
+
 export const money = (n: number) => '¥' + (n / 100).toFixed(2).replace(/\B(?=(\d{3})+\.)/g, ',');
 export const tons = (n: number) => (n / 1000).toFixed(3) + ' 吨';
 export const status: Record<string, string> = {
@@ -212,4 +230,126 @@ export function resolveEffectivePrices(
   });
 
   return { uniformCurrent, uniformUpcoming, partyPrices };
+}
+
+export function groupLinesByDayAndPrice(lines: Ticket[]): SettlementSegment[] {
+  const buckets = new Map<string, SettlementSegment>();
+  for (const t of lines) {
+    const key = `${t.day}|${t.cents}`;
+    let seg = buckets.get(key);
+    if (!seg) {
+      seg = {
+        key,
+        day: t.day,
+        cents: t.cents,
+        tickets: [],
+        count: 0,
+        totalKg: 0,
+        totalAmount: 0,
+      };
+      buckets.set(key, seg);
+    }
+    seg.tickets.push(t);
+    seg.count += 1;
+    seg.totalKg += t.kg;
+    seg.totalAmount += t.amount;
+  }
+  const result = Array.from(buckets.values()).sort(
+    (a, b) => a.day.localeCompare(b.day) || a.cents - b.cents,
+  );
+  for (const seg of result) {
+    seg.tickets.sort((a, b) => a.id - b.id);
+  }
+  return result;
+}
+
+function shortMonthDay(day: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day.slice(5) : day;
+}
+
+export function paymentBreakdownSummary(p: Payment): {
+  dayRange: string;
+  priceCount: number;
+  singlePriceCents: number | null;
+} {
+  if (!p.lines.length) {
+    return { dayRange: '', priceCount: 0, singlePriceCents: null };
+  }
+  const days = [...new Set(p.lines.map((l) => l.day).filter(Boolean))].sort();
+  const minDay = days[0] ?? '';
+  const maxDay = days[days.length - 1] ?? minDay;
+  let dayRange = '';
+  if (minDay) {
+    if (minDay === maxDay) {
+      dayRange = shortMonthDay(minDay);
+    } else if (minDay.slice(0, 4) === maxDay.slice(0, 4)) {
+      dayRange = `${shortMonthDay(minDay)} ~ ${shortMonthDay(maxDay)}`;
+    } else {
+      dayRange = `${minDay} ~ ${maxDay}`;
+    }
+  }
+  const uniquePrices = [...new Set(p.lines.map((l) => l.cents))];
+  return {
+    dayRange,
+    priceCount: uniquePrices.length,
+    singlePriceCents: uniquePrices.length === 1 ? (uniquePrices[0] ?? null) : null,
+  };
+}
+
+export function formatSettlementShareText(partyName: string, rows: Ticket[]): string {
+  const segments = groupLinesByDayAndPrice(rows);
+  const totalKg = rows.reduce((n, t) => n + t.kg, 0);
+  const totalAmount = rows.reduce((n, t) => n + t.amount, 0);
+  const lines = [
+    partyName ? `酒糟结算单 · ${partyName}` : '酒糟结算单',
+    `合计：${rows.length} 车 · ${tons(totalKg)} · ${money(totalAmount)}`,
+  ];
+  for (const seg of segments) {
+    const unit = seg.cents > 0 ? `${money(seg.cents)}/吨` : '待定价';
+    lines.push(
+      '',
+      `${seg.day} · ${unit}（${seg.count} 车 · ${tons(seg.totalKg)} · ${money(seg.totalAmount)}）`,
+    );
+    for (const t of seg.tickets) {
+      const amount = t.cents > 0 ? money(t.amount) : '—';
+      lines.push(`- ${t.plate} · ${t.number} · ${tons(t.kg)} · ${amount}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+export function buildDailyPriceSchedule(
+  prices: Price[],
+  party: string,
+  endDay: string,
+  days = 14,
+): DailyPriceEntry[] {
+  if (!endDay || days <= 0) return [];
+  const uniformList = prices.filter((p) => !p.party);
+  const partyList = party ? prices.filter((p) => p.party === party) : [];
+  const result: DailyPriceEntry[] = [];
+  for (let i = 0; i < days; i++) {
+    const day = shiftUtcDay(endDay, -i);
+    const matched =
+      (party ? pickLatestOnOrBefore(partyList, day) : undefined) ??
+      pickLatestOnOrBefore(uniformList, day);
+    if (!matched) {
+      result.push({
+        day,
+        cents: 0,
+        source: 'unpriced',
+        isExclusive: false,
+        effectiveFrom: '',
+      });
+      continue;
+    }
+    result.push({
+      day,
+      cents: matched.cents,
+      source: matched.day === day ? 'adjusted' : 'inherited',
+      isExclusive: Boolean(matched.party),
+      effectiveFrom: matched.day,
+    });
+  }
+  return result;
 }

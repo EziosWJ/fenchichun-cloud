@@ -1,229 +1,66 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMutation, useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
-import { queryClient } from '@/lib/query';
-import { generateIdempotencyKey, normalizeApiError } from '@/services/api';
 import { Button, SegmentedControl, Separator, Text } from '@/components/ui';
 import { PageHeader, ScreenScaffold, SectionHeader, StatusBadge } from '@/components/shared';
-import { EmptyState, ErrorState, LoadingState, OfflineBanner, toast } from '@/components/feedback';
-import { useNetworkStatus } from '@/hooks/useNetworkStatus';
-import { useAuthStore } from '@/stores/auth';
+import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
 import { useBeijingDayKey } from '@/features/weighbridge/time';
-import { executeWithKey, ledger } from './api';
-import {
-  filterPayments,
-  groups,
-  money,
-  status,
-  statusTone,
-  tons,
-  type PaymentStateFilter,
-} from './format';
+import { groups, money, status, statusTone, tons } from './format';
 import { PaymentDetailSheet } from './PaymentDetailSheet';
-import { PricingView } from './PricingView';
-import { PaymentRow } from './Receipt';
 import {
   SettlementFilterBar,
   SettlementFilterSheet,
   type SettlementFilters,
 } from './SettlementFilterSheet';
 import { CustomerSummaryRow, SummaryCard } from './SummaryCard';
+import { useEmployeeSettlement } from './useEmployeeSettlement';
 
 const TICKET_FILTERS = ['all', 'open', 'unpriced', 'pending', 'paid'] as const;
-const PAYMENT_FILTER_OPTIONS: { value: PaymentStateFilter; label: string }[] = [
-  { value: 'todo', label: '待处理' },
-  { value: 'submitted', label: '待审核' },
-  { value: 'review', label: '审核中' },
-  { value: 'paid', label: '已结清' },
-  { value: 'closed', label: '已退回/撤回' },
-  { value: 'all', label: '全部' },
-];
 
 export default function SettlementScreen() {
   const router = useRouter();
   const c = useThemeColors();
-  const params = useLocalSearchParams<{ pending?: string; payment?: string; price?: string }>();
-  const user = useAuthStore((s) => s.user);
-  const version = useAuthStore((s) => s.sessionVersion);
-  const { isOffline } = useNetworkStatus();
+  const params = useLocalSearchParams<{ tab?: string; state?: string; party?: string }>();
   const { businessToday } = useBeijingDayKey();
 
-  const isOwnerRole = Boolean(user?.roles.some((r) => r.roleCode === 'DG_OWNER'));
-  const [tab, setTab] = useState<'total' | 'tickets' | 'payments' | 'price'>(() =>
-    params.pending === '1' || params.payment
-      ? 'payments'
-      : params.price === '1' && isOwnerRole
-        ? 'price'
-        : 'total',
+  const [tab, setTab] = useState<'total' | 'tickets'>(() =>
+    params.tab === 'tickets' ? 'tickets' : 'total',
   );
-  const [filters, setFilters] = useState<SettlementFilters>({ party: '', from: '', to: '' });
+  const [filters, setFilters] = useState<SettlementFilters>({
+    party: params.party ?? '',
+    from: '',
+    to: '',
+  });
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
-  const [ticketFilter, setTicketFilter] = useState<string>('all');
+  const [ticketFilter, setTicketFilter] = useState<string>(() =>
+    params.state && (TICKET_FILTERS as readonly string[]).includes(params.state)
+      ? params.state
+      : 'all',
+  );
   const [ticketLimit, setTicketLimit] = useState(30);
-  const [paymentFilter, setPaymentFilter] = useState<PaymentStateFilter>(
-    params.pending === '1' ? 'todo' : 'all',
-  );
-  const [paymentLimit, setPaymentLimit] = useState(20);
-  const [focusPaymentId, setFocusPaymentId] = useState<number>(Number(params.payment) || 0);
-  const [selectedPaymentId, setSelectedPaymentId] = useState<number | null>(
-    Number(params.payment) || null,
-  );
+  const [selectedPaymentId, setSelectedPaymentId] = useState<number | null>(null);
 
-  const paramKey = `${params.pending ?? ''}|${params.payment ?? ''}|${params.price ?? ''}`;
+  const paramKey = `${params.tab ?? ''}|${params.state ?? ''}|${params.party ?? ''}`;
   const [syncedParamKey, setSyncedParamKey] = useState(paramKey);
   if (syncedParamKey !== paramKey) {
     setSyncedParamKey(paramKey);
-    const paramPayment = Number(params.payment) || 0;
-    if (paramPayment > 0) {
-      setTab('payments');
-      setFocusPaymentId(paramPayment);
-      setSelectedPaymentId(paramPayment);
-      if (params.pending === '1') setPaymentFilter('todo');
-    } else if (params.pending === '1') {
-      setTab('payments');
-      setPaymentFilter('todo');
-      setFocusPaymentId(0);
-    } else if (params.price === '1' && isOwnerRole) {
-      setTab('price');
+    if (params.tab === 'tickets') setTab('tickets');
+    if (params.state && (TICKET_FILTERS as readonly string[]).includes(params.state)) {
+      setTicketFilter(params.state);
+    }
+    if (params.party !== undefined) {
+      setFilters((prev) => ({ ...prev, party: params.party ?? '' }));
     }
   }
 
-  const q = useQuery({
-    queryKey: ['grain-settlement', version, user?.id, filters],
-    queryFn: () => ledger(filters as unknown as Record<string, string>),
-    retry: false,
-    gcTime: 0,
-  });
-
-  const data = q.data;
-  const activeTab = tab === 'price' && data && !data.access.owner ? 'total' : tab;
-
-  const attempt = useRef<{ payload: string; key: string } | null>(null);
-  const current = () => useAuthStore.getState().sessionVersion === version;
-
-  const mutation = useMutation({
-    mutationFn: (body: Record<string, unknown>) => {
-      const payload = JSON.stringify(body);
-      if (attempt.current?.payload !== payload) {
-        attempt.current = { payload, key: generateIdempotencyKey() };
+  const { q, data, mutation, runCommand, disabled, isOffline, ticketCounts } =
+    useEmployeeSettlement(filters, (action) => {
+      if (action === 'confirm' || action === 'return') {
+        setSelectedPaymentId(null);
       }
-      return executeWithKey(body, attempt.current.key);
-    },
-    retry: false,
-  });
-
-  const runCommand = async (body: Record<string, unknown>): Promise<boolean> => {
-    if (isOffline || mutation.isPending || q.isFetching || q.error) return false;
-    try {
-      await mutation.mutateAsync(body);
-      attempt.current = null;
-      if (!current()) return false;
-      await Promise.all([
-        q.refetch(),
-        queryClient.invalidateQueries({ queryKey: ['messages'] }),
-      ]);
-      if (!current()) return false;
-
-      switch (body.action) {
-        case 'review':
-          toast.success('已进入审核');
-          break;
-        case 'reverse':
-          toast.success('已撤销下账，恢复审核中');
-          break;
-        case 'confirm':
-          setSelectedPaymentId(null);
-          toast.success('已确认到账并下账');
-          break;
-        case 'return':
-          setSelectedPaymentId(null);
-          toast.success('已退回付款凭证');
-          break;
-        case 'price':
-          toast.success('单价已更新');
-          break;
-        default:
-          toast.success('操作成功');
-      }
-      return true;
-    } catch (e) {
-      if (!current()) return false;
-      const error = normalizeApiError(e);
-      const uncertain = ['timeout', 'server', 'network'].includes(error.kind);
-      if (!uncertain) attempt.current = null;
-      void q.refetch();
-      if (uncertain) {
-        toast.warning('结果未确认，请先核对付款记录或单价', error.message);
-      } else {
-        toast.error('操作失败', error.message);
-      }
-      return false;
-    }
-  };
-
-  const disabled = isOffline || mutation.isPending || q.isFetching || Boolean(q.error);
-
-  const ticketCounts = useMemo(() => {
-    const counts: Record<string, number> = {
-      all: 0,
-      open: 0,
-      unpriced: 0,
-      pending: 0,
-      paid: 0,
-    };
-    for (const t of data?.tickets ?? []) {
-      counts.all = (counts.all ?? 0) + 1;
-      counts[t.state] = (counts[t.state] ?? 0) + 1;
-    }
-    return counts;
-  }, [data?.tickets]);
-
-  const paymentCounts = useMemo(() => {
-    const counts = { all: 0, todo: 0, submitted: 0, review: 0, paid: 0, closed: 0 };
-    for (const p of data?.payments ?? []) {
-      counts.all += 1;
-      if (p.state === 'submitted') {
-        counts.submitted += 1;
-        counts.todo += 1;
-      } else if (p.state === 'review') {
-        counts.review += 1;
-        counts.todo += 1;
-      } else if (p.state === 'paid') {
-        counts.paid += 1;
-      } else if (p.state === 'returned' || p.state === 'withdrawn') {
-        counts.closed += 1;
-      }
-    }
-    return counts;
-  }, [data?.payments]);
-
-  const tabOptions = useMemo(() => {
-    const opts: {
-      value: 'total' | 'tickets' | 'payments' | 'price';
-      label: string;
-      badge?: number;
-    }[] = [
-      { value: 'total', label: '汇总' },
-      { value: 'tickets', label: '磅单' },
-      {
-        value: 'payments',
-        label: '付款记录',
-        badge: paymentCounts.todo > 0 ? paymentCounts.todo : undefined,
-      },
-    ];
-    if (data?.access.owner) {
-      const unpriced = ticketCounts.unpriced ?? 0;
-      opts.push({
-        value: 'price',
-        label: '定价',
-        badge: unpriced > 0 ? unpriced : undefined,
-      });
-    }
-    return opts;
-  }, [data?.access.owner, paymentCounts.todo, ticketCounts.unpriced]);
+    });
 
   const filteredTickets = useMemo(() => {
     const list = data?.tickets ?? [];
@@ -232,11 +69,6 @@ export default function SettlementScreen() {
   }, [data?.tickets, ticketFilter]);
 
   const groupedTickets = useMemo(() => groups(filteredTickets), [filteredTickets]);
-
-  const filteredPayments = useMemo(
-    () => filterPayments(data?.payments ?? [], paymentFilter, focusPaymentId),
-    [data?.payments, paymentFilter, focusPaymentId],
-  );
 
   const selectedPayment = useMemo(
     () =>
@@ -249,7 +81,6 @@ export default function SettlementScreen() {
   const applyFilters = (next: SettlementFilters) => {
     setFilters(next);
     setTicketLimit(30);
-    setPaymentLimit(20);
   };
 
   return (
@@ -259,18 +90,24 @@ export default function SettlementScreen() {
       onRefresh={() => void q.refetch()}
       contentClassName="gap-3"
     >
-      <PageHeader title="酒糟结算" onBack={() => router.back()} />
+      <PageHeader title="酒糟账务汇总" onBack={() => router.back()} />
 
-      {isOffline ? <OfflineBanner message="当前离线，联网后才能提交" /> : null}
+      {isOffline ? <OfflineBanner message="当前离线，联网后才能刷新或核对" /> : null}
       {q.error ? <ErrorState message={q.error.message} onRetry={() => void q.refetch()} /> : null}
       {q.isPending ? <LoadingState /> : null}
 
       {data ? (
         <>
           <SegmentedControl
-            scrollable
-            value={activeTab}
-            options={tabOptions}
+            value={tab}
+            options={[
+              { value: 'total', label: '汇总' },
+              {
+                value: 'tickets',
+                label: '磅单',
+                badge: (ticketCounts.open ?? 0) > 0 ? ticketCounts.open : undefined,
+              },
+            ]}
             onChange={setTab}
           />
 
@@ -282,18 +119,16 @@ export default function SettlementScreen() {
             </View>
           ) : null}
 
-          {activeTab !== 'price' ? (
-            <SettlementFilterBar
-              filters={filters}
-              parties={data.parties}
-              showPartyFilter
-              today={businessToday}
-              onChange={applyFilters}
-              onOpenSheet={() => setFilterSheetOpen(true)}
-            />
-          ) : null}
+          <SettlementFilterBar
+            filters={filters}
+            parties={data.parties}
+            showPartyFilter
+            today={businessToday}
+            onChange={applyFilters}
+            onOpenSheet={() => setFilterSheetOpen(true)}
+          />
 
-          {activeTab === 'total' ? (
+          {tab === 'total' ? (
             <View className="gap-4">
               <SummaryCard
                 summary={data.total}
@@ -331,9 +166,7 @@ export default function SettlementScreen() {
                 </View>
               </View>
             </View>
-          ) : null}
-
-          {activeTab === 'tickets' ? (
+          ) : (
             <View className="gap-3">
               <SegmentedControl
                 scrollable
@@ -437,82 +270,7 @@ export default function SettlementScreen() {
                 />
               ) : null}
             </View>
-          ) : null}
-
-          {activeTab === 'payments' ? (
-            <View className="gap-3">
-              {focusPaymentId > 0 ? (
-                <Button
-                  variant="ghost"
-                  label="显示全部付款记录"
-                  onPress={() => {
-                    setFocusPaymentId(0);
-                    setPaymentFilter('all');
-                  }}
-                />
-              ) : (
-                <SegmentedControl
-                  scrollable
-                  size="sm"
-                  value={paymentFilter}
-                  onChange={(v) => {
-                    setPaymentFilter(v);
-                    setPaymentLimit(20);
-                  }}
-                  options={PAYMENT_FILTER_OPTIONS.map((opt) => {
-                    const count = paymentCounts[opt.value];
-                    return {
-                      ...opt,
-                      badge:
-                        ['todo', 'submitted', 'review'].includes(opt.value) && count > 0
-                          ? count
-                          : undefined,
-                    };
-                  })}
-                />
-              )}
-
-              <View className="rounded-2xl border border-border bg-surface px-4">
-                {filteredPayments.length === 0 ? (
-                  <EmptyState title="暂无付款记录" />
-                ) : (
-                  filteredPayments.slice(0, paymentLimit).map((p, index) => (
-                    <React.Fragment key={p.id}>
-                      {index > 0 ? <Separator /> : null}
-                      <PaymentRow
-                        payment={p}
-                        showPartyName
-                        onPress={() => setSelectedPaymentId(p.id)}
-                      />
-                    </React.Fragment>
-                  ))
-                )}
-              </View>
-
-              {filteredPayments.length > paymentLimit ? (
-                <Button
-                  variant="secondary"
-                  label="加载更多"
-                  onPress={() => setPaymentLimit((prev) => prev + 20)}
-                />
-              ) : null}
-            </View>
-          ) : null}
-
-          {activeTab === 'price' && data.access.owner ? (
-            <PricingView
-              data={data}
-              disabled={disabled}
-              submitting={mutation.isPending}
-              onSavePrice={({ party, day, cents }) =>
-                runCommand({ action: 'price', party, day, cents })
-              }
-              onViewUnpriced={() => {
-                setTicketFilter('unpriced');
-                setTab('tickets');
-              }}
-            />
-          ) : null}
+          )}
 
           <SettlementFilterSheet
             visible={filterSheetOpen}

@@ -1,11 +1,15 @@
 import { paymentBody, proofError, selectionValid } from '../src/features/settlement/customer';
 import { describe, expect, it } from 'vitest';
 import {
+  buildDailyPriceSchedule,
   cents,
   filterPayments,
+  formatSettlementShareText,
+  groupLinesByDayAndPrice,
   groups,
   groupTicketsByDay,
   matchDatePreset,
+  paymentBreakdownSummary,
   paymentTotal,
   paymentWeightKg,
   presetDateRange,
@@ -180,5 +184,88 @@ describe('结算状态、筛选与定价辅助', () => {
       inherited: true,
       upcoming: { party: 'P2', day: '2026-12-19', cents: 10500 },
     });
+  });
+
+  it('按日期和单价分组分段小计并生成排序稳定的明细', () => {
+    const rows = [
+      { id: 30, day: '2026-12-15', plate: '晋A3', number: 'T3', kg: 10000, cents: 31000, amount: 310000 },
+      { id: 12, day: '2026-12-13', plate: '晋A2', number: 'T2', kg: 15000, cents: 30000, amount: 450000 },
+      { id: 10, day: '2026-12-13', plate: '晋A1', number: 'T1', kg: 20000, cents: 30000, amount: 600000 },
+      { id: 20, day: '2026-12-14', plate: '晋A4', number: 'T4', kg: 12000, cents: 30000, amount: 360000 },
+      { id: 21, day: '2026-12-14', plate: '晋A5', number: 'T5', kg: 8000, cents: 30500, amount: 244000 },
+    ] as Ticket[];
+    const segs = groupLinesByDayAndPrice(rows);
+    expect(segs.map((s) => `${s.day}:${s.cents}:${s.count}:${s.totalKg}:${s.totalAmount}`)).toEqual([
+      '2026-12-13:30000:2:35000:1050000',
+      '2026-12-14:30000:1:12000:360000',
+      '2026-12-14:30500:1:8000:244000',
+      '2026-12-15:31000:1:10000:310000',
+    ]);
+    expect(segs[0]?.tickets.map((t) => t.id)).toEqual([10, 12]);
+
+    const share = formatSettlementShareText('张帅', rows);
+    expect(share).toContain('酒糟结算单 · 张帅');
+    expect(share).toContain('2026-12-13 · ¥300.00/吨（2 车 · 35.000 吨 · ¥10,500.00）');
+    expect(share).toContain('2026-12-15 · ¥310.00/吨（1 车 · 10.000 吨 · ¥3,100.00）');
+  });
+
+  it('汇总付款凭证关联磅单的日期区间与单价数量', () => {
+    const multi = {
+      lines: [
+        { day: '2026-12-15', cents: 31000 },
+        { day: '2026-12-13', cents: 30000 },
+      ],
+    } as unknown as Payment;
+    expect(paymentBreakdownSummary(multi)).toEqual({
+      dayRange: '12-13 ~ 12-15',
+      priceCount: 2,
+      singlePriceCents: null,
+    });
+
+    const single = {
+      lines: [
+        { day: '2026-12-15', cents: 31000 },
+        { day: '2026-12-15', cents: 31000 },
+      ],
+    } as unknown as Payment;
+    expect(paymentBreakdownSummary(single)).toEqual({
+      dayRange: '12-15',
+      priceCount: 1,
+      singlePriceCents: 31000,
+    });
+
+    const crossYear = {
+      lines: [
+        { day: '2025-12-31', cents: 30000 },
+        { day: '2026-01-02', cents: 30000 },
+      ],
+    } as unknown as Payment;
+    expect(paymentBreakdownSummary(crossYear).dayRange).toBe('2025-12-31 ~ 2026-01-02');
+    expect(paymentBreakdownSummary({ lines: [] } as unknown as Payment)).toEqual({
+      dayRange: '',
+      priceCount: 0,
+      singlePriceCents: null,
+    });
+  });
+
+  it('按每日生成酒糟价格表：调价日切换、无调价沿用前日、专属优先于统一价、早于基价为未定价', () => {
+    const prices: Price[] = [
+      { party: '', day: '2026-12-13', cents: 30000 },
+      { party: '', day: '2026-12-15', cents: 31000 },
+      { party: 'P1', day: '2026-12-14', cents: 29500 },
+    ];
+
+    expect(buildDailyPriceSchedule(prices, '', '2026-12-15', 4)).toEqual([
+      { day: '2026-12-15', cents: 31000, source: 'adjusted', isExclusive: false, effectiveFrom: '2026-12-15' },
+      { day: '2026-12-14', cents: 30000, source: 'inherited', isExclusive: false, effectiveFrom: '2026-12-13' },
+      { day: '2026-12-13', cents: 30000, source: 'adjusted', isExclusive: false, effectiveFrom: '2026-12-13' },
+      { day: '2026-12-12', cents: 0, source: 'unpriced', isExclusive: false, effectiveFrom: '' },
+    ]);
+
+    expect(buildDailyPriceSchedule(prices, 'P1', '2026-12-15', 3)).toEqual([
+      { day: '2026-12-15', cents: 29500, source: 'inherited', isExclusive: true, effectiveFrom: '2026-12-14' },
+      { day: '2026-12-14', cents: 29500, source: 'adjusted', isExclusive: true, effectiveFrom: '2026-12-14' },
+      { day: '2026-12-13', cents: 30000, source: 'adjusted', isExclusive: false, effectiveFrom: '2026-12-13' },
+    ]);
   });
 });

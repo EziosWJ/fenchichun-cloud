@@ -34,6 +34,9 @@ const businessPaths = [
   'finance/dashboard',
   'finance/distiller-grains',
   'finance/expense-form',
+  'finance/grain-settlement-form',
+  'finance/grain-settlement-pricing',
+  'finance/grain-settlement-records',
   'finance/invoice-scan',
   'finance/requests',
   'finance/requests/[id]',
@@ -139,6 +142,7 @@ function RootNavigator() {
         </Stack.Protected>
         <Stack.Protected guard={customer}>
           <Stack.Screen name="(customer)" />
+          <Stack.Screen name="customer-bills" />
         </Stack.Protected>
         <Stack.Protected guard={employee || customer}>
           <Stack.Screen name="messages" />

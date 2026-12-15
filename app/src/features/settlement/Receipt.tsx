@@ -5,7 +5,15 @@ import { useThemeColors } from '@/design-system';
 import { Text } from '@/components/ui';
 import { StatusBadge } from '@/components/shared';
 import { beijingDateOf } from '@/features/weighbridge/time';
-import { money, paymentTotal, paymentWeightKg, status, statusTone, tons } from './format';
+import {
+  money,
+  paymentBreakdownSummary,
+  paymentTotal,
+  paymentWeightKg,
+  status,
+  statusTone,
+  tons,
+} from './format';
 import type { Payment } from './types';
 
 export interface PaymentRowProps {
@@ -19,6 +27,20 @@ export function PaymentRow({ payment, showPartyName = false, onPress }: PaymentR
   const totalAmount = paymentTotal(payment);
   const totalKg = paymentWeightKg(payment);
   const createdDate = beijingDateOf(payment.createdAt);
+  const breakdown = paymentBreakdownSummary(payment);
+
+  const metaParts: string[] = [];
+  if (showPartyName) metaParts.push(`#${payment.id}`);
+  if (breakdown.dayRange) metaParts.push(breakdown.dayRange);
+  else if (createdDate) metaParts.push(createdDate);
+  if (breakdown.priceCount === 1 && breakdown.singlePriceCents) {
+    metaParts.push(`${money(breakdown.singlePriceCents)}/吨`);
+  } else if (breakdown.priceCount > 1) {
+    metaParts.push(`${breakdown.priceCount} 个单价`);
+  }
+  metaParts.push(`${payment.lines.length} 车`);
+  metaParts.push(tons(totalKg));
+  metaParts.push(`${payment.transfers.length} 笔转账`);
 
   return (
     <Pressable
@@ -46,9 +68,7 @@ export function PaymentRow({ payment, showPartyName = false, onPress }: PaymentR
       </View>
 
       <Text variant="caption" tone="secondary" tabular>
-        {showPartyName ? `#${payment.id} · ` : ''}
-        {createdDate ? `${createdDate} · ` : ''}
-        {payment.lines.length} 车 · {tons(totalKg)} · {payment.transfers.length} 笔转账
+        {metaParts.join(' · ')}
       </Text>
 
       {payment.reason ? (

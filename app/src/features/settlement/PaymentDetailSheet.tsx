@@ -20,6 +20,7 @@ import { beijingDateOf, beijingToday } from '@/features/weighbridge/time';
 import { proof } from './api';
 import { money, paymentTotal, paymentWeightKg, proofUri, status, statusTone, tons } from './format';
 import { ProofPreviewModal } from './ProofPreviewModal';
+import { SettlementBreakdown } from './SettlementBreakdown';
 import type { Access, Payment } from './types';
 
 interface TransferDraft {
@@ -183,7 +184,6 @@ function PaymentDetailSheetContent({
       received: t.received || '',
     })),
   );
-  const [linesExpanded, setLinesExpanded] = useState(false);
   const [reasonMode, setReasonMode] = useState<'return' | 'reverse' | null>(null);
   const [reason, setReason] = useState('');
   const [preview, setPreview] = useState<PreviewState | null>(null);
@@ -201,7 +201,6 @@ function PaymentDetailSheetContent({
   const today = beijingToday();
   const isFinanceReview = access.finance && payment.state === 'review';
   const showProof = access.finance || access.customer;
-  const visibleLines = linesExpanded ? payment.lines : payment.lines.slice(0, 3);
   const firstReceived = drafts[0]?.received ?? '';
   const missingReviewFields =
     drafts.length !== payment.transfers.length ||
@@ -495,42 +494,10 @@ function PaymentDetailSheetContent({
 
               <Separator />
 
-              <View className="gap-2">
-                <SectionHeader
-                  title={`关联磅单 · ${payment.lines.length} 车`}
-                  className="mb-0"
-                  action={
-                    payment.lines.length > 3 ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => setLinesExpanded((prev) => !prev)}
-                        className="py-1"
-                      >
-                        <Text variant="body-sm" tone="brand">
-                          {linesExpanded ? '收起' : `展开全部 ${payment.lines.length} 车`}
-                        </Text>
-                      </Pressable>
-                    ) : undefined
-                  }
-                />
-                {visibleLines.map((line, index) => (
-                  <View key={line.id} className="gap-1">
-                    {index > 0 ? <Separator className="my-1" /> : null}
-                    <View className="flex-row items-center justify-between gap-2">
-                      <Text variant="body-strong" tabular>
-                        {line.plate}
-                      </Text>
-                      <Text variant="body-sm" tabular>
-                        {money(line.amount)}
-                      </Text>
-                    </View>
-                    <Text variant="caption" tone="secondary" tabular>
-                      {line.day} · {line.site} / {line.number} · {tons(line.kg)} ×{' '}
-                      {money(line.cents)}/吨
-                    </Text>
-                  </View>
-                ))}
-              </View>
+              <SettlementBreakdown
+                rows={payment.lines}
+                title={`关联磅单 · ${payment.lines.length} 车`}
+              />
             </View>
           </ScrollView>
         </KeyboardAvoidingView>

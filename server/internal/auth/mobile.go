@@ -73,7 +73,12 @@ func (u *CurrentUser) applyCapabilities(identity AppIdentity, permissions []stri
 	add("grain-intake-guard", has("grain-intake:permits") && has("grain-intake:release"))
 	add("weighbridge-records", true)
 	finance := u.HasRole("FINANCE") || u.HasRole("ADMIN")
-	add("grain-settlement", finance || u.HasRole("DG_OWNER"))
+	owner := u.HasRole("DG_OWNER")
+	settlementAccess := finance || owner
+	add("grain-settlement", settlementAccess)
+	add("grain-settlement-form", settlementAccess)
+	add("grain-settlement-records", settlementAccess)
+	add("grain-settlement-pricing", owner)
 	for _, id := range []string{"material-stats-other", "material-stats-wood-chips", "material-stats-koji"} {
 		add(id, finance || u.HasRole("STORE"))
 	}
