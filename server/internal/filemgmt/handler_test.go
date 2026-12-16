@@ -762,3 +762,77 @@ func TestAuditMetadataCarriesRequestContext(t *testing.T) {
 		t.Fatalf("audit event = %+v", event)
 	}
 }
+
+type patrolFileAuthorizer struct {
+	allowed map[string]bool
+}
+
+func (a patrolFileAuthorizer) IsEmployee(context.Context, int64) (bool, error) { return true, nil }
+func (a patrolFileAuthorizer) IsAdmin(context.Context, int64) (bool, error)    { return false, nil }
+func (a patrolFileAuthorizer) HasAnyPermission(_ context.Context, _ int64, codes ...string) (bool, error) {
+	for _, code := range codes {
+		if a.allowed[code] {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func TestPatrolFileDownloadAndViewRequirePatrolOrFilePermission(t *testing.T) {
+	t.Parallel()
+	storage, err := NewLocalStorage(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := new(memoryStore)
+	service, err := NewService(store, storage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := storage.Save(context.Background(), "patrol-photo.jpg", strings.NewReader("imgdata"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := store.Create(context.Background(), File{
+		StorageName:    stored.Name,
+		OriginalName:   "patrol-photo.jpg",
+		StoragePath:    stored.Path,
+		FileSize:       stored.Size,
+		MimeType:       "image/jpeg",
+		Extension:      stored.Extension,
+		BusinessModule: "patrol",
+		Status:         StatusEnabled,
+	}, AuditEvent{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	buildRouter := func(authz auth.Authorizer) *gin.Engine {
+		gin.SetMode(gin.TestMode)
+		handler, hErr := NewHandler(service)
+		if hErr != nil {
+			t.Fatal(hErr)
+		}
+		router := gin.New()
+		router.Use(platformhttp.RequestMetadata())
+		RegisterRoutes(router.Group("/api/v1/system"), handler, authz)
+		return router
+	}
+
+	unauthRouter := buildRouter(patrolFileAuthorizer{allowed: map[string]bool{"weighbridge:tickets": true}})
+	for _, action := range []string{"view", "download"} {
+		resp := httptest.NewRecorder()
+		req := authenticated(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/system/file/%d/%s", created.ID, action), nil))
+		unauthRouter.ServeHTTP(resp, req)
+		if resp.Code != http.StatusForbidden {
+			t.Fatalf("%s without patrol/file perm got status=%d body=%s, want 403", action, resp.Code, resp.Body.String())
+		}
+	}
+
+	patrolRouter := buildRouter(patrolFileAuthorizer{allowed: map[string]bool{"patrol:records": true}})
+	resp := httptest.NewRecorder()
+	patrolRouter.ServeHTTP(resp, authenticated(httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/system/file/%d/view", created.ID), nil)))
+	if resp.Code != http.StatusOK || resp.Body.String() != "imgdata" {
+		t.Fatalf("patrol:records view got status=%d body=%q", resp.Code, resp.Body.String())
+	}
+}

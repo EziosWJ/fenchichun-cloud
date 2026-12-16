@@ -4,13 +4,44 @@ import (
 	"strings"
 	"time"
 
+	"fenchichun.local/server/internal/auth"
 	"github.com/gin-gonic/gin"
 )
 
 // RegisterMaterialStatsRoutes exposes the generic material statistics report
 // used by the mobile 木片入库 / 收粮情况 / 酒曲情况 pages.
-func RegisterMaterialStatsRoutes(authenticated gin.IRouter, handler *Handler) {
-	authenticated.GET("/material-stats", handler.materialStats)
+func RegisterMaterialStatsRoutes(authenticated gin.IRouter, handler *Handler, authz ...auth.Authorizer) {
+	authenticated.GET("/material-stats", func(c *gin.Context) {
+		if len(authz) > 0 && authz[0] != nil {
+			report := strings.TrimSpace(c.Query("report"))
+			var mw gin.HandlerFunc
+			if report == "" {
+				mw = auth.RequireAllPermissions(authz[0], "material-stats:wood-chips", "material-stats:other", "material-stats:koji", "distiller-grains")
+			} else {
+				mw = auth.RequirePermission(authz[0], materialStatsPermissions(report)...)
+			}
+			mw(c)
+			if c.IsAborted() {
+				return
+			}
+		}
+		handler.materialStats(c)
+	})
+}
+
+func materialStatsPermissions(report string) []string {
+	switch report {
+	case "woodChips":
+		return []string{"material-stats:wood-chips"}
+	case "grain":
+		return []string{"material-stats:other"}
+	case "koji":
+		return []string{"material-stats:koji"}
+	case "distillerGrains":
+		return []string{"distiller-grains"}
+	default:
+		return []string{"material-stats:wood-chips", "material-stats:other", "material-stats:koji", "distiller-grains"}
+	}
 }
 
 func splitMaterialCodes(raw string) []string {

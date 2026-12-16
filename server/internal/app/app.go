@@ -20,7 +20,6 @@ import (
 	"fenchichun.local/server/internal/granary"
 	"fenchichun.local/server/internal/laboratory"
 	"fenchichun.local/server/internal/logmgmt"
-	"fenchichun.local/server/internal/miniprogram"
 	"fenchichun.local/server/internal/mobile"
 	"fenchichun.local/server/internal/monitoring"
 	"fenchichun.local/server/internal/notification"
@@ -57,7 +56,6 @@ type Dependencies struct {
 	GrainSync    *grainintake.SyncHandler
 	Deduction    *deduction.Handler
 	Granary      *granary.Handler
-	MiniProgram  *miniprogram.Handler
 	Outbound     *grainoutbound.Handler
 	Patrol       *patrol.Handler
 	Workflow     *workflow.Handler
@@ -120,17 +118,13 @@ func New(cfg config.Config, readiness platformhttp.ReadinessChecker, deps Depend
 	if deps.Mobile != nil {
 		deps.Mobile.Register(authenticated)
 	}
-	if deps.MiniProgram != nil {
-		deps.MiniProgram.Register(authenticated)
-	}
 	if deps.Weighbridge != nil {
-		weighbridge.RegisterManagementRoutes(authenticated, deps.Weighbridge)
+		weighbridge.RegisterManagementRoutes(authenticated, deps.Weighbridge, deps.Auth)
 	}
 
 	if deps.Outbound != nil {
 		deps.Outbound.RegisterFactory(api)
 		deps.Outbound.RegisterWeb(api)
-		deps.Outbound.Register(authenticated)
 	}
 
 	if deps.Patrol != nil {
@@ -180,39 +174,39 @@ func New(cfg config.Config, readiness platformhttp.ReadinessChecker, deps Depend
 	if err != nil {
 		return nil, fmt.Errorf("create RBAC handler: %w", err)
 	}
-	rbac.RegisterRoutes(system, rbacHandler)
+	rbac.RegisterRoutes(system, rbacHandler, deps.Auth)
 
 	deptHandler, err := dept.NewHandler(deps.Department)
 	if err != nil {
 		return nil, fmt.Errorf("create department handler: %w", err)
 	}
-	dept.RegisterRoutes(system, deptHandler)
+	dept.RegisterRoutes(system, deptHandler, deps.Auth)
 
 	userHandler, err := usermgmt.NewHandler(deps.User)
 	if err != nil {
 		return nil, fmt.Errorf("create user handler: %w", err)
 	}
-	usermgmt.RegisterRoutes(system, userHandler)
+	usermgmt.RegisterRoutes(system, userHandler, deps.Auth)
 
 	dictionaryHandler, err := dictionary.NewHandler(deps.Dictionary)
 	if err != nil {
 		return nil, fmt.Errorf("create dictionary handler: %w", err)
 	}
-	dictionary.RegisterRoutes(system, dictionaryHandler)
+	dictionary.RegisterRoutes(system, dictionaryHandler, deps.Auth)
 
-	sysconfig.NewHandler(deps.SysConfig).Register(system)
+	sysconfig.NewHandler(deps.SysConfig).Register(system, deps.Auth)
 
 	fileHandler, err := filemgmt.NewHandler(deps.File)
 	if err != nil {
 		return nil, fmt.Errorf("create file handler: %w", err)
 	}
-	filemgmt.RegisterRoutes(system, fileHandler)
+	filemgmt.RegisterRoutes(system, fileHandler, deps.Auth)
 
 	logHandler, err := logmgmt.NewHandler(deps.Log)
 	if err != nil {
 		return nil, fmt.Errorf("create log handler: %w", err)
 	}
-	logmgmt.RegisterRoutes(system, logHandler)
+	logmgmt.RegisterRoutes(system, logHandler, deps.Auth)
 
 	if deps.Notification != nil {
 		notificationHandler, err := notification.NewHandler(deps.Notification)

@@ -30,7 +30,10 @@ type HandlerService interface {
 	Open(context.Context, int64, bool) (FileResource, error)
 }
 
-type Handler struct{ service HandlerService }
+type Handler struct {
+	service HandlerService
+	authz   auth.Authorizer
+}
 
 // ApiEnvelope is the Swagger representation of the established API response.
 //
@@ -50,18 +53,21 @@ func NewHandler(service HandlerService) (*Handler, error) {
 
 // RegisterRoutes registers file routes on an already authenticated
 // /api/v1/system router group.
-func RegisterRoutes(router gin.IRouter, handler *Handler) {
+func RegisterRoutes(router gin.IRouter, handler *Handler, authz ...auth.Authorizer) {
+	if len(authz) > 0 && authz[0] != nil {
+		handler.authz = authz[0]
+	}
 	files := router.Group("/file")
-	files.POST("/upload", handler.upload)
-	files.POST("/upload-batch", handler.uploadBatch)
-	files.GET("/page", handler.page)
-	files.POST("/batch-delete", handler.deleteBatch)
-	files.GET("/:id", handler.detail)
-	files.PUT("/:id", handler.update)
-	files.DELETE("/:id", handler.delete)
-	files.PATCH("/:id/status", handler.status)
-	files.GET("/:id/download", handler.download)
-	files.GET("/:id/view", handler.view)
+	files.POST("/upload", auth.WithEmployee(authz, handler.upload)...)
+	files.POST("/upload-batch", auth.WithEmployee(authz, handler.uploadBatch)...)
+	files.GET("/page", auth.WithPermission(authz, handler.page, "system:file")...)
+	files.POST("/batch-delete", auth.WithPermission(authz, handler.deleteBatch, "system:file")...)
+	files.GET("/:id", auth.WithPermission(authz, handler.detail, "system:file")...)
+	files.PUT("/:id", auth.WithPermission(authz, handler.update, "system:file")...)
+	files.DELETE("/:id", auth.WithPermission(authz, handler.delete, "system:file")...)
+	files.PATCH("/:id/status", auth.WithPermission(authz, handler.status, "system:file")...)
+	files.GET("/:id/download", auth.WithEmployee(authz, handler.download)...)
+	files.GET("/:id/view", auth.WithEmployee(authz, handler.view)...)
 }
 
 type updateRequest struct {
@@ -363,6 +369,27 @@ func (h *Handler) stream(c *gin.Context, view bool) {
 		return
 	}
 	defer func() { _ = resource.Reader.Close() }()
+
+	if strings.EqualFold(strings.TrimSpace(resource.File.BusinessModule), "patrol") && h.authz != nil {
+		principal, ok := auth.PrincipalFromContext(c.Request.Context())
+		if !ok || principal.UserID <= 0 {
+			platformhttp.AbortError(c, http.StatusUnauthorized, platformhttp.CodeUnauthorized, auth.ErrUnauthenticated.Error(), nil)
+			return
+		}
+		allowed, authErr := h.authz.HasAnyPermission(c.Request.Context(), principal.UserID, "system:file", "patrol:dashboard", "patrol:records", "patrol:timeline")
+		if authErr != nil {
+			if platformhttp.IsTemporaryUnavailable(authErr) {
+				platformhttp.TemporaryUnavailable(c)
+				return
+			}
+			platformhttp.AbortError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "权限校验失败", nil)
+			return
+		}
+		if !allowed {
+			platformhttp.AbortError(c, http.StatusForbidden, platformhttp.CodeForbidden, "无权访问该资源", nil)
+			return
+		}
+	}
 
 	contentType := resource.File.MimeType
 	if parsed, _, parseErr := mime.ParseMediaType(contentType); parseErr == nil {

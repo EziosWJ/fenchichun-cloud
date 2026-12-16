@@ -1,1 +1,0 @@
-<view class="header"><view class="title">{{title}}</view><view class="muted">{{description}}</view><slot /></view>

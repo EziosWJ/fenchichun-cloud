@@ -72,7 +72,7 @@ type Store interface {
 	MarkAllRead(context.Context, int64) error
 	Publish(context.Context, int64, PublishInput, string) error
 	AdminPage(context.Context, PageQuery) (Page, error)
-	IsAdmin(context.Context, int64) (bool, error)
+	HasPermission(context.Context, int64, string) (bool, error)
 }
 
 type Service struct {
@@ -122,7 +122,7 @@ func (s *Service) MarkAllRead(ctx context.Context, userID int64) error {
 	return s.store.MarkAllRead(ctx, userID)
 }
 func (s *Service) Publish(ctx context.Context, actor int64, in PublishInput) error {
-	if ok, e := s.store.IsAdmin(ctx, actor); e != nil {
+	if ok, e := s.store.HasPermission(ctx, actor, "system:notification"); e != nil {
 		return e
 	} else if !ok {
 		return ErrForbidden
@@ -155,7 +155,7 @@ func validMessage(title, content, path string) bool {
 	return err == nil && !u.IsAbs() && u.Host == "" && !strings.HasPrefix(u.Path, "//") && !strings.ContainsAny(u.Path, "\\\r\n")
 }
 func (s *Service) AdminPage(ctx context.Context, actor int64, q PageQuery) (Page, error) {
-	if ok, e := s.store.IsAdmin(ctx, actor); e != nil {
+	if ok, e := s.store.HasPermission(ctx, actor, "system:notification"); e != nil {
 		return Page{}, e
 	} else if !ok {
 		return Page{}, ErrForbidden

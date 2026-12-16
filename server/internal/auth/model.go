@@ -140,6 +140,13 @@ type Authenticator interface {
 	Authenticate(context.Context, string) (Principal, error)
 }
 
+// Authorizer checks employee identity, admin identity, and granted permission codes.
+type Authorizer interface {
+	IsEmployee(context.Context, int64) (bool, error)
+	IsAdmin(context.Context, int64) (bool, error)
+	HasAnyPermission(context.Context, int64, ...string) (bool, error)
+}
+
 // Store is the authentication persistence boundary. Its small interface is a
 // real cross-layer boundary: Service has no GORM dependency and can be tested
 // without a database.
@@ -153,4 +160,6 @@ type Store interface {
 	FindCurrentUser(context.Context, int64) (*CurrentUser, error)
 	FindVisibleMenusByUserID(context.Context, int64) ([]CurrentUserMenu, error)
 	FindPermissionsByUserID(context.Context, int64) ([]string, error)
+	IsEmployee(context.Context, int64) (bool, error)
+	IsAdmin(context.Context, int64) (bool, error)
 }

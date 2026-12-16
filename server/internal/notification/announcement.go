@@ -57,7 +57,7 @@ type announcementStore interface {
 
 func (s *Service) AnnouncementPage(ctx context.Context, actor int64, q PageQuery, scope string, admin bool) (AnnouncementPage, error) {
 	if admin {
-		if err := s.requireAdmin(ctx, actor); err != nil {
+		if err := s.requirePermission(ctx, actor, "system:announcement"); err != nil {
 			return AnnouncementPage{}, err
 		}
 	}
@@ -72,7 +72,7 @@ func (s *Service) AnnouncementFind(ctx context.Context, id int64, scope string) 
 	return s.announcements.AnnouncementFind(ctx, id, scope)
 }
 func (s *Service) SaveAnnouncement(ctx context.Context, actor, id int64, in AnnouncementInput) (*Announcement, error) {
-	if err := s.requireAdmin(ctx, actor); err != nil {
+	if err := s.requirePermission(ctx, actor, "system:announcement"); err != nil {
 		return nil, err
 	}
 	in.Title, in.Content = strings.TrimSpace(in.Title), strings.TrimSpace(in.Content)
@@ -82,7 +82,7 @@ func (s *Service) SaveAnnouncement(ctx context.Context, actor, id int64, in Anno
 	return s.announcements.SaveAnnouncement(ctx, actor, id, in)
 }
 func (s *Service) TransitionAnnouncement(ctx context.Context, actor, id int64, status string) error {
-	if err := s.requireAdmin(ctx, actor); err != nil {
+	if err := s.requirePermission(ctx, actor, "system:announcement"); err != nil {
 		return err
 	}
 	a, err := s.announcements.TransitionAnnouncement(ctx, actor, id, status)
@@ -91,8 +91,8 @@ func (s *Service) TransitionAnnouncement(ctx context.Context, actor, id int64, s
 	}
 	return err
 }
-func (s *Service) requireAdmin(ctx context.Context, actor int64) error {
-	ok, err := s.store.IsAdmin(ctx, actor)
+func (s *Service) requirePermission(ctx context.Context, actor int64, permCode string) error {
+	ok, err := s.store.HasPermission(ctx, actor, permCode)
 	if err != nil {
 		return err
 	}

@@ -990,110 +990,6 @@ definitions:
       ticketNo:
         type: string
     type: object
-  grainoutbound.FirstQRRequest:
-    properties:
-      plate:
-        type: string
-    type: object
-  grainoutbound.HandoffQR:
-    properties:
-      expiresAt:
-        type: string
-      value:
-        type: string
-    type: object
-  grainoutbound.PlateCandidate:
-    properties:
-      expiresAt:
-        type: string
-      firstReceivedAt:
-        type: string
-      id:
-        type: string
-      lastReceivedAt:
-        type: string
-      plate:
-        type: string
-      sourceEvents:
-        items:
-          $ref: '#/definitions/grainoutbound.PlateCandidateSource'
-        type: array
-    type: object
-  grainoutbound.PlateCandidateSource:
-    properties:
-      cameraId:
-        type: integer
-      cameraName:
-        type: string
-      eventRecordId:
-        type: integer
-      receivedAt:
-        type: string
-      recognizedAt:
-        type: string
-    type: object
-  grainoutbound.PlateCandidatesResponse:
-    properties:
-      available:
-        type: boolean
-      defaultPlate:
-        type: string
-      items:
-        items:
-          $ref: '#/definitions/grainoutbound.PlateCandidate'
-        type: array
-      message:
-        type: string
-      recentPlates:
-        items:
-          type: string
-        type: array
-      serverTime:
-        type: string
-    type: object
-  grainoutbound.Weighing:
-    properties:
-      captureStatus:
-        type: string
-      expiresAt:
-        type: string
-      factoryTaskNo:
-        type: string
-      firstAt:
-        type: string
-      firstWeightMilliTonne:
-        type: integer
-      id:
-        type: integer
-      message:
-        type: string
-      netMilliTonne:
-        type: integer
-      partyCode:
-        type: string
-      partyName:
-        type: string
-      plate:
-        type: string
-      qr:
-        $ref: '#/definitions/grainoutbound.HandoffQR'
-      scaleCode:
-        type: string
-      secondAt:
-        type: string
-      secondWeightMilliTonne:
-        type: integer
-      siteCode:
-        type: string
-      siteName:
-        type: string
-      source:
-        type: string
-      status:
-        type: string
-      ticketNo:
-        type: string
-    type: object
   granary.Granary:
     properties:
       createdAt:
@@ -1245,57 +1141,6 @@ definitions:
         type: integer
       data: {}
       message:
-        type: string
-    type: object
-  miniprogram.Dictionary:
-    properties:
-      granaries:
-        items:
-          $ref: '#/definitions/miniprogram.Granary'
-        type: array
-      materials:
-        items:
-          $ref: '#/definitions/miniprogram.Material'
-        type: array
-      sites:
-        items:
-          $ref: '#/definitions/miniprogram.Site'
-        type: array
-      suppliers:
-        items:
-          $ref: '#/definitions/miniprogram.Supplier'
-        type: array
-      version:
-        type: string
-    type: object
-  miniprogram.Granary:
-    properties:
-      id:
-        type: integer
-      name:
-        type: string
-    type: object
-  miniprogram.Material:
-    properties:
-      code:
-        type: string
-      inspectionMethod:
-        type: string
-      name:
-        type: string
-    type: object
-  miniprogram.Site:
-    properties:
-      code:
-        type: string
-      name:
-        type: string
-    type: object
-  miniprogram.Supplier:
-    properties:
-      code:
-        type: string
-      name:
         type: string
     type: object
   mobile.Item:
@@ -1852,6 +1697,8 @@ definitions:
         type: boolean
       party:
         type: string
+      view:
+        type: boolean
     type: object
   settlement.Binding:
     properties:
@@ -4677,40 +4524,6 @@ paths:
       summary: 查询本趟可关联的正式磅单
       tags:
       - 原粮流转
-  /api/v1/grain-outbound/plate-candidates:
-    get:
-      description: 代理厂端地磅识别候选并合并账号近期使用过的车牌与默认车牌
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/grainoutbound.PlateCandidatesResponse'
-      summary: 获取酒糟过磅车牌识别候选
-      tags:
-      - 酒糟手机过磅
-  /api/v1/grain-outbound/weighings/first-qr:
-    post:
-      consumes:
-      - application/json
-      description: 按选定车牌与当前地磅稳定读数生成首磅二维码；已持有本人首磅占用时原地更新车牌与读数而不释放称重台
-      parameters:
-      - description: 可选车牌号
-        in: body
-        name: body
-        schema:
-          $ref: '#/definitions/grainoutbound.FirstQRRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/grainoutbound.Weighing'
-      summary: 生成或原地刷新首磅二维码
-      tags:
-      - 酒糟手机过磅
   /api/v1/grain-settlement/commands:
     post:
       parameters:
@@ -5109,19 +4922,6 @@ paths:
       summary: 通用物料统计
       tags:
       - 酒糟统计
-  /api/v1/miniprogram/dictionaries:
-    get:
-      description: 返回启用中的厂区、货品、供应商和粮仓，供微信小程序缓存使用。
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/miniprogram.Dictionary'
-      security:
-      - BearerAuth: []
-      summary: 小程序字典
-      tags:
-      - 小程序
   /api/v1/monitoring/history:
     get:
       parameters:
@@ -5164,7 +4964,7 @@ paths:
             $ref: '#/definitions/monitoring.HistoryEnvelope'
       security:
       - BearerAuth: []
-      summary: 当前 API 实例最近 30 分钟资源历史（仅 ADMIN）
+      summary: 当前 API 实例最近 30 分钟资源历史（需 monitor:server 权限）
       tags:
       - 服务器监控
   /api/v1/monitoring/overview:
@@ -5188,7 +4988,7 @@ paths:
             $ref: '#/definitions/monitoring.OverviewEnvelope'
       security:
       - BearerAuth: []
-      summary: Linux / Windows 宿主机资源概览（仅 ADMIN；需启用监控）
+      summary: Linux / Windows 宿主机资源概览（需 monitor:server 权限与启用监控）
       tags:
       - 服务器监控
   /api/v1/patrol/sites:
@@ -5271,7 +5071,7 @@ paths:
             $ref: '#/definitions/notification.ApiEnvelope'
       security:
       - BearerAuth: []
-      summary: ADMIN 保存公告草稿
+      summary: 保存公告草稿（需 system:announcement 权限）
       tags:
       - 公告
   /api/v1/system/announcement-admin/page:
@@ -5292,7 +5092,7 @@ paths:
             $ref: '#/definitions/notification.ApiEnvelope'
       security:
       - BearerAuth: []
-      summary: ADMIN 公告管理历史分页
+      summary: 公告管理历史分页（需 system:announcement 权限）
       tags:
       - 公告
   /api/v1/system/announcement/{id}:
@@ -5333,7 +5133,7 @@ paths:
             $ref: '#/definitions/notification.ApiEnvelope'
       security:
       - BearerAuth: []
-      summary: ADMIN 修改公告草稿（已发布内容不可修改）
+      summary: 修改公告草稿（需 system:announcement 权限；已发布内容不可修改）
       tags:
       - 公告
   /api/v1/system/announcement/{id}/publish:
@@ -5351,7 +5151,7 @@ paths:
             $ref: '#/definitions/notification.ApiEnvelope'
       security:
       - BearerAuth: []
-      summary: ADMIN 立即发布公告
+      summary: 立即发布公告（需 system:announcement 权限）
       tags:
       - 公告
   /api/v1/system/announcement/{id}/withdraw:
@@ -5369,7 +5169,7 @@ paths:
             $ref: '#/definitions/notification.ApiEnvelope'
       security:
       - BearerAuth: []
-      summary: ADMIN 撤下公告
+      summary: 撤下公告（需 system:announcement 权限）
       tags:
       - 公告
   /api/v1/system/announcement/page:

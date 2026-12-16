@@ -10,22 +10,23 @@ import (
 	"strings"
 	"time"
 
+	"fenchichun.local/server/internal/auth"
 	"github.com/gin-gonic/gin"
 )
 
-func RegisterAnalyticsRoutes(authenticated gin.IRouter, handler *Handler) {
-	authenticated.GET("/weighbridge/analytics/overview", handler.analyticsOverview)
-	authenticated.GET("/weighbridge/analytics/flow", handler.analyticsFlow)
-	authenticated.GET("/weighbridge/analytics/materials", handler.analyticsMaterials)
-	authenticated.GET("/weighbridge/analytics/materials/supplier-quality", handler.analyticsSupplierQuality)
-	authenticated.GET("/weighbridge/analytics/materials/byproduct-flow", handler.analyticsByproductFlow)
-	authenticated.GET("/weighbridge/analytics/parties", handler.analyticsParties)
-	authenticated.GET("/weighbridge/analytics/parties/detail", handler.analyticsPartyDetail)
-	authenticated.GET("/weighbridge/analytics/quality", handler.analyticsQuality)
-	authenticated.GET("/weighbridge/analytics/flow/export", handler.analyticsFlowExport)
-	authenticated.GET("/weighbridge/analytics/materials/export", handler.analyticsMaterialsExport)
-	authenticated.GET("/weighbridge/analytics/parties/export", handler.analyticsPartiesExport)
-	authenticated.GET("/weighbridge/analytics/quality/export", handler.analyticsQualityExport)
+func RegisterAnalyticsRoutes(authenticated gin.IRouter, handler *Handler, authz ...auth.Authorizer) {
+	authenticated.GET("/weighbridge/analytics/overview", auth.WithPermission(authz, handler.analyticsOverview, "weighbridge:analytics:overview")...)
+	authenticated.GET("/weighbridge/analytics/flow", auth.WithPermission(authz, handler.analyticsFlow, "weighbridge:analytics:flow")...)
+	authenticated.GET("/weighbridge/analytics/materials", auth.WithPermission(authz, handler.analyticsMaterials, "weighbridge:analytics:materials")...)
+	authenticated.GET("/weighbridge/analytics/materials/supplier-quality", auth.WithPermission(authz, handler.analyticsSupplierQuality, "weighbridge:analytics:materials")...)
+	authenticated.GET("/weighbridge/analytics/materials/byproduct-flow", auth.WithPermission(authz, handler.analyticsByproductFlow, "weighbridge:analytics:materials")...)
+	authenticated.GET("/weighbridge/analytics/parties", auth.WithPermission(authz, handler.analyticsParties, "weighbridge:analytics:parties")...)
+	authenticated.GET("/weighbridge/analytics/parties/detail", auth.WithPermission(authz, handler.analyticsPartyDetail, "weighbridge:analytics:parties")...)
+	authenticated.GET("/weighbridge/analytics/quality", auth.WithPermission(authz, handler.analyticsQuality, "weighbridge:analytics:quality")...)
+	authenticated.GET("/weighbridge/analytics/flow/export", auth.WithPermission(authz, handler.analyticsFlowExport, "weighbridge:analytics:flow")...)
+	authenticated.GET("/weighbridge/analytics/materials/export", auth.WithPermission(authz, handler.analyticsMaterialsExport, "weighbridge:analytics:materials")...)
+	authenticated.GET("/weighbridge/analytics/parties/export", auth.WithPermission(authz, handler.analyticsPartiesExport, "weighbridge:analytics:parties")...)
+	authenticated.GET("/weighbridge/analytics/quality/export", auth.WithPermission(authz, handler.analyticsQualityExport, "weighbridge:analytics:quality")...)
 }
 
 func analyticsQuery(c *gin.Context) (AnalyticsQuery, error) {

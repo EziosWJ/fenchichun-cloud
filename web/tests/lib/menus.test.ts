@@ -22,10 +22,9 @@ function node(overrides: Partial<CurrentUserMenu>): CurrentUserMenu {
 
 describe('sidebar navigation', () => {
   it('builds static workbench and message entries plus backend menus', () => {
-    const navigation = buildSidebarNavigation(
-      [node({ id: 10, menuName: '用户管理', path: '/system/user', component: 'system/user/index' })],
-      false,
-    );
+    const navigation = buildSidebarNavigation([
+      node({ id: 10, menuName: '用户管理', path: '/system/user', component: 'system/user/index' }),
+    ]);
     const keys = JSON.stringify(navigation.items);
     expect(keys).toContain('/dashboard');
     expect(keys).toContain('/notifications');
@@ -33,11 +32,42 @@ describe('sidebar navigation', () => {
     expect(keys).not.toContain('/system/notification');
   });
 
-  it('adds admin-only message entries for ADMIN accounts', () => {
-    const navigation = buildSidebarNavigation([], true);
+  it('places /system and /ops directories after messages and ignores BUTTON nodes', () => {
+    const navigation = buildSidebarNavigation([
+      node({
+        id: 1,
+        menuName: '原粮入厂',
+        menuType: 'DIR',
+        path: '/grain-intake',
+        children: [
+          node({
+            id: 2,
+            parentId: 1,
+            menuName: '流转单',
+            path: '/grain-intake/trips',
+            component: 'grain-intake/trips/index',
+            children: [
+              node({ id: 3, parentId: 2, menuName: '确认卸粮', menuType: 'BUTTON', visible: 0, permissionCode: 'grain-intake:unload' }),
+            ],
+          }),
+        ],
+      }),
+      node({
+        id: 20,
+        menuName: '运维与日志',
+        menuType: 'DIR',
+        path: '/ops',
+        children: [
+          node({ id: 21, parentId: 20, menuName: '登录日志', path: '/system/login-log', component: 'system/login-log/index' }),
+        ],
+      }),
+    ]);
     const serialized = JSON.stringify(navigation.items);
-    expect(serialized).toContain('/system/notification');
-    expect(serialized).toContain('/system/announcement');
+    expect(serialized).not.toContain('确认卸粮');
+    expect(serialized).toContain('/grain-intake/trips');
+    expect(serialized).toContain('/system/login-log');
+    const topKeys = navigation.items?.map((item) => (item as { key?: string })?.key);
+    expect(topKeys).toEqual(['/dashboard', 'dir:1', 'messages', 'dir:20']);
   });
 
   it('groups messages and finds the parent of the active page', () => {
@@ -45,17 +75,10 @@ describe('sidebar navigation', () => {
       node({ id: 22, menuType: 'DIR', path: '/weighbridge', children: [
         node({ id: 23, path: '/weighbridge/tickets', component: 'weighbridge/tickets/index' }),
       ] }),
-    ], true);
+    ]);
     expect(findMenuParentKeys(navigation.items, '/notifications')).toEqual(['messages']);
     expect(findMenuParentKeys(navigation.items, '/weighbridge/tickets')).toEqual(['dir:22']);
     expect(findMenuParentKeys(navigation.items, '/dashboard')).toEqual([]);
-  });
-
-  it('shows backend-managed admin pages only once', () => {
-    const navigation = buildSidebarNavigation([
-      node({ menuName: '厂区接入', path: '/weighbridge/sites', component: 'weighbridge/sites/index' }),
-    ], true);
-    expect(JSON.stringify(navigation.items).match(/厂区接入/g)).toHaveLength(1);
   });
 
   it('filters unregistered components, empty directories and hidden menus, and keeps external links', () => {
@@ -77,7 +100,7 @@ describe('sidebar navigation', () => {
         externalUrl: 'https://example.com/docs',
       }),
     ];
-    const navigation = buildSidebarNavigation(menus, false);
+    const navigation = buildSidebarNavigation(menus);
     const serialized = JSON.stringify(navigation.items);
     expect(serialized).not.toContain('/missing');
     expect(serialized).not.toContain('/empty');

@@ -20,7 +20,12 @@ func requireAccess(tx *gorm.DB, actor int64) error {
 }
 func requireMenu(tx *gorm.DB, actor int64, permission string) error {
 	var n int64
-	err := tx.Table("sys_user_role ur").Joins("JOIN sys_role r ON r.id=ur.role_id AND r.deleted=0 AND r.status=1").Joins("JOIN sys_role_menu rm ON rm.role_id=r.id").Joins("JOIN sys_menu m ON m.id=rm.menu_id AND m.deleted=0 AND m.status=1").Where("ur.user_id=? AND m.permission_code=?", actor, permission).Count(&n).Error
+	err := tx.Table("sys_user_role ur").
+		Joins("JOIN sys_role r ON r.id=ur.role_id AND r.deleted=0 AND r.status=1").
+		Joins("LEFT JOIN sys_role_menu rm ON rm.role_id=r.id").
+		Joins("LEFT JOIN sys_menu m ON m.id=rm.menu_id AND m.deleted=0 AND m.status=1").
+		Where("ur.user_id=? AND (r.role_code='ADMIN' OR m.permission_code=?)", actor, permission).
+		Count(&n).Error
 	if err != nil {
 		return err
 	}

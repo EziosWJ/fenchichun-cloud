@@ -85,7 +85,7 @@ export interface MenuRecord {
   id: number;
   parentId: number;
   menuName: string;
-  menuType: 'DIR' | 'MENU' | 'LINK';
+  menuType: 'DIR' | 'MENU' | 'LINK' | 'BUTTON';
   path: string | null;
   component: string | null;
   externalUrl?: string | null;

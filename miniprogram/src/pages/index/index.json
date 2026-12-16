@@ -1,9 +1,0 @@
-{
-  "usingComponents": {
-    "workbench-banner": "/components/workbench-banner/index",
-    "empty-state": "/components/empty-state/index",
-    "loading-state": "/components/loading-state/index",
-    "error-state": "/components/error-state/index",
-    "trip-list": "/components/trip-list/index"
-  }
-}

@@ -44,9 +44,9 @@ func RegisterSyncV4Routes(api gin.IRouter, handler *Handler) {
 	api.POST("/weighbridge/sync/v4/reconcile", handler.reconcileTickets)
 }
 
-func RegisterSyncV4ManagementRoutes(authenticated gin.IRouter, handler *Handler) {
-	authenticated.GET("/weighbridge/sync/receipts/sites", handler.syncSiteReceipts)
-	authenticated.GET("/weighbridge/sync/receipts/ticket", handler.syncTicketReceipt)
+func RegisterSyncV4ManagementRoutes(authenticated gin.IRouter, handler *Handler, authz ...auth.Authorizer) {
+	authenticated.GET("/weighbridge/sync/receipts/sites", auth.WithPermission(authz, handler.syncSiteReceipts, "weighbridge:sync")...)
+	authenticated.GET("/weighbridge/sync/receipts/ticket", auth.WithPermission(authz, handler.syncTicketReceipt, "weighbridge:sync")...)
 }
 
 func writeSyncError(c *gin.Context, err error) {

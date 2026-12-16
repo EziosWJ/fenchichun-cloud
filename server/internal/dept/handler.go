@@ -43,17 +43,17 @@ func NewHandler(s HandlerService) (*Handler, error) {
 	}
 	return &Handler{s}, nil
 }
-func RegisterRoutes(r gin.IRouter, h *Handler) {
+func RegisterRoutes(r gin.IRouter, h *Handler, authz ...auth.Authorizer) {
 	g := r.Group("/dept")
-	g.GET("/tree", h.tree)
-	g.GET("/options", h.options)
-	g.GET("/page", h.page)
-	g.GET("/:id", h.detail)
-	g.POST("", h.create)
-	g.PUT("/:id", h.update)
-	g.DELETE("/:id", h.delete)
-	g.POST("/batch-delete", h.batch)
-	g.PATCH("/:id/status", h.status)
+	g.GET("/tree", auth.WithPermission(authz, h.tree, "system:dept")...)
+	g.GET("/options", auth.WithEmployee(authz, h.options)...)
+	g.GET("/page", auth.WithPermission(authz, h.page, "system:dept")...)
+	g.GET("/:id", auth.WithPermission(authz, h.detail, "system:dept")...)
+	g.POST("", auth.WithPermission(authz, h.create, "system:dept")...)
+	g.PUT("/:id", auth.WithPermission(authz, h.update, "system:dept")...)
+	g.DELETE("/:id", auth.WithPermission(authz, h.delete, "system:dept")...)
+	g.POST("/batch-delete", auth.WithPermission(authz, h.batch, "system:dept")...)
+	g.PATCH("/:id/status", auth.WithPermission(authz, h.status, "system:dept")...)
 }
 
 type request struct {

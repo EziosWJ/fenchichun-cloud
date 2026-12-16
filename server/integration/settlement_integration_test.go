@@ -32,7 +32,7 @@ func TestPostgresGrainSettlement(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for i, role := range []string{"DG_OWNER", "FINANCE", "DG_CUSTOMER", "DG_CUSTOMER"} {
+	for i, role := range []string{"GM", "FINANCE", "DG_CUSTOMER", "DG_CUSTOMER"} {
 		id := 201 + i
 		exec("INSERT INTO sys_user(id,username,nickname,password) VALUES (?,?,?,?)", id, fmt.Sprint(id), role, "unused")
 		exec("INSERT INTO sys_user_role(user_id,role_id) SELECT ?,id FROM sys_role WHERE role_code=?", id, role)

@@ -35,7 +35,7 @@ import { findRouteDefinition, getActiveMenuPath, getPageTitle, getTabKey } from 
 import { useAppPreferences } from '../app/AppProviders';
 import { useAuthStore } from '../stores/useAuthStore';
 import { HOME_TAB, useTabsStore, type PageTab } from '../stores/useTabsStore';
-import { buildBreadcrumbs, canAccessRoute, isAdmin, menuTitleForPath } from '../lib/menus';
+import { buildBreadcrumbs, canAccessRoute, menuTitleForPath } from '../lib/menus';
 import { buildSidebarNavigation, findMenuParentKeys } from '../lib/navigation';
 import { getUnreadCount } from '../features/notifications/api';
 import { queryKeys } from '../lib/queryKeys';
@@ -64,7 +64,6 @@ export default function AppLayout() {
   const menus = useAuthStore((state) => state.menus);
   const status = useAuthStore((state) => state.status);
   const logout = useAuthStore((state) => state.logout);
-  const admin = isAdmin(user);
   const token = useAuthStore((state) => state.token);
   const queryClient = useQueryClient();
   const notificationVersion = useMessageEvents((state) => state.notificationVersion);
@@ -88,7 +87,7 @@ export default function AppLayout() {
   const [tabMenu, setTabMenu] = useState<{ tabKey: string; x: number; y: number } | null>(null);
 
   const matched = findRouteDefinition(location.pathname);
-  const accessible = matched ? canAccessRoute(matched.route, menus, user) : false;
+  const accessible = matched ? canAccessRoute(matched.route, menus) : false;
   const hasKnownRoute = Boolean(matched) && accessible;
   const activeMenuPath = getActiveMenuPath(location.pathname);
   const tabKey = getTabKey(location.pathname);
@@ -97,7 +96,7 @@ export default function AppLayout() {
     : '页面未找到';
   const pageTitle = getPageTitle(location.pathname);
   const breadcrumbs = buildBreadcrumbs(location.pathname, menus);
-  const navigation = useMemo(() => buildSidebarNavigation(menus, admin), [admin, menus]);
+  const navigation = useMemo(() => buildSidebarNavigation(menus), [menus]);
   const [openKeys, setOpenKeys] = useState<string[]>([]);
   useEffect(() => {
     setOpenKeys((current) => [...new Set([...current, ...findMenuParentKeys(navigation.items, activeMenuPath)])]);
@@ -369,13 +368,15 @@ export default function AppLayout() {
     if (key === 'logout') void handleLogout();
   };
 
-  const mobileOnly = user?.roles?.some((role) => role.roleCode === 'GRAIN_OUT');
+  const mobileOnly = user?.appIdentity
+    ? user.appIdentity !== 'employee'
+    : Boolean(user?.roles?.some((role) => role.roleCode === 'DG_CUSTOMER'));
   if (mobileOnly) {
     return (
       <div className={styles.mobileOnly}>
         <div className={styles.mobileOnlyCard}>
           <h1>该账号仅支持手机端登录</h1>
-          <p>酒糟出库账号请使用微信小程序进行过磅。</p>
+          <p>酒糟客户及受限账号请使用移动 APP 登录。</p>
           <Button type="primary" size="large" onClick={() => void handleLogout()}>退出登录</Button>
         </div>
       </div>

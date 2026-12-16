@@ -71,7 +71,7 @@ func (s *Service) RunRemindersOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	financeUsers, err := s.m2.ListRoleUserIDs(ctx, "FINANCE")
+	financeUsers, err := s.m2.ListPermissionUserIDs(ctx, "finance:invoices", "finance:bookkeeping")
 	if err != nil {
 		return err
 	}

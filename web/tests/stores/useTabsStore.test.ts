@@ -62,4 +62,44 @@ describe('page tabs store', () => {
     expect(stored).toBeTruthy();
     expect(stored).toContain('字典管理');
   });
+
+  it('migrates and deduplicates persisted legacy period tabs into single-page routes', async () => {
+    window.sessionStorage.setItem(
+      'admin-page-tabs',
+      JSON.stringify({
+        state: {
+          tabs: [
+            HOME_TAB,
+            { key: '/distiller-grains/today', label: '今日出库', href: '/distiller-grains/today', closable: true },
+            { key: '/distiller-grains/week', label: '本周出库', href: '/distiller-grains/week', closable: true },
+            {
+              key: '/material-stats/wood-chips/month',
+              label: '本月木片',
+              href: '/material-stats/wood-chips/month',
+              closable: true,
+            },
+            {
+              key: '/material-stats/wood-chips',
+              label: '木片统计',
+              href: '/material-stats/wood-chips?period=yesterday',
+              closable: true,
+            },
+          ],
+        },
+        version: 1,
+      }),
+    );
+
+    await useTabsStore.persist.rehydrate();
+    expect(useTabsStore.getState().tabs).toEqual([
+      HOME_TAB,
+      { key: '/distiller-grains', label: '本周出库', href: '/distiller-grains?period=week', closable: true },
+      {
+        key: '/material-stats/wood-chips',
+        label: '木片统计',
+        href: '/material-stats/wood-chips?period=yesterday',
+        closable: true,
+      },
+    ]);
+  });
 });

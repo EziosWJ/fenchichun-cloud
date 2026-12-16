@@ -340,16 +340,16 @@ type ApiEnvelope struct {
 }
 
 func NewHandler(s *Service) *Handler { return &Handler{s} }
-func (h *Handler) Register(r gin.IRouter) {
+func (h *Handler) Register(r gin.IRouter, authz ...auth.Authorizer) {
 	g := r.Group("/config")
-	g.GET("/page", h.page)
-	g.GET("/key/:key", h.key)
-	g.GET("/:id", h.detail)
-	g.POST("", h.create)
-	g.PUT("/:id", h.update)
-	g.DELETE("/:id", h.delete)
-	g.POST("/batch-delete", h.batch)
-	g.PATCH("/:id/status", h.status)
+	g.GET("/page", auth.WithPermission(authz, h.page, "system:config")...)
+	g.GET("/key/:key", auth.WithPermission(authz, h.key, "system:config")...)
+	g.GET("/:id", auth.WithPermission(authz, h.detail, "system:config")...)
+	g.POST("", auth.WithPermission(authz, h.create, "system:config")...)
+	g.PUT("/:id", auth.WithPermission(authz, h.update, "system:config")...)
+	g.DELETE("/:id", auth.WithPermission(authz, h.delete, "system:config")...)
+	g.POST("/batch-delete", auth.WithPermission(authz, h.batch, "system:config")...)
+	g.PATCH("/:id/status", auth.WithPermission(authz, h.status, "system:config")...)
 }
 
 // @Summary 配置分页

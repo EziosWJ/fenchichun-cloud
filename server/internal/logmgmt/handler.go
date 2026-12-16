@@ -43,15 +43,15 @@ func NewHandler(service HandlerService) (*Handler, error) {
 
 // RegisterRoutes registers log routes on an already authenticated
 // /api/v1/system router group.
-func RegisterRoutes(router gin.IRouter, handler *Handler) {
+func RegisterRoutes(router gin.IRouter, handler *Handler, authz ...auth.Authorizer) {
 	loginLogs := router.Group("/login-log")
-	loginLogs.GET("/page", handler.loginLogPage)
-	loginLogs.DELETE("/clear", handler.clearLoginLogs)
-	loginLogs.GET("/:id", handler.loginLogDetail)
+	loginLogs.GET("/page", auth.WithPermission(authz, handler.loginLogPage, "system:login-log")...)
+	loginLogs.DELETE("/clear", auth.WithPermission(authz, handler.clearLoginLogs, "system:login-log")...)
+	loginLogs.GET("/:id", auth.WithPermission(authz, handler.loginLogDetail, "system:login-log")...)
 	operLogs := router.Group("/oper-log")
-	operLogs.GET("/page", handler.operLogPage)
-	operLogs.DELETE("/clear", handler.clearOperLogs)
-	operLogs.GET("/:id", handler.operLogDetail)
+	operLogs.GET("/page", auth.WithPermission(authz, handler.operLogPage, "system:oper-log")...)
+	operLogs.DELETE("/clear", auth.WithPermission(authz, handler.clearOperLogs, "system:oper-log")...)
+	operLogs.GET("/:id", auth.WithPermission(authz, handler.operLogDetail, "system:oper-log")...)
 }
 
 // loginLogPage godoc

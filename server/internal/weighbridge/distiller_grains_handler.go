@@ -10,14 +10,15 @@ import (
 	"strings"
 	"time"
 
+	"fenchichun.local/server/internal/auth"
 	"github.com/gin-gonic/gin"
 )
 
 // RegisterDistillerGrainsRoutes exposes the dedicated distiller grains report
 // used by the standalone 酒糟统计 menu.
-func RegisterDistillerGrainsRoutes(authenticated gin.IRouter, handler *Handler) {
-	authenticated.GET("/distiller-grains/stats", handler.distillerGrainsStats)
-	authenticated.GET("/distiller-grains/export", handler.distillerGrainsExport)
+func RegisterDistillerGrainsRoutes(authenticated gin.IRouter, handler *Handler, authz ...auth.Authorizer) {
+	authenticated.GET("/distiller-grains/stats", auth.WithPermission(authz, handler.distillerGrainsStats, "distiller-grains")...)
+	authenticated.GET("/distiller-grains/export", auth.WithPermission(authz, handler.distillerGrainsExport, "distiller-grains")...)
 }
 
 func distillerGrainsQuery(c *gin.Context) (DistillerGrainsQuery, error) {

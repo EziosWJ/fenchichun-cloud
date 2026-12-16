@@ -16,7 +16,9 @@ import (
 
 type testAuthorization struct{ admin bool }
 
-func (a *testAuthorization) IsAdmin(context.Context, int64) (bool, error) { return a.admin, nil }
+func (a *testAuthorization) HasPermission(context.Context, int64, string) (bool, error) {
+	return a.admin, nil
+}
 
 type testAuthentication struct{}
 

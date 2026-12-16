@@ -99,7 +99,7 @@ beforeEach(() => {
 
 describe('酒糟统计', () => {
   it('本日出库展示合计吨数、车次与逐车记录', async () => {
-    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/today' });
+    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains' });
     expect((await screen.findAllByText('73.40')).length).toBeGreaterThan(0);
     expect(screen.getByText('出库车次')).toBeInTheDocument();
     expect(screen.getAllByText('晋A8K201').length).toBeGreaterThan(0);
@@ -124,7 +124,7 @@ describe('酒糟统计', () => {
         ...today.records,
       ],
     });
-    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/week' });
+    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains?period=week' });
     expect(await screen.findByText('晋A11111')).toBeInTheDocument();
     expect(screen.getByText('晋A22222')).toBeInTheDocument();
     expect(screen.getByText('11月23日 周一')).toBeInTheDocument();
@@ -144,7 +144,7 @@ describe('酒糟统计', () => {
         { ticketNo: 'T4', siteCode: 'F001', issuedAt: '2026-11-25T02:10:00+08:00', plate: '晋A00001', partyCode: 'C-P-0031', partyName: '张帅', netMilliTonne: 25000 },
       ],
     });
-    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/today' });
+    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains' });
     expect((await screen.findAllByText('98.40')).length).toBeGreaterThan(0);
     expect(screen.getByText('晋A00001')).toBeInTheDocument();
     expect(screen.getByText('11月25日 02:10')).toBeInTheDocument();
@@ -169,7 +169,7 @@ describe('酒糟统计', () => {
         },
       ],
     });
-    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/today' });
+    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains' });
     expect(await screen.findByText('晋AZ9999')).toBeInTheDocument();
     expect(screen.getByText('11月24日 周二')).toBeInTheDocument();
     expect(screen.getByText('11月25日 02:30')).toBeInTheDocument();
@@ -180,7 +180,7 @@ describe('酒糟统计', () => {
 
   it('导出当前筛选为 Excel 可打开的表格', async () => {
     const user = userEvent.setup();
-    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/today' });
+    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains' });
     await screen.findAllByText('73.40');
     await user.click(screen.getByRole('button', { name: '导出 Excel' }));
     await waitFor(() => expect(download.downloadBlob).toHaveBeenCalledWith(expect.any(Blob), '酒糟统计-2026-11-24至2026-11-24.csv'));
@@ -190,7 +190,7 @@ describe('酒糟统计', () => {
   });
 
   it('详细查询提供日期范围并按时间段请求', async () => {
-    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/detail' });
+    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains?period=detail' });
     expect(await screen.findByPlaceholderText('开始日期')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('结束日期')).toBeInTheDocument();
     expect(api.distillerGrainsStats).toHaveBeenCalledWith(expect.objectContaining({ period: 'range', from: expect.any(String), to: expect.any(String) }));
@@ -198,7 +198,7 @@ describe('酒糟统计', () => {
 
   it('逐车详情使用弹窗，磅单弹窗只展示单据', async () => {
     const user = userEvent.setup();
-    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains/today' });
+    renderWithProviders(<DistillerGrainsPage />, { route: '/distiller-grains' });
     await screen.findAllByText('73.40');
     await user.click(screen.getAllByRole('button', { name: '详情' })[0]);
     expect(await screen.findByText('出库详情 · T1')).toBeInTheDocument();

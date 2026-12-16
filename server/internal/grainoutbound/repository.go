@@ -63,7 +63,6 @@ func formatRemaining(d time.Duration) string {
 }
 
 const (
-	outboundRoleCode     = "GRAIN_OUT"
 	distillerCode        = "C-M-0006"
 	businessZone         = "Asia/Shanghai"
 	sessionTTLConfigKey  = "grain.outbound-session-ttl-minutes"
@@ -114,15 +113,6 @@ var activeStatuses = []string{
 type Repository struct{ db *gorm.DB }
 
 func NewRepository(db *gorm.DB) *Repository { return &Repository{db: db} }
-
-func (r *Repository) HasRole(ctx context.Context, userID int64, roleCode string) (bool, error) {
-	var count int64
-	err := r.db.WithContext(ctx).Table("sys_user_role ur").
-		Joins("JOIN sys_role r ON r.id = ur.role_id").
-		Where("ur.user_id = ? AND r.role_code = ? AND r.status = 1 AND r.deleted = 0", userID, roleCode).
-		Count(&count).Error
-	return count > 0, err
-}
 
 func (r *Repository) Account(ctx context.Context, userID int64) (Account, error) {
 	var account Account

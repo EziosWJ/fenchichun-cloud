@@ -108,6 +108,27 @@ func (r *Repository) RoleMenuIDs(ctx context.Context, id int64) ([]int64, error)
 	err := r.db.WithContext(ctx).Table("sys_role_menu").Where("role_id=?", id).Pluck("menu_id", &ids).Error
 	return ids, err
 }
+func (r *Repository) IsUserAdmin(ctx context.Context, userID int64) (bool, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Table("sys_user u").
+		Joins("JOIN sys_user_role ur ON ur.user_id = u.id").
+		Joins("JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0 AND r.status = 1").
+		Where("u.id = ? AND u.deleted = 0 AND u.status = 1 AND r.role_code = 'ADMIN'", userID).
+		Count(&n).Error
+	return n > 0, err
+}
+func (r *Repository) UserMenuIDs(ctx context.Context, userID int64) ([]int64, error) {
+	var ids []int64
+	err := r.db.WithContext(ctx).Table("sys_role_menu rm").
+		Distinct("rm.menu_id").
+		Joins("JOIN sys_user_role ur ON ur.role_id = rm.role_id").
+		Joins("JOIN sys_user u ON u.id = ur.user_id AND u.deleted = 0 AND u.status = 1").
+		Joins("JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0 AND r.status = 1").
+		Joins("JOIN sys_menu m ON m.id = rm.menu_id AND m.deleted = 0").
+		Where("ur.user_id = ?", userID).
+		Pluck("rm.menu_id", &ids).Error
+	return ids, err
+}
 func (r *Repository) ReplaceRoleMenus(ctx context.Context, id int64, ids []int64, e AuditEvent) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if len(ids) > 0 {

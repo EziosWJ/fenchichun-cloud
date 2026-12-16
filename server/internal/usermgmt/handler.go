@@ -56,19 +56,19 @@ func NewHandler(service HandlerService) (*Handler, error) {
 
 // RegisterRoutes registers the user routes on an already authenticated
 // /api/v1/system router group.
-func RegisterRoutes(router gin.IRouter, handler *Handler) {
+func RegisterRoutes(router gin.IRouter, handler *Handler, authz ...auth.Authorizer) {
 	users := router.Group("/user")
-	users.GET("/page", handler.userPage)
+	users.GET("/page", auth.WithPermission(authz, handler.userPage, "system:user", "system:dept", "system:notification", "finance:workflow:config")...)
 	users.PUT("/me/password", handler.changeCurrentPassword)
 	users.PUT("/me/avatar", handler.updateCurrentAvatar)
-	users.GET("/:id", handler.userDetail)
-	users.POST("", handler.createUser)
-	users.PUT("/:id", handler.updateUser)
-	users.DELETE("/:id", handler.deleteUser)
-	users.POST("/batch-delete", handler.deleteUsers)
-	users.PATCH("/:id/status", handler.userStatus)
-	users.PUT("/:id/roles", handler.userRoles)
-	users.PUT("/:id/reset-password", handler.resetUserPassword)
+	users.GET("/:id", auth.WithPermission(authz, handler.userDetail, "system:user")...)
+	users.POST("", auth.WithPermission(authz, handler.createUser, "system:user")...)
+	users.PUT("/:id", auth.WithPermission(authz, handler.updateUser, "system:user")...)
+	users.DELETE("/:id", auth.WithPermission(authz, handler.deleteUser, "system:user")...)
+	users.POST("/batch-delete", auth.WithPermission(authz, handler.deleteUsers, "system:user")...)
+	users.PATCH("/:id/status", auth.WithPermission(authz, handler.userStatus, "system:user")...)
+	users.PUT("/:id/roles", auth.WithPermission(authz, handler.userRoles, "system:user")...)
+	users.PUT("/:id/reset-password", auth.WithPermission(authz, handler.resetUserPassword, "system:user")...)
 }
 
 type userCreateRequest struct {
@@ -587,8 +587,10 @@ func writeError(c *gin.Context, err error) {
 		platformhttp.TemporaryUnavailable(c)
 	case errors.Is(err, ErrNotFound):
 		platformhttp.WriteError(c, http.StatusOK, platformhttp.CodeNotFound, ErrNotFound.Error(), nil)
+	case errors.Is(err, ErrForbidden):
+		platformhttp.WriteError(c, http.StatusForbidden, platformhttp.CodeForbidden, err.Error(), nil)
 	case errors.Is(err, ErrRoleConflict):
-		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrRoleConflict.Error(), nil)
+		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, err.Error(), nil)
 	case errors.Is(err, ErrInvalid), errors.Is(err, ErrConflict), errors.Is(err, ErrBuiltin), errors.Is(err, ErrOldPassword):
 		platformhttp.WriteError(c, http.StatusOK, platformhttp.CodeBadRequest, err.Error(), nil)
 	default:

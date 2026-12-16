@@ -171,7 +171,13 @@ export function orderedModules(ids: readonly string[], allowed: AppModuleDefinit
 
 const priorities: Record<string, ModuleId[]> = {
   ADMIN: ['finance-approvals', 'finance-requests', 'grain-intake-store', 'weighbridge-records'],
-  BOSS: ['finance-approvals', 'finance-dashboard', 'finance-requests', 'weighbridge-records'],
+  GM: [
+    'finance-approvals',
+    'finance-dashboard',
+    'finance-requests',
+    'grain-settlement-pricing',
+    'weighbridge-records',
+  ],
   FINANCE: [
     'grain-settlement-records',
     'grain-settlement-form',
@@ -179,12 +185,6 @@ const priorities: Record<string, ModuleId[]> = {
     'finance-cashier',
   ],
   CASHIER: ['finance-cashier'],
-  DG_OWNER: [
-    'grain-settlement-pricing',
-    'grain-settlement-form',
-    'grain-settlement-records',
-    'grain-settlement',
-  ],
   GUARD: ['grain-intake-guard'],
   STORE: ['grain-intake-store'],
   LAB: ['grain-intake-lab'],

@@ -9,6 +9,7 @@ import {
   Modal,
   Select,
   Space,
+  Spin,
   Switch,
   Tag,
   Tree,
@@ -38,6 +39,12 @@ import {
   setRoleStatus,
   updateRole,
 } from '../../features/roles/api';
+import {
+  buildSubmitMenuIds,
+  computeTreeCheckState,
+  normalizeInitialChecked,
+  toggleMenuNode,
+} from '../../features/roles/menuTreeSelection';
 import type { MenuRecord, RoleInput, RoleRecord } from '../../types/system';
 import type { ColumnsType } from 'antd/es/table';
 import type { DataNode } from 'antd/es/tree';
@@ -51,12 +58,27 @@ const listConfig = {
 
 type RoleFormValues = RoleInput;
 
+const MENU_TREE_TAG: Record<MenuRecord['menuType'], { label: string; color: string }> = {
+  DIR: { label: '目录', color: 'default' },
+  MENU: { label: '页面', color: 'blue' },
+  LINK: { label: '外链', color: 'cyan' },
+  BUTTON: { label: '操作', color: 'purple' },
+};
+
 function menuTreeData(menus: MenuRecord[]): DataNode[] {
-  return menus.map((menu) => ({
-    key: menu.id,
-    title: `${menu.menuName}${menu.menuType === 'DIR' ? '（目录）' : menu.menuType === 'LINK' ? '（外链）' : ''}`,
-    children: menu.children?.length ? menuTreeData(menu.children) : undefined,
-  }));
+  return menus.map((menu) => {
+    const meta = MENU_TREE_TAG[menu.menuType] ?? { label: menu.menuType, color: 'default' };
+    return {
+      key: menu.id,
+      title: (
+        <Space size={6}>
+          <span>{menu.menuName}</span>
+          <Tag color={meta.color} style={{ marginInlineEnd: 0 }}>{meta.label}</Tag>
+        </Space>
+      ),
+      children: menu.children?.length ? menuTreeData(menu.children) : undefined,
+    };
+  });
 }
 
 export default function RolesPage() {
@@ -67,8 +89,8 @@ export default function RolesPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<RoleRecord | null>(null);
   const [menuRole, setMenuRole] = useState<RoleRecord | null>(null);
+  const [menuDraftDirty, setMenuDraftDirty] = useState(false);
   const [checkedMenuIds, setCheckedMenuIds] = useState<number[]>([]);
-  const [halfCheckedMenuIds, setHalfCheckedMenuIds] = useState<number[]>([]);
   const [form] = Form.useForm<RoleFormValues>();
 
   const query = useMemo(
@@ -129,6 +151,7 @@ export default function RolesPage() {
     mutationFn: ({ id, menuIds }: { id: number; menuIds: number[] }) => assignRoleMenus(id, menuIds),
     onSuccess: async () => {
       message.success('角色菜单已更新');
+      setMenuDraftDirty(false);
       setMenuRole(null);
       invalidate();
       await useAuthStore.getState().reloadMenus().catch(() => undefined);
@@ -156,19 +179,36 @@ export default function RolesPage() {
   };
 
   const openMenus = (record: RoleRecord) => {
+    setMenuDraftDirty(false);
     setCheckedMenuIds([]);
-    setHalfCheckedMenuIds([]);
     setMenuRole(record);
   };
 
   useEffect(() => {
-    if (roleDetailQuery.data) {
-      setCheckedMenuIds(roleDetailQuery.data.menuIds);
-      setHalfCheckedMenuIds([]);
+    if (
+      menuRole &&
+      !menuDraftDirty &&
+      roleDetailQuery.isSuccess &&
+      menuTreeQuery.isSuccess &&
+      roleDetailQuery.data.id === menuRole.id
+    ) {
+      setCheckedMenuIds(normalizeInitialChecked(menuTreeQuery.data, roleDetailQuery.data.menuIds));
     }
-  }, [roleDetailQuery.data]);
+  }, [
+    menuRole,
+    menuDraftDirty,
+    menuTreeQuery.isSuccess,
+    menuTreeQuery.data,
+    roleDetailQuery.isSuccess,
+    roleDetailQuery.data,
+    roleDetailQuery.dataUpdatedAt,
+  ]);
 
   const treeData = useMemo(() => menuTreeData(menuTreeQuery.data ?? []), [menuTreeQuery.data]);
+  const treeCheckState = useMemo(
+    () => computeTreeCheckState(menuTreeQuery.data ?? [], checkedMenuIds),
+    [menuTreeQuery.data, checkedMenuIds],
+  );
 
   const columns: ColumnsType<RoleRecord> = [
     { title: '角色名称', dataIndex: 'roleName', width: 180 },
@@ -212,7 +252,14 @@ export default function RolesPage() {
       render: (_, record) => (
         <Space size={2} wrap>
           <Button type="link" size="small" onClick={() => openEdit(record)}>编辑</Button>
-          <Button type="link" size="small" onClick={() => openMenus(record)}>菜单权限</Button>
+          <Button
+            type="link"
+            size="small"
+            disabled={record.roleCode === 'ADMIN' || record.roleCode === 'DG_CUSTOMER'}
+            onClick={() => openMenus(record)}
+          >
+            菜单权限
+          </Button>
           <Button
             type="link"
             size="small"
@@ -240,7 +287,6 @@ export default function RolesPage() {
     <div className="pageStack">
       <PageHeader
         title="角色管理"
-        description="角色菜单决定登录后可见的侧边栏与页面访问范围；后端接口目前仍沿用既有授权规则。"
         extra={
           <Button type="primary" icon={<Plus size={16} />} onClick={openCreate}>
             新建角色
@@ -308,7 +354,7 @@ export default function RolesPage() {
             <Input maxLength={50} disabled={Boolean(editing?.isBuiltin)} />
           </Form.Item>
           <Form.Item name="status" label="状态" rules={[{ required: true }]}>
-            <Select options={ENABLED_STATUS_OPTIONS} />
+            <Select options={ENABLED_STATUS_OPTIONS} disabled={editing?.roleCode === 'ADMIN'} />
           </Form.Item>
           <Form.Item name="sortOrder" label="排序" rules={[{ required: true }]}>
             <InputNumber min={0} max={9999} style={{ width: '100%' }} />
@@ -322,42 +368,66 @@ export default function RolesPage() {
       <Modal
         title={`菜单权限：${menuRole?.roleName ?? ''}`}
         open={Boolean(menuRole)}
-        onCancel={() => setMenuRole(null)}
+        onCancel={() => {
+          setMenuDraftDirty(false);
+          setMenuRole(null);
+        }}
         okText="保存"
         cancelText="取消"
         width={520}
         confirmLoading={menusMutation.isPending}
+        okButtonProps={{
+          disabled:
+            !menuRole ||
+            !roleDetailQuery.isSuccess ||
+            !menuTreeQuery.isSuccess ||
+            roleDetailQuery.isFetching ||
+            roleDetailQuery.data?.id !== menuRole.id,
+        }}
         onOk={() =>
           menuRole &&
           menusMutation.mutate({
             id: menuRole.id,
-            menuIds: Array.from(new Set([...checkedMenuIds, ...halfCheckedMenuIds])),
+            menuIds: buildSubmitMenuIds(menuTreeQuery.data ?? [], checkedMenuIds),
           })
         }
       >
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 12 }}
-          title="取消勾选后，对应用户重新登录或菜单刷新后不再看到该入口。"
-        />
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 12 }}
-          title="统计菜单权限联动"
-          description="木片统计、粮食统计、酒曲统计的菜单权限跟随酒糟统计：保存时按酒糟统计的目录和周期自动同步，无需单独勾选。"
-        />
-        <Tree
-          checkable
-          defaultExpandAll
-          treeData={treeData}
-          checkedKeys={checkedMenuIds}
-          onCheck={(checked, info) => {
-            setCheckedMenuIds(checked as number[]);
-            setHalfCheckedMenuIds(info.halfCheckedKeys as number[]);
-          }}
-        />
+        {(roleDetailQuery.isError || menuTreeQuery.isError) && (
+          <Alert
+            type="error"
+            showIcon
+            message="加载菜单权限失败"
+            description={getApiErrorMessage(roleDetailQuery.error ?? menuTreeQuery.error)}
+            action={
+              <Button
+                size="small"
+                onClick={() => {
+                  if (roleDetailQuery.isError) void roleDetailQuery.refetch();
+                  if (menuTreeQuery.isError) void menuTreeQuery.refetch();
+                }}
+              >
+                重试
+              </Button>
+            }
+            style={{ marginBottom: 12 }}
+          />
+        )}
+        <Spin spinning={roleDetailQuery.isFetching || menuTreeQuery.isLoading}>
+          <Tree
+            checkable
+            checkStrictly
+            defaultExpandAll
+            treeData={treeData}
+            checkedKeys={treeCheckState}
+            onCheck={(_, info) => {
+              const targetId = Number(info.node.key);
+              setMenuDraftDirty(true);
+              setCheckedMenuIds((prev) =>
+                toggleMenuNode(menuTreeQuery.data ?? [], prev, targetId, info.checked),
+              );
+            }}
+          />
+        </Spin>
       </Modal>
     </div>
   );

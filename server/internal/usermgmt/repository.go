@@ -166,6 +166,25 @@ func (r *Repository) RoleCodesByIDs(ctx context.Context, ids []int64) ([]string,
 	err := r.db.WithContext(ctx).Table("sys_role").Where("id IN ? AND deleted=0", ids).Pluck("role_code", &codes).Error
 	return codes, err
 }
+func (r *Repository) IsUserAdmin(ctx context.Context, userID int64) (bool, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Table("sys_user u").
+		Joins("JOIN sys_user_role ur ON ur.user_id = u.id").
+		Joins("JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0 AND r.status = 1").
+		Where("u.id = ? AND u.deleted = 0 AND r.role_code = 'ADMIN'", userID).
+		Count(&n).Error
+	return n > 0, err
+}
+func (r *Repository) CountEnabledAdmins(ctx context.Context) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Table("sys_user u").
+		Joins("JOIN sys_user_role ur ON ur.user_id = u.id").
+		Joins("JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0 AND r.status = 1").
+		Where("u.deleted = 0 AND u.status = 1 AND r.role_code = 'ADMIN'").
+		Distinct("u.id").
+		Count(&n).Error
+	return n, err
+}
 func (r *Repository) Create(ctx context.Context, u User, e AuditEvent) (User, error) {
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&u).Error; err != nil {

@@ -69,7 +69,7 @@ func (h *Handler) Register(router gin.IRouter) {
 }
 
 func (h *Handler) listPoints(c *gin.Context) {
-	if _, ok := h.requireAdmin(c); !ok {
+	if _, ok := h.requirePermission(c, "无巡更点查询权限", "patrol:config", "patrol:dashboard", "patrol:records", "patrol:timeline"); !ok {
 		return
 	}
 	points, err := h.repo.ListPoints(c.Request.Context(), c.Query("siteCode"))
@@ -81,7 +81,7 @@ func (h *Handler) listPoints(c *gin.Context) {
 }
 
 func (h *Handler) nextCode(c *gin.Context) {
-	if _, ok := h.requireAdmin(c); !ok {
+	if _, ok := h.requirePermission(c, "需要巡更配置权限", "patrol:config"); !ok {
 		return
 	}
 	code, err := h.repo.NextPointCode(c.Request.Context())
@@ -100,7 +100,7 @@ func (h *Handler) nextCode(c *gin.Context) {
 // @Success 200 {object} map[string][]Site
 // @Router /api/v1/patrol/sites [get]
 func (h *Handler) sites(c *gin.Context) {
-	if _, ok := h.requirePunch(c); !ok {
+	if _, ok := h.requirePermission(c, "无巡更厂区访问权限", "patrol:dashboard", "patrol:config", "patrol:records", "patrol:timeline", "patrol:punch"); !ok {
 		return
 	}
 	sites, err := h.repo.Sites(c.Request.Context())
@@ -112,7 +112,7 @@ func (h *Handler) sites(c *gin.Context) {
 }
 
 func (h *Handler) dashboard(c *gin.Context) {
-	if _, ok := h.requirePunch(c); !ok {
+	if _, ok := h.requirePermission(c, "需要巡更看板权限", "patrol:dashboard"); !ok {
 		return
 	}
 	points, err := h.repo.ListDashboard(c.Request.Context(), c.Query("siteCode"), time.Now())
@@ -124,7 +124,7 @@ func (h *Handler) dashboard(c *gin.Context) {
 }
 
 func (h *Handler) myRecords(c *gin.Context) {
-	principal, ok := h.requirePunch(c)
+	principal, ok := h.requirePermission(c, "没有巡更打卡权限", "patrol:punch")
 	if !ok {
 		return
 	}
@@ -143,7 +143,7 @@ func (h *Handler) myRecords(c *gin.Context) {
 }
 
 func (h *Handler) createPoint(c *gin.Context) {
-	principal, ok := h.requireAdmin(c)
+	principal, ok := h.requirePermission(c, "需要巡更配置权限", "patrol:config")
 	if !ok {
 		return
 	}
@@ -206,7 +206,7 @@ func (h *Handler) createPoint(c *gin.Context) {
 }
 
 func (h *Handler) updatePoint(c *gin.Context) {
-	if _, ok := h.requireAdmin(c); !ok {
+	if _, ok := h.requirePermission(c, "需要巡更配置权限", "patrol:config"); !ok {
 		return
 	}
 	id, err := parseID(c.Param("id"))
@@ -262,7 +262,7 @@ func (h *Handler) updatePoint(c *gin.Context) {
 }
 
 func (h *Handler) replaceTag(c *gin.Context) {
-	principal, ok := h.requireAdmin(c)
+	principal, ok := h.requirePermission(c, "需要巡更配置权限", "patrol:config")
 	if !ok {
 		return
 	}
@@ -297,7 +297,7 @@ func (h *Handler) replaceTag(c *gin.Context) {
 }
 
 func (h *Handler) deletePoint(c *gin.Context) {
-	if _, ok := h.requireAdmin(c); !ok {
+	if _, ok := h.requirePermission(c, "需要巡更配置权限", "patrol:config"); !ok {
 		return
 	}
 	id, err := parseID(c.Param("id"))
@@ -320,7 +320,7 @@ func (h *Handler) deletePoint(c *gin.Context) {
 }
 
 func (h *Handler) operators(c *gin.Context) {
-	if _, ok := h.requireAdmin(c); !ok {
+	if _, ok := h.requirePermission(c, "无巡更人员查询权限", "patrol:dashboard", "patrol:config", "patrol:records", "patrol:timeline"); !ok {
 		return
 	}
 	operators, err := h.repo.ListOperators(c.Request.Context())
@@ -332,7 +332,7 @@ func (h *Handler) operators(c *gin.Context) {
 }
 
 func (h *Handler) listPlans(c *gin.Context) {
-	if _, ok := h.requireAdmin(c); !ok {
+	if _, ok := h.requirePermission(c, "需要巡更配置权限", "patrol:config"); !ok {
 		return
 	}
 	plans, err := h.repo.ListPlans(c.Request.Context(), c.Query("siteCode"))
@@ -344,7 +344,7 @@ func (h *Handler) listPlans(c *gin.Context) {
 }
 
 func (h *Handler) updatePlan(c *gin.Context) {
-	principal, ok := h.requireAdmin(c)
+	principal, ok := h.requirePermission(c, "需要巡更配置权限", "patrol:config")
 	if !ok {
 		return
 	}
@@ -375,7 +375,7 @@ func (h *Handler) updatePlan(c *gin.Context) {
 }
 
 func (h *Handler) punch(c *gin.Context) {
-	principal, ok := h.requirePunch(c)
+	principal, ok := h.requirePermission(c, "没有巡更打卡权限", "patrol:punch")
 	if !ok {
 		return
 	}
@@ -476,7 +476,7 @@ func (h *Handler) punch(c *gin.Context) {
 }
 
 func (h *Handler) listRecords(c *gin.Context) {
-	if _, ok := h.requireAdmin(c); !ok {
+	if _, ok := h.requirePermission(c, "需要巡更记录权限", "patrol:records", "patrol:dashboard"); !ok {
 		return
 	}
 	query := parseRecordQuery(c)
@@ -536,42 +536,21 @@ func parseRecordQuery(c *gin.Context) RecordQuery {
 	return query
 }
 
-func (h *Handler) requireAdmin(c *gin.Context) (auth.Principal, bool) {
+func (h *Handler) requirePermission(c *gin.Context, forbiddenMsg string, perms ...string) (auth.Principal, bool) {
 	principal, ok := h.principal(c)
 	if !ok {
 		return principal, false
 	}
-	for _, role := range []string{adminRoleCode, patrolAdminRoleCode} {
-		allowed, err := h.repo.HasRole(c.Request.Context(), principal.UserID, role)
-		if err != nil {
-			platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "校验权限失败", nil)
-			return principal, false
-		}
-		if allowed {
-			return principal, true
-		}
-	}
-	platformhttp.WriteError(c, http.StatusForbidden, platformhttp.CodeForbidden, "需要巡更管理员权限", nil)
-	return principal, false
-}
-
-func (h *Handler) requirePunch(c *gin.Context) (auth.Principal, bool) {
-	principal, ok := h.principal(c)
-	if !ok {
+	allowed, err := h.repo.HasAnyPermission(c.Request.Context(), principal.UserID, perms...)
+	if err != nil {
+		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "校验权限失败", nil)
 		return principal, false
 	}
-	for _, role := range []string{patrolRoleCode, patrolAdminRoleCode, adminRoleCode} {
-		allowed, err := h.repo.HasRole(c.Request.Context(), principal.UserID, role)
-		if err != nil {
-			platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "校验权限失败", nil)
-			return principal, false
-		}
-		if allowed {
-			return principal, true
-		}
+	if !allowed {
+		platformhttp.WriteError(c, http.StatusForbidden, platformhttp.CodeForbidden, forbiddenMsg, nil)
+		return principal, false
 	}
-	platformhttp.WriteError(c, http.StatusForbidden, platformhttp.CodeForbidden, "没有巡更打卡权限", nil)
-	return principal, false
+	return principal, true
 }
 
 func (h *Handler) principal(c *gin.Context) (auth.Principal, bool) {
@@ -642,7 +621,7 @@ func normalizeLocationStatus(raw string, hasCoords bool) string {
 }
 
 func (h *Handler) uploadPhoto(c *gin.Context) {
-	principal, ok := h.requirePunch(c)
+	principal, ok := h.requirePermission(c, "没有巡更打卡权限", "patrol:punch")
 	if !ok {
 		return
 	}
@@ -693,7 +672,7 @@ func (h *Handler) uploadPhoto(c *gin.Context) {
 }
 
 func (h *Handler) getPhoto(c *gin.Context) {
-	principal, ok := h.requirePunch(c)
+	principal, ok := h.requirePermission(c, "无权查看巡更照片", "patrol:punch", "patrol:dashboard", "patrol:records", "patrol:timeline")
 	if !ok {
 		return
 	}
@@ -716,14 +695,12 @@ func (h *Handler) getPhoto(c *gin.Context) {
 		platformhttp.WriteError(c, http.StatusForbidden, platformhttp.CodeForbidden, "无权访问该照片", nil)
 		return
 	}
-	isAdm := false
-	for _, role := range []string{adminRoleCode, patrolAdminRoleCode} {
-		if allowed, _ := h.repo.HasRole(c.Request.Context(), principal.UserID, role); allowed {
-			isAdm = true
-			break
-		}
+	canViewAll, accessErr := h.repo.HasAnyPermission(c.Request.Context(), principal.UserID, "patrol:dashboard", "patrol:records", "patrol:timeline")
+	if accessErr != nil {
+		platformhttp.WriteError(c, http.StatusInternalServerError, platformhttp.CodeInternalError, "校验权限失败", nil)
+		return
 	}
-	if !isAdm {
+	if !canViewAll {
 		allowed, accessErr := h.repo.CanAccessPatrolPhoto(c.Request.Context(), principal.UserID, fileID)
 		if accessErr != nil || !allowed {
 			platformhttp.WriteError(c, http.StatusForbidden, platformhttp.CodeForbidden, "无权访问该照片", nil)
@@ -741,7 +718,7 @@ func (h *Handler) getPhoto(c *gin.Context) {
 }
 
 func (h *Handler) listScheduleTemplates(c *gin.Context) {
-	if _, ok := h.requireAdmin(c); !ok {
+	if _, ok := h.requirePermission(c, "需要巡更配置权限", "patrol:config"); !ok {
 		return
 	}
 	templates, err := h.repo.ListScheduleTemplates(c.Request.Context())
@@ -797,7 +774,7 @@ func validateScheduleTemplateInput(in *ScheduleTemplateInput) error {
 }
 
 func (h *Handler) createScheduleTemplate(c *gin.Context) {
-	principal, ok := h.requireAdmin(c)
+	principal, ok := h.requirePermission(c, "需要巡更配置权限", "patrol:config")
 	if !ok {
 		return
 	}
@@ -819,7 +796,7 @@ func (h *Handler) createScheduleTemplate(c *gin.Context) {
 }
 
 func (h *Handler) updateScheduleTemplate(c *gin.Context) {
-	if _, ok := h.requireAdmin(c); !ok {
+	if _, ok := h.requirePermission(c, "需要巡更配置权限", "patrol:config"); !ok {
 		return
 	}
 	id, err := parseID(c.Param("id"))
@@ -849,7 +826,7 @@ func (h *Handler) updateScheduleTemplate(c *gin.Context) {
 }
 
 func (h *Handler) deleteScheduleTemplate(c *gin.Context) {
-	if _, ok := h.requireAdmin(c); !ok {
+	if _, ok := h.requirePermission(c, "需要巡更配置权限", "patrol:config"); !ok {
 		return
 	}
 	id, err := parseID(c.Param("id"))
@@ -869,7 +846,7 @@ func (h *Handler) deleteScheduleTemplate(c *gin.Context) {
 }
 
 func (h *Handler) bindTemplatePoints(c *gin.Context) {
-	principal, ok := h.requireAdmin(c)
+	principal, ok := h.requirePermission(c, "需要巡更配置权限", "patrol:config")
 	if !ok {
 		return
 	}
@@ -920,7 +897,7 @@ func parseDateRange(c *gin.Context) (time.Time, time.Time) {
 }
 
 func (h *Handler) statsSummary(c *gin.Context) {
-	if _, ok := h.requireAdmin(c); !ok {
+	if _, ok := h.requirePermission(c, "需要巡更记录权限", "patrol:records", "patrol:dashboard"); !ok {
 		return
 	}
 	fromDay, toDay := parseDateRange(c)
@@ -933,7 +910,7 @@ func (h *Handler) statsSummary(c *gin.Context) {
 }
 
 func (h *Handler) statsMissed(c *gin.Context) {
-	if _, ok := h.requireAdmin(c); !ok {
+	if _, ok := h.requirePermission(c, "需要巡更记录权限", "patrol:records"); !ok {
 		return
 	}
 	fromDay, toDay := parseDateRange(c)
@@ -975,7 +952,7 @@ func (h *Handler) statsMissed(c *gin.Context) {
 }
 
 func (h *Handler) exportRecords(c *gin.Context) {
-	if _, ok := h.requireAdmin(c); !ok {
+	if _, ok := h.requirePermission(c, "需要巡更记录权限", "patrol:records"); !ok {
 		return
 	}
 	query := parseRecordQuery(c)
@@ -1036,7 +1013,7 @@ func sanitizeCSVCell(value string) string {
 }
 
 func (h *Handler) routeTimeline(c *gin.Context) {
-	if _, ok := h.requireAdmin(c); !ok {
+	if _, ok := h.requirePermission(c, "需要巡检路线权限", "patrol:timeline"); !ok {
 		return
 	}
 	now := time.Now().In(patrolZone)

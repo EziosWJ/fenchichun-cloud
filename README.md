@@ -1,22 +1,21 @@
 # 汾池春酒厂综合管理大平台
 
-汾池春酒厂综合管理大平台采用 React 管理后台和 Go REST API，基于 [base-project-golang 的 template/sidebar 脚手架](https://github.com/EziosWJ/base-project-golang/tree/template/sidebar)建设。过磅业务及厂云同步是平台的一部分；未来计划覆盖生产、库存、销售订单、经销商和财务，具体业务按需求逐步确认。现场移动作业（原粮入厂、巡检等）统一使用移动 APP（`app/`）；酒糟过磅已独立为免登录手机网页（`outbound-web/`）。原微信小程序（`miniprogram/`）已放弃归档。
+版本基线：汾池春酒厂综合管理大平台采用 React 管理后台和 Go REST API，基于 [base-project-golang 的 template/sidebar 脚手架](https://github.com/EziosWJ/base-project-golang/tree/template/sidebar)建设。过磅业务及厂云同步是平台的一部分；未来计划覆盖生产、库存、销售订单、经销商和财务，具体业务按需求逐步确认。现场移动作业（原粮入厂、巡检等）与酒糟客户结算统一使用移动 APP（`app/`）；酒糟过磅已独立为免登录手机网页（`outbound-web/`）。
 
 ## 当前基线
 
 - **已提交的云端能力**包括总部资料、过磅单查询与对账、v2/v3 兼容接收、v4/v5 摘要接收和对账，以及临时往来主体归并。原粮入厂已升级为“事实汇聚 + 关键节点校验 + 出厂前可逆留痕”模型（详见 [解耦规格](docs/requirements/grain-intake-decoupling-spec.md)），支持独立化验单双向关联、任意顺序补录、一键开证、出厂前撤回/解绑/作废及出厂核验。开发基线使用 Go、React、Expo React Native、PostgreSQL 和显式 Goose 迁移。
-- **本次发布范围**包含待回磅任务同步与人工补单 v6。双端实现和迁移仍在交付过程中，验收覆盖首次同步、空批心跳、终止、断网补传、乱序、跨日对账和旧协议兼容。详见 [任务与补单契约](docs/requirements/weighbridge-task-and-manual-ticket-api.md)。
+- **本次发布范围**包含待回磅任务同步与人工补单 v6，以及统一 RBAC 菜单、角色与前后端权限模型（详见 [菜单功能和角色权限重新梳理规格](docs/requirements/rbac-menus-roles-spec.md)）。双端实现和迁移仍在交付过程中，验收覆盖首次同步、空批心跳、终止、断网补传、乱序、跨日对账和旧协议兼容。详见 [任务与补单契约](docs/requirements/weighbridge-task-and-manual-ticket-api.md)。
 - **正常放行**等待云端确认已关联的有效磅单。磅房发现作废或重开尚待同步时通知门卫暂缓放行，直到云端重新确认有效依据。详见 [原粮状态流转与验收](docs/requirements/grain-intake-state-machine.md)。
-- **移动端统一至 APP**：原粮入厂、出厂核验等现场移动端已统一由 `app/`（Expo + React Native）承载，不再维护 `miniprogram/`。
+- **移动端统一至 APP**：原粮入厂、出厂核验等现场移动端已统一由 `app/`（Expo + React Native）承载。
 - **酒糟手机过磅已独立为免登录手机网页**：`outbound-web/` 使用统一网址，通过站点入口 key 换取短期匿名会话 token 后访问 `/api/v1/grain-outbound/web/*`，不再使用员工账号登录。页面只保留首磅码、回磅码两种二维码，按车牌和已选客户自动定位新首磅或待回磅；本地只缓存当前趟用于快速恢复。称重台仍按 `厂区 + 地磅` 互斥占用，客户从云端已有客户资料中选择，厂端扫码枪上报的厂区/地磅为最终归属校验。详见 [酒糟手机过磅规格与契约](docs/requirements/grain-outbound-mobile-spec.md) 与 [司机网页部署说明](docs/deployment-driver-web.md)。
-- **验证状态**以对应提交的执行记录为准。云端单元测试、厂端隔离测试及小程序静态测试已有历史记录，真实双端联调、现场和真机验收仍待确认。
+- **验证状态**以对应提交的执行记录为准。云端单元测试和厂端隔离测试已有记录，真实双端联调、现场和真机验收仍待确认。
 
 ## 目录结构
 
 ```
 ├── web/   # 前端管理后台（React + Ant Design SPA）
 ├── server/   # 后端 REST API（Go）
-├── miniprogram/   # 微信小程序（已放弃归档，不再维护）
 ├── app/   # 移动客户端 APP（Expo + React Native + TypeScript，员工工作台及酒糟客户结算）
 ├── outbound-web/   # 酒糟过磅独立手机网页（React + Vite + TypeScript，免登录）
 ├── docs/
@@ -193,10 +192,11 @@ pnpm dev   # 默认 http://localhost:5173
 
 开发服务器把 `/api` 代理到 `http://127.0.0.1:8100`，因此默认无需配置 CORS。服务器监控菜单只在后端配置 `monitoring.enabled: true` 时由 `/auth/menus` 返回；开发环境可在 `server/configs/config.dev.yaml` 中开启。也可以在 `web/.env.local` 中设置 `VITE_API_BASE_URL=http://127.0.0.1:8100` 直连 API。生产默认同源部署，保持该变量为空。
 
-前端登录后从 `/api/v1/auth/menus` 获取当前账号菜单，并与 `web/src/config/routes.tsx` 的本地页面注册匹配；未注册组件不会出现在侧边栏，无菜单权限的直接访问显示 403。通知管理、公告管理仅对 `ADMIN` 角色开放，但前端控制不代表服务端授权。
+前端登录后从 `/api/v1/auth/menus` 获取当前账号菜单，并与 `web/src/config/routes.tsx` 的本地页面注册匹配；未注册组件不会出现在侧边栏，无菜单权限的直接访问显示 403；所有业务与管理接口在后端统一按 `sys_menu.permission_code` 授权（`ADMIN` 兜底）。
 
 ## 文档
 
+- 菜单、角色与前后端权限统一规格见[菜单功能和角色权限重新梳理规格](docs/requirements/rbac-menus-roles-spec.md)。
 - 移动 APP 产品化 V1 已定稿，待实施。见[实施规格与验收矩阵](docs/requirements/app-productization-spec.md)、[交互原型](docs/requirements/app-prototype/index.html)和[开发提示词](docs/requirements/app-prototype/implementation-prompt.md)。
 - 酒糟客户登录 APP 办理[酒糟结算](docs/requirements/grain-settlement.md)，司机使用独立手机过磅网页。
 
@@ -210,7 +210,6 @@ pnpm dev   # 默认 http://localhost:5173
 - 后端及平台决策见 [ADR](docs/adr/)。
 - 厂云对接先读 [共享业务契约](docs/requirements/cloud-sync-contract.md)，再查 [v2–v5 同步接口](docs/requirements/weighbridge-sync-api-design.md)、[临时主体接口](docs/requirements/weighbridge-temporary-party-api.md) 或 [任务与 v6 契约](docs/requirements/weighbridge-task-and-manual-ticket-api.md)。验证入口见 [云端过磅开发说明](docs/requirements/weighbridge-cloud-development.md)。
 - 原粮入厂见 [解耦与流程完善规格](docs/requirements/grain-intake-decoupling-spec.md)、[当前实现](docs/requirements/grain-intake-implementation.md)、[厂云协同接口](docs/requirements/grain-intake-collaboration-api.md)、[状态机和验收](docs/requirements/grain-intake-state-machine.md) 及 [目测规则](docs/requirements/material-inspection-method.md)。
-- 微信小程序（已放弃归档）：历史文档见 [小程序 README](miniprogram/README.md) 与 [试用方案](docs/requirements/miniprogram-grain-intake-plan.md)。
 - 总部查询和统计见 [云端过磅业务](docs/requirements/weighbridge-cloud-spec.md) 与 [统计及分析口径](docs/requirements/analytics-spec.md)。
 - 业财一体化见 [规格说明书](docs/requirements/finance-integration-spec.md) 与 [API 契约](docs/requirements/finance-integration-api.md)。
 - 酒糟手机过磅见 [酒糟手机过磅业务规格与 API 契约](docs/requirements/grain-outbound-mobile-spec.md)。

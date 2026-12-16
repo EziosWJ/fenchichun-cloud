@@ -92,7 +92,7 @@ export default function DashboardPage() {
     () =>
       routeDefinitions
         .filter((route) => !route.hideInMenu)
-        .filter((route) => (route.menuPath ? menuPaths.has(route.menuPath) : !route.adminOnly))
+        .filter((route) => !route.menuPath || menuPaths.has(route.menuPath))
         .filter((route) => route.path !== '/dashboard')
         .slice(0, 9),
     [menuPaths],

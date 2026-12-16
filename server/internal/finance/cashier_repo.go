@@ -30,13 +30,19 @@ func (r *Repository) IsRequestApprovedBy(ctx context.Context, instanceID, userID
 	return count > 0, err
 }
 
-func (r *Repository) ListRoleUserIDs(ctx context.Context, roleCode string) ([]int64, error) {
+func (r *Repository) ListPermissionUserIDs(ctx context.Context, permCodes ...string) ([]int64, error) {
+	if len(permCodes) == 0 {
+		return nil, nil
+	}
 	var ids []int64
 	err := r.db.WithContext(ctx).
 		Table("sys_user_role ur").
 		Joins("JOIN sys_role ro ON ro.id = ur.role_id AND ro.deleted = 0 AND ro.status = 1").
 		Joins("JOIN sys_user u ON u.id = ur.user_id AND u.deleted = 0 AND u.status = 1").
-		Where("UPPER(ro.role_code) = ?", strings.ToUpper(roleCode)).
+		Joins("JOIN sys_role_menu rm ON rm.role_id = ro.id").
+		Joins("JOIN sys_menu m ON m.id = rm.menu_id AND m.deleted = 0 AND m.status = 1").
+		Where("m.permission_code IN ?", permCodes).
+		Distinct("ur.user_id").
 		Pluck("ur.user_id", &ids).Error
 	return ids, err
 }

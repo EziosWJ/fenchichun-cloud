@@ -58,6 +58,9 @@ func (s *Service) UpdateRole(ctx context.Context, m AuditMetadata, id int64, in 
 	if old.IsBuiltin == BuiltinYes && old.RoleCode != in.RoleCode {
 		return Role{}, ErrBuiltinProtected
 	}
+	if isAdminRole(old.RoleCode) && in.Status == StatusDisabled {
+		return Role{}, ErrBuiltinProtected
+	}
 	if e = validRole(in); e != nil {
 		return Role{}, e
 	}
@@ -118,8 +121,12 @@ func (s *Service) SetRoleStatus(ctx context.Context, m AuditMetadata, id int64, 
 	if !validStatus(status) {
 		return ErrInvalidInput
 	}
-	if _, e := s.store.FindRole(ctx, id); e != nil {
+	role, e := s.store.FindRole(ctx, id)
+	if e != nil {
 		return e
+	}
+	if isAdminRole(role.RoleCode) && status == StatusDisabled {
+		return ErrBuiltinProtected
 	}
 	if e := s.store.SetRoleStatus(ctx, id, status, event(m, "role.status", "role", id, "更新角色状态")); e != nil {
 		return e
@@ -127,14 +134,38 @@ func (s *Service) SetRoleStatus(ctx context.Context, m AuditMetadata, id int64, 
 	return nil
 }
 func (s *Service) AssignRoleMenus(ctx context.Context, m AuditMetadata, id int64, ids []int64) error {
-	if _, e := s.store.FindRole(ctx, id); e != nil {
-		return e
-	}
-	menus, e := s.store.ListMenus(ctx)
+	role, e := s.store.FindRole(ctx, id)
 	if e != nil {
 		return e
 	}
-	if e := s.store.ReplaceRoleMenus(ctx, id, syncMaterialStatsMenus(menus, unique(ids)), event(m, "role.menus", "role", id, "分配角色菜单")); e != nil {
+	if isAdminRole(role.RoleCode) || isDGCustomerRole(role.RoleCode) {
+		return ErrBuiltinProtected
+	}
+	clean := unique(ids)
+	if m.ActorID > 0 {
+		if scope, ok := s.store.(permScopeStore); ok {
+			isAdmin, err := scope.IsUserAdmin(ctx, m.ActorID)
+			if err != nil {
+				return err
+			}
+			if !isAdmin {
+				allowedIDs, err := scope.UserMenuIDs(ctx, m.ActorID)
+				if err != nil {
+					return err
+				}
+				allowed := make(map[int64]bool, len(allowedIDs))
+				for _, mid := range allowedIDs {
+					allowed[mid] = true
+				}
+				for _, mid := range clean {
+					if !allowed[mid] {
+						return ErrForbidden
+					}
+				}
+			}
+		}
+	}
+	if e := s.store.ReplaceRoleMenus(ctx, id, clean, event(m, "role.menus", "role", id, "分配角色菜单")); e != nil {
 		return e
 	}
 	return nil
@@ -157,7 +188,7 @@ func (s *Service) CreateMenu(ctx context.Context, m AuditMetadata, in MenuInput)
 	if e := validMenu(in); e != nil {
 		return Menu{}, e
 	}
-	if e := s.parent(ctx, 0, in.ParentID); e != nil {
+	if e := s.parent(ctx, 0, in.ParentID, in.MenuType); e != nil {
 		return Menu{}, e
 	}
 	code := ""
@@ -185,8 +216,17 @@ func (s *Service) UpdateMenu(ctx context.Context, m AuditMetadata, id int64, in 
 	if e = validMenu(in); e != nil {
 		return Menu{}, e
 	}
-	if e = s.parent(ctx, id, in.ParentID); e != nil {
+	if e = s.parent(ctx, id, in.ParentID, in.MenuType); e != nil {
 		return Menu{}, e
+	}
+	if in.MenuType == "BUTTON" || in.MenuType == "LINK" {
+		children, err := s.store.CountChildren(ctx, id)
+		if err != nil {
+			return Menu{}, err
+		}
+		if children > 0 {
+			return Menu{}, ErrInvalidInput
+		}
 	}
 	code := ""
 	if in.PermissionCode != nil {
@@ -277,6 +317,12 @@ func (s *Service) SetMenuStatus(ctx context.Context, m AuditMetadata, id int64, 
 func event(m AuditMetadata, a, r string, id int64, sum string) AuditEvent {
 	return AuditEvent{Action: a, Resource: r, ResourceID: id, Summary: sum, Metadata: m}
 }
+func isAdminRole(code string) bool {
+	return strings.EqualFold(strings.TrimSpace(code), "ADMIN")
+}
+func isDGCustomerRole(code string) bool {
+	return strings.EqualFold(strings.TrimSpace(code), "DG_CUSTOMER")
+}
 func validRole(v RoleInput) error {
 	if strings.TrimSpace(v.RoleName) == "" || strings.TrimSpace(v.RoleCode) == "" || !validStatus(v.Status) {
 		return ErrInvalidInput
@@ -284,8 +330,16 @@ func validRole(v RoleInput) error {
 	return nil
 }
 func validMenu(v MenuInput) error {
-	if v.ParentID < 0 || strings.TrimSpace(v.MenuName) == "" || !oneOf(v.MenuType, "DIR", "MENU", "LINK") || !validStatus(v.Status) || !validStatus(v.Visible) {
+	if v.ParentID < 0 || strings.TrimSpace(v.MenuName) == "" || !oneOf(v.MenuType, "DIR", "MENU", "LINK", "BUTTON") || !validStatus(v.Status) || !validStatus(v.Visible) {
 		return ErrInvalidInput
+	}
+	if v.MenuType == "BUTTON" {
+		if strings.TrimSpace(deref(v.PermissionCode)) == "" {
+			return ErrInvalidInput
+		}
+		if strings.TrimSpace(deref(v.Path)) != "" || strings.TrimSpace(deref(v.Component)) != "" || strings.TrimSpace(deref(v.ExternalURL)) != "" {
+			return ErrInvalidInput
+		}
 	}
 	return nil
 }
@@ -322,69 +376,6 @@ func unique(ids []int64) []int64 {
 	return out
 }
 
-const (
-	distillerGrainsCode         = "distiller-grains"
-	distillerGrainsPeriodPrefix = "distiller-grains:"
-	materialStatsPrefix         = "material-stats:"
-)
-
-// syncMaterialStatsMenus 保持物料统计的菜单权限与酒糟统计一致：
-// 角色拥有酒糟统计目录或周期时，自动同步三个物料统计目录与同名周期。
-func syncMaterialStatsMenus(menus []Menu, ids []int64) []int64 {
-	selected := make(map[int64]struct{}, len(ids))
-	for _, id := range ids {
-		selected[id] = struct{}{}
-	}
-
-	distillerMenusExist := false
-	hasDistiller := false
-	distillerPeriods := map[string]struct{}{}
-	materialIDs := map[int64]struct{}{}
-	materialDirs := []int64{}
-	materialPeriods := map[string][]int64{}
-
-	for _, menu := range menus {
-		code := deref(menu.PermissionCode)
-		switch {
-		case code == distillerGrainsCode:
-			distillerMenusExist = true
-			if _, ok := selected[menu.ID]; ok {
-				hasDistiller = true
-			}
-		case strings.HasPrefix(code, distillerGrainsPeriodPrefix):
-			distillerMenusExist = true
-			if _, ok := selected[menu.ID]; ok {
-				hasDistiller = true
-				distillerPeriods[strings.TrimPrefix(code, distillerGrainsPeriodPrefix)] = struct{}{}
-			}
-		case strings.HasPrefix(code, materialStatsPrefix) && menu.MenuType == "DIR":
-			materialDirs = append(materialDirs, menu.ID)
-			materialIDs[menu.ID] = struct{}{}
-		case strings.HasPrefix(code, materialStatsPrefix):
-			period := code[strings.LastIndex(code, ":")+1:]
-			materialPeriods[period] = append(materialPeriods[period], menu.ID)
-			materialIDs[menu.ID] = struct{}{}
-		}
-	}
-	if !distillerMenusExist {
-		return ids
-	}
-
-	linked := make([]int64, 0, len(ids)+len(materialIDs))
-	for _, id := range ids {
-		if _, ok := materialIDs[id]; !ok {
-			linked = append(linked, id)
-		}
-	}
-	if hasDistiller {
-		linked = append(linked, materialDirs...)
-		for period := range distillerPeriods {
-			linked = append(linked, materialPeriods[period]...)
-		}
-	}
-	sort.Slice(linked, func(i, j int) bool { return linked[i] < linked[j] })
-	return unique(linked)
-}
 func deref(v *string) string {
 	if v == nil {
 		return ""
@@ -392,10 +383,19 @@ func deref(v *string) string {
 	return *v
 }
 func menuFrom(in MenuInput, id int64) Menu {
-	return Menu{ID: id, ParentID: in.ParentID, MenuName: in.MenuName, MenuType: in.MenuType, Path: in.Path, Component: in.Component, ExternalURL: in.ExternalURL, Icon: in.Icon, PermissionCode: in.PermissionCode, SortOrder: in.SortOrder, Visible: in.Visible, Status: in.Status, Remark: in.Remark}
+	visible := in.Visible
+	path, component, externalURL := in.Path, in.Component, in.ExternalURL
+	if in.MenuType == "BUTTON" {
+		visible = StatusDisabled
+		path, component, externalURL = nil, nil, nil
+	}
+	return Menu{ID: id, ParentID: in.ParentID, MenuName: in.MenuName, MenuType: in.MenuType, Path: path, Component: component, ExternalURL: externalURL, Icon: in.Icon, PermissionCode: in.PermissionCode, SortOrder: in.SortOrder, Visible: visible, Status: in.Status, Remark: in.Remark}
 }
-func (s *Service) parent(ctx context.Context, id, parent int64) error {
+func (s *Service) parent(ctx context.Context, id, parent int64, menuType string) error {
 	if parent == 0 {
+		if menuType == "BUTTON" {
+			return ErrInvalidInput
+		}
 		return nil
 	}
 	all, e := s.store.ListMenus(ctx)
@@ -407,6 +407,9 @@ func (s *Service) parent(ctx context.Context, id, parent int64) error {
 	for _, v := range all {
 		parents[v.ID] = v.ParentID
 		if v.ID == parent {
+			if v.MenuType == "BUTTON" || v.MenuType == "LINK" {
+				return ErrInvalidInput
+			}
 			found = true
 		}
 	}

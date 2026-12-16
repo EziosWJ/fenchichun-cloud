@@ -714,11 +714,11 @@ func (r *Repository) TicketReceipt(ctx context.Context, actorID int64, siteCode,
 }
 
 func requireSyncAdmin(tx *gorm.DB, actorID int64) error {
-	count, err := adminCount(tx, actorID)
+	count, err := hasPermissionCount(tx, actorID, "weighbridge:sync")
 	if err != nil {
 		return err
 	}
-	if count != 1 {
+	if count == 0 {
 		return ErrForbiddenSync
 	}
 	return nil

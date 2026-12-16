@@ -74,6 +74,11 @@ func TestSchemaAndSeedResponsibilitiesStaySeparate(t *testing.T) {
 				filepath.Base(name) == "00045_patrol_phase1.sql" {
 				continue
 			}
+			// Dropping BUTTON from ck_sys_menu_type requires cleaning BUTTON rows first
+			// when schema migrations are rolled back independently of seed migrations.
+			if filepath.Base(name) == "00051_menu_button_type.sql" {
+				continue
+			}
 			if schemaDML.Match(contents) {
 				t.Errorf("schema migration %s contains seed-data DML", name)
 			}

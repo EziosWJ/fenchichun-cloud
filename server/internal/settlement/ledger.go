@@ -9,6 +9,7 @@ import (
 
 type Access struct {
 	Customer bool   `json:"customer"`
+	View     bool   `json:"view"`
 	Owner    bool   `json:"owner"`
 	Finance  bool   `json:"finance"`
 	Admin    bool   `json:"admin"`

@@ -65,6 +65,18 @@ func (r repository) preferences(ctx context.Context, id int64, input *Preference
 	return result, err
 }
 
+func (r repository) hasPermission(ctx context.Context, userID int64, permCode string) (bool, error) {
+	var allowed bool
+	err := r.db.WithContext(ctx).Raw(`SELECT EXISTS(
+  SELECT 1 FROM sys_user_role ur
+  JOIN sys_role r ON r.id=ur.role_id AND r.deleted=0 AND r.status=1
+  LEFT JOIN sys_role_menu rm ON rm.role_id=r.id
+  LEFT JOIN sys_menu m ON m.id=rm.menu_id AND m.deleted=0 AND m.status=1
+  WHERE ur.user_id=? AND (r.role_code='ADMIN' OR m.permission_code=?)
+)`, userID, permCode).Scan(&allowed).Error
+	return allowed, err
+}
+
 // Count batches, not tickets or bank transfers. The ledger orders them by ID.
 func (r repository) receipts(ctx context.Context, id int64) (Queue, error) {
 	queue := Queue{ModuleID: "grain-settlement", Items: []Item{}}
@@ -77,7 +89,9 @@ func (r repository) receipts(ctx context.Context, id int64) (Queue, error) {
  FROM dg_payment b JOIN wb_cloud_party p ON p.code=b.party
  WHERE b.state IN ('submitted','review') AND EXISTS(SELECT FROM dg_line WHERE payment_id=b.id)
  AND EXISTS(SELECT FROM sys_user_role ur JOIN sys_role r ON ur.role_id=r.id
- WHERE ur.user_id=? AND r.deleted=0 AND r.status=1 AND r.role_code='FINANCE')
+ LEFT JOIN sys_role_menu rm ON rm.role_id=r.id
+ LEFT JOIN sys_menu m ON m.id=rm.menu_id AND m.deleted=0 AND m.status=1
+ WHERE ur.user_id=? AND r.deleted=0 AND r.status=1 AND (r.role_code='ADMIN' OR m.permission_code='grain-settlement:audit'))
  ORDER BY b.id DESC LIMIT 2`, id).Scan(&rows).Error
 	if err != nil {
 		return queue, err

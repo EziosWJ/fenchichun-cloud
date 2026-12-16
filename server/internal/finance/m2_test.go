@@ -10,7 +10,7 @@ type fakeM2Store struct {
 	base            *fakeFinStore
 	configs         map[string]string
 	approvedBy      map[int64]bool
-	roleUsers       map[string][]int64
+	permUsers       map[string][]int64
 	accounts        map[int64]BankAccount
 	records         map[int64]PaymentRecord
 	invoices        map[int64]Invoice
@@ -27,7 +27,7 @@ func newFakeM2Store(base *fakeFinStore) *fakeM2Store {
 		base:       base,
 		configs:    map[string]string{"finance.balance_strict_check": "false"},
 		approvedBy: map[int64]bool{},
-		roleUsers:  map[string][]int64{"FINANCE": {30}},
+		permUsers:  map[string][]int64{"finance:invoices": {30}, "finance:bookkeeping": {30}},
 		accounts: map[int64]BankAccount{
 			1: {ID: 1, CompanyID: 1, AccountName: "工行基本户", AccountType: AccountTypeBankCurrent, CurrentBalance: 500000},     // 5000.00
 			2: {ID: 2, CompanyID: 1, AccountName: "承兑票据专户", AccountType: AccountTypeAcceptanceBill, CurrentBalance: 0}, // 承兑户
@@ -47,8 +47,18 @@ func (f *fakeM2Store) GetConfigValue(_ context.Context, key string) (string, err
 func (f *fakeM2Store) IsRequestApprovedBy(_ context.Context, _ int64, userID int64) (bool, error) {
 	return f.approvedBy[userID], nil
 }
-func (f *fakeM2Store) ListRoleUserIDs(_ context.Context, roleCode string) ([]int64, error) {
-	return f.roleUsers[roleCode], nil
+func (f *fakeM2Store) ListPermissionUserIDs(_ context.Context, permCodes ...string) ([]int64, error) {
+	var ids []int64
+	seen := make(map[int64]bool)
+	for _, code := range permCodes {
+		for _, id := range f.permUsers[code] {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids, nil
 }
 func (f *fakeM2Store) ListBankAccounts(context.Context, *int64, string) ([]BankAccount, error) {
 	return nil, nil

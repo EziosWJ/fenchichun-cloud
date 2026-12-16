@@ -72,7 +72,7 @@ describe('MaterialStatsPage', () => {
     });
 
     renderWithProviders(<MaterialStatsPage config={OTHER_MATERIALS_STATS_CONFIG} />, {
-      route: '/other-materials/today',
+      route: '/material-stats/other',
     });
 
     expect((await screen.findAllByText('55.00')).length).toBeGreaterThan(0);
@@ -132,7 +132,7 @@ describe('MaterialStatsPage', () => {
     });
 
     renderWithProviders(<MaterialStatsPage config={WOOD_CHIPS_STATS_CONFIG} />, {
-      route: '/wood-chips/today',
+      route: '/material-stats/wood-chips',
     });
 
     expect(await screen.findByText('晋A00001')).toBeInTheDocument();

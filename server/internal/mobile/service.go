@@ -76,7 +76,10 @@ func (s service) workspace(ctx context.Context, id int64, site string) (Workspac
 		}
 		out.Queues = append(out.Queues, q)
 	}
-	if user.HasRole("FINANCE") {
+	canAudit, err := s.repo.hasPermission(ctx, id, "grain-settlement:audit")
+	if err != nil {
+		slog.WarnContext(ctx, "岗位队列权限检查失败", "module", "grain-settlement", "userId", id)
+	} else if canAudit {
 		add(s.repo.receipts(ctx, id))
 	}
 	for _, name := range []string{"guard", "store", "lab"} {

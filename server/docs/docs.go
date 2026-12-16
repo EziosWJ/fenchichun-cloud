@@ -1359,59 +1359,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/api/v1/grain-outbound/plate-candidates": {
-            "get": {
-                "description": "代理厂端地磅识别候选并合并账号近期使用过的车牌与默认车牌",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "酒糟手机过磅"
-                ],
-                "summary": "获取酒糟过磅车牌识别候选",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/grainoutbound.PlateCandidatesResponse"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v1/grain-outbound/weighings/first-qr": {
-            "post": {
-                "description": "按选定车牌与当前地磅稳定读数生成首磅二维码；已持有本人首磅占用时原地更新车牌与读数而不释放称重台",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "酒糟手机过磅"
-                ],
-                "summary": "生成或原地刷新首磅二维码",
-                "parameters": [
-                    {
-                        "description": "可选车牌号",
-                        "name": "body",
-                        "in": "body",
-                        "schema": {
-                            "$ref": "#/definitions/grainoutbound.FirstQRRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/grainoutbound.Weighing"
-                        }
-                    }
-                }
-            }
-        },
         "/api/v1/grain-settlement/commands": {
             "post": {
                 "security": [
@@ -2078,28 +2025,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/api/v1/miniprogram/dictionaries": {
-            "get": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "返回启用中的厂区、货品、供应商和粮仓，供微信小程序缓存使用。",
-                "tags": [
-                    "小程序"
-                ],
-                "summary": "小程序字典",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/miniprogram.Dictionary"
-                        }
-                    }
-                }
-            }
-        },
         "/api/v1/monitoring/history": {
             "get": {
                 "security": [
@@ -2110,7 +2035,7 @@ const docTemplate = `{
                 "tags": [
                     "服务器监控"
                 ],
-                "summary": "当前 API 实例最近 30 分钟资源历史（仅 ADMIN）",
+                "summary": "当前 API 实例最近 30 分钟资源历史（需 monitor:server 权限）",
                 "parameters": [
                     {
                         "enum": [
@@ -2178,7 +2103,7 @@ const docTemplate = `{
                 "tags": [
                     "服务器监控"
                 ],
-                "summary": "Linux / Windows 宿主机资源概览（仅 ADMIN；需启用监控）",
+                "summary": "Linux / Windows 宿主机资源概览（需 monitor:server 权限与启用监控）",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -2319,7 +2244,7 @@ const docTemplate = `{
                 "tags": [
                     "公告"
                 ],
-                "summary": "ADMIN 保存公告草稿",
+                "summary": "保存公告草稿（需 system:announcement 权限）",
                 "parameters": [
                     {
                         "description": "公告草稿",
@@ -2351,7 +2276,7 @@ const docTemplate = `{
                 "tags": [
                     "公告"
                 ],
-                "summary": "ADMIN 公告管理历史分页",
+                "summary": "公告管理历史分页（需 system:announcement 权限）",
                 "parameters": [
                     {
                         "type": "integer",
@@ -2449,7 +2374,7 @@ const docTemplate = `{
                 "tags": [
                     "公告"
                 ],
-                "summary": "ADMIN 修改公告草稿（已发布内容不可修改）",
+                "summary": "修改公告草稿（需 system:announcement 权限；已发布内容不可修改）",
                 "parameters": [
                     {
                         "type": "integer",
@@ -2488,7 +2413,7 @@ const docTemplate = `{
                 "tags": [
                     "公告"
                 ],
-                "summary": "ADMIN 立即发布公告",
+                "summary": "立即发布公告（需 system:announcement 权限）",
                 "parameters": [
                     {
                         "type": "integer",
@@ -2518,7 +2443,7 @@ const docTemplate = `{
                 "tags": [
                     "公告"
                 ],
-                "summary": "ADMIN 撤下公告",
+                "summary": "撤下公告（需 system:announcement 权限）",
                 "parameters": [
                     {
                         "type": "integer",
@@ -9257,165 +9182,6 @@ const docTemplate = `{
                 }
             }
         },
-        "grainoutbound.FirstQRRequest": {
-            "type": "object",
-            "properties": {
-                "plate": {
-                    "type": "string"
-                }
-            }
-        },
-        "grainoutbound.HandoffQR": {
-            "type": "object",
-            "properties": {
-                "expiresAt": {
-                    "type": "string"
-                },
-                "value": {
-                    "type": "string"
-                }
-            }
-        },
-        "grainoutbound.PlateCandidate": {
-            "type": "object",
-            "properties": {
-                "expiresAt": {
-                    "type": "string"
-                },
-                "firstReceivedAt": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "lastReceivedAt": {
-                    "type": "string"
-                },
-                "plate": {
-                    "type": "string"
-                },
-                "sourceEvents": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/grainoutbound.PlateCandidateSource"
-                    }
-                }
-            }
-        },
-        "grainoutbound.PlateCandidateSource": {
-            "type": "object",
-            "properties": {
-                "cameraId": {
-                    "type": "integer"
-                },
-                "cameraName": {
-                    "type": "string"
-                },
-                "eventRecordId": {
-                    "type": "integer"
-                },
-                "receivedAt": {
-                    "type": "string"
-                },
-                "recognizedAt": {
-                    "type": "string"
-                }
-            }
-        },
-        "grainoutbound.PlateCandidatesResponse": {
-            "type": "object",
-            "properties": {
-                "available": {
-                    "type": "boolean"
-                },
-                "defaultPlate": {
-                    "type": "string"
-                },
-                "items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/grainoutbound.PlateCandidate"
-                    }
-                },
-                "message": {
-                    "type": "string"
-                },
-                "recentPlates": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "serverTime": {
-                    "type": "string"
-                }
-            }
-        },
-        "grainoutbound.Weighing": {
-            "type": "object",
-            "properties": {
-                "captureStatus": {
-                    "type": "string"
-                },
-                "expiresAt": {
-                    "type": "string"
-                },
-                "factoryTaskNo": {
-                    "type": "string"
-                },
-                "firstAt": {
-                    "type": "string"
-                },
-                "firstWeightMilliTonne": {
-                    "type": "integer"
-                },
-                "id": {
-                    "type": "integer"
-                },
-                "message": {
-                    "type": "string"
-                },
-                "netMilliTonne": {
-                    "type": "integer"
-                },
-                "partyCode": {
-                    "type": "string"
-                },
-                "partyName": {
-                    "type": "string"
-                },
-                "plate": {
-                    "type": "string"
-                },
-                "qr": {
-                    "$ref": "#/definitions/grainoutbound.HandoffQR"
-                },
-                "scaleCode": {
-                    "type": "string"
-                },
-                "secondAt": {
-                    "type": "string"
-                },
-                "secondWeightMilliTonne": {
-                    "type": "integer"
-                },
-                "siteCode": {
-                    "type": "string"
-                },
-                "siteName": {
-                    "type": "string"
-                },
-                "source": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string"
-                },
-                "ticketNo": {
-                    "type": "string"
-                }
-            }
-        },
         "granary.Granary": {
             "type": "object",
             "properties": {
@@ -9645,85 +9411,6 @@ const docTemplate = `{
                 },
                 "data": {},
                 "message": {
-                    "type": "string"
-                }
-            }
-        },
-        "miniprogram.Dictionary": {
-            "type": "object",
-            "properties": {
-                "granaries": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/miniprogram.Granary"
-                    }
-                },
-                "materials": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/miniprogram.Material"
-                    }
-                },
-                "sites": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/miniprogram.Site"
-                    }
-                },
-                "suppliers": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/miniprogram.Supplier"
-                    }
-                },
-                "version": {
-                    "type": "string"
-                }
-            }
-        },
-        "miniprogram.Granary": {
-            "type": "object",
-            "properties": {
-                "id": {
-                    "type": "integer"
-                },
-                "name": {
-                    "type": "string"
-                }
-            }
-        },
-        "miniprogram.Material": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "type": "string"
-                },
-                "inspectionMethod": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                }
-            }
-        },
-        "miniprogram.Site": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                }
-            }
-        },
-        "miniprogram.Supplier": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "type": "string"
-                },
-                "name": {
                     "type": "string"
                 }
             }
@@ -10576,6 +10263,9 @@ const docTemplate = `{
                 },
                 "party": {
                     "type": "string"
+                },
+                "view": {
+                    "type": "boolean"
                 }
             }
         },

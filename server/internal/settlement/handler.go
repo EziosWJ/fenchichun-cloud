@@ -69,10 +69,15 @@ func customerRoute(method, path string) bool {
 
 func access(db *gorm.DB, id int64) (Access, error) {
 	var a Access
-	err := db.Raw(`SELECT bool_or(r.role_code='DG_CUSTOMER') AS customer,bool_or(r.role_code='DG_OWNER') AS owner,
- bool_or(r.role_code='FINANCE') AS finance,bool_or(r.role_code='ADMIN') AS admin,
+	err := db.Raw(`SELECT
+ bool_or(r.role_code='DG_CUSTOMER') AS customer,
+ bool_or(r.role_code='ADMIN' OR m.permission_code='grain-settlement') AS view,
+ bool_or(r.role_code='ADMIN' OR m.permission_code='grain-settlement:price') AS owner,
+ bool_or(r.role_code='ADMIN' OR m.permission_code='grain-settlement:audit') AS finance,
+ bool_or(r.role_code='ADMIN' OR m.permission_code='grain-settlement:bind') AS admin,
  coalesce(max(p.code),'') AS party,coalesce(max(c.account),'') AS account
  FROM sys_user u JOIN sys_user_role ur ON ur.user_id=u.id JOIN sys_role r ON r.id=ur.role_id
+ LEFT JOIN sys_role_menu rm ON rm.role_id=r.id LEFT JOIN sys_menu m ON m.id=rm.menu_id AND m.status=1 AND m.deleted=0
  LEFT JOIN dg_customer c ON c.user_id=u.id LEFT JOIN wb_cloud_party p ON p.code=c.party AND p.is_customer AND p.enabled
  WHERE u.id=? AND u.status=1 AND u.deleted=0 AND r.status=1 AND r.deleted=0`, id).Scan(&a).Error
 	if err != nil {
@@ -84,7 +89,7 @@ func access(db *gorm.DB, id int64) (Access, error) {
 		}
 		return Access{Customer: true, Party: a.Party, Account: a.Account}, nil
 	}
-	if !a.Owner && !a.Finance && !a.Admin {
+	if !a.View && !a.Owner && !a.Finance && !a.Admin {
 		return a, forbidden
 	}
 	return a, nil
@@ -135,6 +140,9 @@ func (h *Handler) ledger(c *gin.Context) {
 		a, e := access(tx, p.UserID)
 		if e != nil {
 			return e
+		}
+		if !a.Customer && !a.View {
+			return forbidden
 		}
 		if f.history && !a.Finance {
 			return forbidden

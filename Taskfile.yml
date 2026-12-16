@@ -250,54 +250,6 @@ tasks:
     deps:
       - backend:test
 
-  miniprogram:install:
-    desc: 小程序 install
-    dir: miniprogram
-    cmds:
-      - npm ci
-
-  miniprogram:lint:
-    desc: 小程序 lint
-    dir: miniprogram
-    cmds:
-      - npm run lint
-
-  miniprogram:format:check:
-    desc: 小程序 format:check
-    dir: miniprogram
-    cmds:
-      - npm run format:check
-
-  miniprogram:typecheck:
-    desc: 小程序 typecheck
-    dir: miniprogram
-    cmds:
-      - npm run typecheck
-
-  miniprogram:test:
-    desc: 小程序 test
-    dir: miniprogram
-    cmds:
-      - npm test
-
-  miniprogram:build:
-    desc: 小程序 build
-    dir: miniprogram
-    cmds:
-      - npm run build
-
-  miniprogram:check:
-    desc: 小程序 check
-    dir: miniprogram
-    cmds:
-      - npm run check
-
-  miniprogram:accept:
-    desc: 小程序 accept
-    dir: miniprogram
-    cmds:
-      - npm run accept
-
   app:install:
     desc: 移动 APP install
     dir: app
@@ -588,6 +540,21 @@ tasks:
         fi
       - 'ssh {{.BUILDER_HOST}} {{.REMOTE | shellQuote}}'
 
+  mobile:print-release-urls:
+    internal: true
+    silent: true
+    vars:
+      BASE: '{{.RELEASE_BASE}}/releases/{{.APP}}'
+    cmds:
+      - |
+        latest="$(curl -fsS --max-time 20 "{{.BASE}}/latest.json" 2>/dev/null || true)"
+        if [ -n "$latest" ]; then
+          printf '%s' "$latest" | python3 -c 'import json,sys; base=sys.argv[1].rstrip("/"); fn=(json.load(sys.stdin).get("filename") or "").strip(); print("APK 直链:", f"{base}/{fn}" if fn else f"{base}/latest.apk"); print("固定入口:", f"{base}/latest.apk"); print("元数据:", f"{base}/latest.json")' "{{.BASE}}"
+        else
+          echo "APK: {{.BASE}}/latest.apk"
+          echo "元数据: {{.BASE}}/latest.json"
+        fi
+
   mobile:apk:
     desc: 构建 APP 整包 APK 并推送 CDN（默认 GitHub main；不发布到线上服务器；CLEAN=true 全量 prebuild）
     vars:
@@ -599,8 +566,9 @@ tasks:
         msg: '无法免密登录打包机 {{.BUILDER_HOST}}，请先配置 SSH 公钥（见 README「APP 发版」）。'
     cmds:
       - 'ssh {{.BUILDER_HOST}} {{.REMOTE | shellQuote}}'
-      - 'echo "APK: {{.RELEASE_BASE}}/releases/{{.APP}}/latest.apk"'
-      - 'echo "元数据: {{.RELEASE_BASE}}/releases/{{.APP}}/latest.json"'
+      - task: mobile:print-release-urls
+        vars:
+          APP: '{{.APP}}'
 
   mobile:sync-ota:
     desc: 同步本地代码到打包机并发 APP OTA（不拉 Git，仅联调）
@@ -652,8 +620,9 @@ tasks:
         --exclude '*.keystore'
         {{.ROOT_DIR}}/ {{.BUILDER_HOST}}:{{.BUILDER_DIR}}/apps/{{.APP}}/repo/
       - 'ssh {{.BUILDER_HOST}} {{.REMOTE | shellQuote}}'
-      - 'echo "APK: {{.RELEASE_BASE}}/releases/{{.APP}}/latest.apk"'
-      - 'echo "元数据: {{.RELEASE_BASE}}/releases/{{.APP}}/latest.json"'
+      - task: mobile:print-release-urls
+        vars:
+          APP: '{{.APP}}'
 
   mobile:rollback:
     desc: APP OTA 秒级回滚（默认 staging-android-2 的上一版，RELEASE_ID 可指定）
@@ -694,7 +663,7 @@ tasks:
         echo "== 整包 APK =="
         latest="$(curl -fsS --max-time 20 "{{.LATEST_URL}}" 2>/dev/null || true)"
         if [ -n "$latest" ]; then
-          printf '%s' "$latest" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("版本:", d.get("version","-")); print("versionCode:", d.get("versionCode","-")) if "versionCode" in d else None; print("runtimeVersion:", d.get("runtimeVersion","-")) if "runtimeVersion" in d else None; print("构建时间(UTC):", d.get("timestamp","-")); print("commit:", d.get("commit","-")); print("APK 大小: %.2f MiB" % (d.get("size",0)/1048576.0)); print("下载:", sys.argv[1])' "{{.RELEASE_BASE}}/releases/{{.APP}}/latest.apk"
+          printf '%s' "$latest" | python3 -c 'import json,sys; d=json.load(sys.stdin); base=sys.argv[1].rstrip("/"); fn=(d.get("filename") or "").strip(); print("版本:", d.get("version","-")); print("versionCode:", d.get("versionCode","-")) if "versionCode" in d else None; print("runtimeVersion:", d.get("runtimeVersion","-")) if "runtimeVersion" in d else None; print("构建时间(UTC):", d.get("timestamp","-")); print("commit:", d.get("commit","-")); print("APK 大小: %.2f MiB" % (d.get("size",0)/1048576.0)); print("APK 直链:", f"{base}/{fn}") if fn else None; print("固定入口:", f"{base}/latest.apk")' "{{.RELEASE_BASE}}/releases/{{.APP}}"
         else
           echo "（暂无整包发布）"
         fi

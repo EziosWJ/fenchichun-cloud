@@ -51,26 +51,26 @@ func NewHandler(service HandlerService) (*Handler, error) {
 
 // RegisterRoutes registers dictionary routes on an already authenticated
 // /api/v1/system router group.
-func RegisterRoutes(router gin.IRouter, handler *Handler) {
+func RegisterRoutes(router gin.IRouter, handler *Handler, authz ...auth.Authorizer) {
 	types := router.Group("/dict-type")
-	types.GET("/page", handler.typePage)
-	types.GET("/:id", handler.typeDetail)
-	types.POST("", handler.createType)
-	types.PUT("/:id", handler.updateType)
-	types.DELETE("/:id", handler.deleteType)
-	types.POST("/batch-delete", handler.deleteTypes)
-	types.PATCH("/:id/status", handler.typeStatus)
+	types.GET("/page", auth.WithPermission(authz, handler.typePage, "system:dict")...)
+	types.GET("/:id", auth.WithPermission(authz, handler.typeDetail, "system:dict")...)
+	types.POST("", auth.WithPermission(authz, handler.createType, "system:dict")...)
+	types.PUT("/:id", auth.WithPermission(authz, handler.updateType, "system:dict")...)
+	types.DELETE("/:id", auth.WithPermission(authz, handler.deleteType, "system:dict")...)
+	types.POST("/batch-delete", auth.WithPermission(authz, handler.deleteTypes, "system:dict")...)
+	types.PATCH("/:id/status", auth.WithPermission(authz, handler.typeStatus, "system:dict")...)
 
 	data := router.Group("/dict-data")
-	data.GET("/page", handler.dataPage)
-	data.GET("/:id", handler.dataDetail)
-	data.POST("", handler.createData)
-	data.PUT("/:id", handler.updateData)
-	data.DELETE("/:id", handler.deleteData)
-	data.POST("/batch-delete", handler.deleteDataBatch)
+	data.GET("/page", auth.WithPermission(authz, handler.dataPage, "system:dict")...)
+	data.GET("/:id", auth.WithPermission(authz, handler.dataDetail, "system:dict")...)
+	data.POST("", auth.WithPermission(authz, handler.createData, "system:dict")...)
+	data.PUT("/:id", auth.WithPermission(authz, handler.updateData, "system:dict")...)
+	data.DELETE("/:id", auth.WithPermission(authz, handler.deleteData, "system:dict")...)
+	data.POST("/batch-delete", auth.WithPermission(authz, handler.deleteDataBatch, "system:dict")...)
 
 	dict := router.Group("/dict")
-	dict.GET("/:dictCode/items", handler.items)
+	dict.GET("/:dictCode/items", auth.WithEmployee(authz, handler.items)...)
 }
 
 type typeRequest struct {

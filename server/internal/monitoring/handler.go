@@ -26,7 +26,7 @@ func principalID(c *gin.Context) (int64, bool) {
 }
 
 // overview godoc
-// @Summary Linux / Windows 宿主机资源概览（仅 ADMIN；需启用监控）
+// @Summary Linux / Windows 宿主机资源概览（需 monitor:server 权限与启用监控）
 // @Tags 服务器监控
 // @Security BearerAuth
 // @Success 200 {object} OverviewEnvelope
@@ -44,7 +44,7 @@ func (h *Handler) overview(c *gin.Context) {
 }
 
 // history godoc
-// @Summary 当前 API 实例最近 30 分钟资源历史（仅 ADMIN）
+// @Summary 当前 API 实例最近 30 分钟资源历史（需 monitor:server 权限）
 // @Tags 服务器监控
 // @Security BearerAuth
 // @Param resource query string true "资源" Enums(cpu,memory,filesystem,disk,network,gpu)

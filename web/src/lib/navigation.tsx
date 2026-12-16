@@ -2,7 +2,7 @@ import type { MenuProps } from 'antd';
 import { Bell } from 'lucide-react';
 import { getMenuIcon } from './menu-icons';
 import { resolveMenuRoute } from './menus';
-import { adminMenuRoutes, sidebarStaticRoutes, type AppRouteDefinition } from '../config/routes';
+import { sidebarStaticRoutes, type AppRouteDefinition } from '../config/routes';
 import type { CurrentUserMenu } from '../types/auth';
 
 export type MenuItem = NonNullable<MenuProps['items']>[number];
@@ -22,7 +22,7 @@ function routeMenuItem(route: AppRouteDefinition, label?: string): MenuItem {
 }
 
 function backendMenuItem(menu: CurrentUserMenu, externalUrls: Map<string, string>): MenuItem | null {
-  if (menu.visible !== 1) return null;
+  if (menu.visible !== 1 || menu.menuType === 'BUTTON') return null;
   const Icon = getMenuIcon(menu.icon);
 
   if (menu.menuType === 'LINK') {
@@ -60,7 +60,6 @@ function backendMenuItem(menu: CurrentUserMenu, externalUrls: Map<string, string
 
 export function buildSidebarNavigation(
   menus: CurrentUserMenu[],
-  isAdminUser: boolean,
 ): SidebarNavigation {
   const externalUrls = new Map<string, string>();
   const items: MenuItem[] = [];
@@ -71,14 +70,11 @@ export function buildSidebarNavigation(
   const messageChildren: MenuItem[] = sidebarStaticRoutes
     .filter((route) => route.path !== '/dashboard')
     .map((route) => routeMenuItem(route));
-  if (isAdminUser) {
-    adminMenuRoutes.forEach((route) => messageChildren.push(routeMenuItem(route)));
-  }
   const systemMenus: MenuItem[] = [];
   menus.forEach((menu) => {
     const item = backendMenuItem(menu, externalUrls);
     if (!item) return;
-    if (menu.path === '/system' || menu.path === '/log' || menu.path === '/system/file' || menu.path === '/monitor') {
+    if (menu.path === '/system' || menu.path === '/ops') {
       systemMenus.push(item);
     } else {
       items.push(item);

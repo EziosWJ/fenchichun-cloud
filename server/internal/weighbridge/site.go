@@ -36,17 +36,23 @@ func siteError(err error) error {
 func validSite(in SiteInput) bool {
 	return identityCode.MatchString(in.Code) && strings.TrimSpace(in.Name) != "" && utf8.RuneCountInString(in.Name) <= 100
 }
-func adminCount(tx *gorm.DB, actor int64) (int64, error) {
+func hasPermissionCount(tx *gorm.DB, actor int64, permCode string) (int64, error) {
 	var count int64
-	err := tx.Table("sys_user_role ur").Joins("JOIN sys_role r ON r.id = ur.role_id").Where("ur.user_id = ? AND r.role_code = ? AND r.status = 1 AND r.deleted = 0", actor, "ADMIN").Count(&count).Error
+	err := tx.Table("sys_user u").
+		Joins("JOIN sys_user_role ur ON ur.user_id = u.id").
+		Joins("JOIN sys_role r ON r.id = ur.role_id AND r.status = 1 AND r.deleted = 0").
+		Joins("LEFT JOIN sys_role_menu rm ON rm.role_id = r.id").
+		Joins("LEFT JOIN sys_menu m ON m.id = rm.menu_id AND m.status = 1 AND m.deleted = 0").
+		Where("u.id = ? AND u.status = 1 AND u.deleted = 0 AND NOT EXISTS (SELECT 1 FROM sys_user_role cr JOIN sys_role crr ON crr.id = cr.role_id WHERE cr.user_id = u.id AND crr.role_code = 'DG_CUSTOMER') AND NOT EXISTS (SELECT 1 FROM dg_customer dc WHERE dc.user_id = u.id) AND (r.role_code = 'ADMIN' OR m.permission_code = ?)", actor, permCode).
+		Count(&count).Error
 	return count, err
 }
 func requireSiteAdmin(tx *gorm.DB, actor int64) error {
-	count, err := adminCount(tx, actor)
+	count, err := hasPermissionCount(tx, actor, "weighbridge:sites")
 	if err != nil {
 		return err
 	}
-	if count != 1 {
+	if count == 0 {
 		return ErrForbidden
 	}
 	return nil

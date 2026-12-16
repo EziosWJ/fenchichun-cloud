@@ -12,12 +12,21 @@ type memoryStore struct {
 	menus       map[int64]Menu
 	roleMenus   map[int64][]int64
 	usersByRole map[int64]int64
+	adminUsers  map[int64]bool
+	userMenus   map[int64][]int64
 	auditError  error
 	lastEvent   AuditEvent
 }
 
 func newMemoryStore() *memoryStore {
-	return &memoryStore{roles: map[int64]Role{}, menus: map[int64]Menu{}, roleMenus: map[int64][]int64{}, usersByRole: map[int64]int64{}}
+	return &memoryStore{
+		roles:       map[int64]Role{},
+		menus:       map[int64]Menu{},
+		roleMenus:   map[int64][]int64{},
+		usersByRole: map[int64]int64{},
+		adminUsers:  map[int64]bool{},
+		userMenus:   map[int64][]int64{},
+	}
 }
 func (s *memoryStore) PageRoles(context.Context, RolePageQuery) (Page[Role], error) {
 	return Page[Role]{}, nil
@@ -88,6 +97,12 @@ func (s *memoryStore) SetRoleStatus(_ context.Context, id int64, status int, e A
 }
 func (s *memoryStore) RoleMenuIDs(_ context.Context, id int64) ([]int64, error) {
 	return s.roleMenus[id], nil
+}
+func (s *memoryStore) IsUserAdmin(_ context.Context, userID int64) (bool, error) {
+	return s.adminUsers[userID], nil
+}
+func (s *memoryStore) UserMenuIDs(_ context.Context, userID int64) ([]int64, error) {
+	return s.userMenus[userID], nil
 }
 func (s *memoryStore) ReplaceRoleMenus(_ context.Context, id int64, ids []int64, e AuditEvent) error {
 	if s.auditError != nil {
@@ -175,17 +190,27 @@ func (s *memoryStore) SetMenuStatus(_ context.Context, id int64, status int, e A
 	return nil
 }
 
-func TestBuiltinCodeProtectedButStatusMayChange(t *testing.T) {
+func TestBuiltinCodeProtectedAndAdminLockdown(t *testing.T) {
 	store := newMemoryStore()
 	store.roles[1] = Role{ID: 1, RoleName: "管理员", RoleCode: "ADMIN", Status: 1, IsBuiltin: BuiltinYes}
+	store.roles[2] = Role{ID: 2, RoleName: "财务", RoleCode: "FINANCE", Status: 1, IsBuiltin: BuiltinYes}
 	s, _ := NewService(store)
-	if err := s.SetRoleStatus(context.Background(), AuditMetadata{ActorID: 1, RequestID: "r"}, 1, StatusDisabled); err != nil {
-		t.Fatalf("builtin role status should follow Java contract: %v", err)
+	if err := s.SetRoleStatus(context.Background(), AuditMetadata{ActorID: 1, RequestID: "r"}, 1, StatusDisabled); !errors.Is(err, ErrBuiltinProtected) {
+		t.Fatalf("ADMIN disable error=%v, want ErrBuiltinProtected", err)
 	}
-	if store.roles[1].Status != 0 {
+	if err := s.AssignRoleMenus(context.Background(), AuditMetadata{ActorID: 1, RequestID: "r"}, 1, []int64{1}); !errors.Is(err, ErrBuiltinProtected) {
+		t.Fatalf("ADMIN assign menus error=%v, want ErrBuiltinProtected", err)
+	}
+	if _, err := s.UpdateRole(context.Background(), AuditMetadata{}, 1, RoleInput{RoleName: "管理员", RoleCode: "ADMIN", Status: StatusDisabled}); !errors.Is(err, ErrBuiltinProtected) {
+		t.Fatalf("ADMIN update disabled error=%v, want ErrBuiltinProtected", err)
+	}
+	if err := s.SetRoleStatus(context.Background(), AuditMetadata{ActorID: 1, RequestID: "r"}, 2, StatusDisabled); err != nil {
+		t.Fatalf("non-ADMIN builtin role status should change: %v", err)
+	}
+	if store.roles[2].Status != 0 {
 		t.Fatal("status missing")
 	}
-	_, err := s.UpdateRole(context.Background(), AuditMetadata{}, 1, RoleInput{RoleName: "管理员", RoleCode: "ROOT", Status: 1})
+	_, err := s.UpdateRole(context.Background(), AuditMetadata{}, 2, RoleInput{RoleName: "财务", RoleCode: "ROOT", Status: 1})
 	if !errors.Is(err, ErrBuiltinProtected) {
 		t.Fatalf("builtin code update error=%v", err)
 	}
@@ -246,41 +271,81 @@ func TestBatchDeleteWritesOneAuditEvent(t *testing.T) {
 		t.Fatal("role 3 must be deleted")
 	}
 }
-func TestAssignRoleMenusSyncsMaterialStatsPermissions(t *testing.T) {
+func TestAssignRoleMenusDoesNotAutoLinkOtherStatsAndSupportsButtonMenu(t *testing.T) {
 	store := newMemoryStore()
-	store.roles[1] = Role{ID: 1, RoleName: "运营", RoleCode: "OPS", Status: 1}
+	store.roles[2] = Role{ID: 2, RoleName: "运营", RoleCode: "OPS", Status: 1}
 	code := func(v string) *string { return &v }
-	menus := []Menu{
-		{ID: 1, MenuType: "DIR", PermissionCode: code(distillerGrainsCode)},
-		{ID: 2, MenuType: "MENU", PermissionCode: code("distiller-grains:today")},
-		{ID: 3, MenuType: "MENU", PermissionCode: code("distiller-grains:week")},
-		{ID: 10, MenuType: "DIR", PermissionCode: code("material-stats:wood-chips")},
-		{ID: 11, MenuType: "DIR", PermissionCode: code("material-stats:other")},
-		{ID: 12, MenuType: "DIR", PermissionCode: code("material-stats:koji")},
-		{ID: 20, MenuType: "MENU", PermissionCode: code("material-stats:wood-chips:today")},
-		{ID: 21, MenuType: "MENU", PermissionCode: code("material-stats:other:today")},
-		{ID: 22, MenuType: "MENU", PermissionCode: code("material-stats:koji:today")},
-		{ID: 23, MenuType: "MENU", PermissionCode: code("material-stats:wood-chips:week")},
-		{ID: 24, MenuType: "MENU", PermissionCode: code("material-stats:other:week")},
-		{ID: 25, MenuType: "MENU", PermissionCode: code("material-stats:koji:week")},
-	}
-	for _, menu := range menus {
-		store.menus[menu.ID] = menu
-	}
+	path := func(v string) *string { return &v }
 	s, _ := NewService(store)
 
-	if err := s.AssignRoleMenus(context.Background(), AuditMetadata{}, 1, []int64{1, 2, 23}); err != nil {
-		t.Fatalf("assign menus=%v", err)
+	parentMenu, err := s.CreateMenu(context.Background(), AuditMetadata{}, MenuInput{ParentID: 0, MenuName: "酒糟结算", MenuType: "MENU", Path: path("/settlement"), Component: code("grain-settlement/index"), PermissionCode: code("grain-settlement"), Status: 1, Visible: 1})
+	if err != nil {
+		t.Fatalf("create parent menu=%v", err)
 	}
-	want := []int64{1, 2, 10, 11, 12, 20, 21, 22}
-	if got := store.roleMenus[1]; !slices.Equal(got, want) {
-		t.Fatalf("material stats menus=%v want=%v", got, want)
+	if _, err := s.CreateMenu(context.Background(), AuditMetadata{}, MenuInput{ParentID: 0, MenuName: "缺少父级", MenuType: "BUTTON", PermissionCode: code("a:b"), Status: 1, Visible: 0}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("top-level button error=%v, want ErrInvalidInput", err)
+	}
+	if _, err := s.CreateMenu(context.Background(), AuditMetadata{}, MenuInput{ParentID: parentMenu.ID, MenuName: "缺少权限码", MenuType: "BUTTON", Status: 1, Visible: 0}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("button without permissionCode error=%v", err)
+	}
+	if _, err := s.CreateMenu(context.Background(), AuditMetadata{}, MenuInput{ParentID: parentMenu.ID, MenuName: "非法路径", MenuType: "BUTTON", Path: path("/bad"), PermissionCode: code("a:b"), Status: 1, Visible: 0}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("button with path error=%v", err)
+	}
+	btn, err := s.CreateMenu(context.Background(), AuditMetadata{}, MenuInput{ParentID: parentMenu.ID, MenuName: "酒糟定价", MenuType: "BUTTON", PermissionCode: code("grain-settlement:price"), Status: 1, Visible: 1})
+	if err != nil || btn.Visible != StatusDisabled || btn.MenuType != "BUTTON" {
+		t.Fatalf("create button menu=%+v err=%v", btn, err)
 	}
 
-	if err := s.AssignRoleMenus(context.Background(), AuditMetadata{}, 1, []int64{20, 23}); err != nil {
-		t.Fatalf("assign material only=%v", err)
+	other := Menu{ID: 99, MenuType: "MENU", PermissionCode: code("material-stats:wood-chips")}
+	store.menus[other.ID] = other
+	if err := s.AssignRoleMenus(context.Background(), AuditMetadata{}, 2, []int64{btn.ID}); err != nil {
+		t.Fatalf("assign menus=%v", err)
 	}
-	if got := store.roleMenus[1]; len(got) != 0 {
-		t.Fatalf("material menus must follow distiller grants, got=%v", got)
+	if got := store.roleMenus[2]; !slices.Equal(got, []int64{btn.ID}) {
+		t.Fatalf("assigned menus=%v want=[%d]", got, btn.ID)
+	}
+}
+
+func TestAssignRoleMenusScopeAndDGCustomerAndHierarchy(t *testing.T) {
+	store := newMemoryStore()
+	strPtr := func(v string) *string { return &v }
+	store.roles[2] = Role{ID: 2, RoleName: "自定义", RoleCode: "CUSTOM", Status: 1}
+	store.roles[3] = Role{ID: 3, RoleName: "酒糟客户", RoleCode: "DG_CUSTOMER", Status: 1, IsBuiltin: BuiltinYes}
+	store.menus[1] = Menu{ID: 1, ParentID: 0, MenuName: "目录", MenuType: "DIR", Path: strPtr("/dir"), PermissionCode: strPtr("dir"), Status: 1, Visible: 1}
+	store.menus[2] = Menu{ID: 2, ParentID: 1, MenuName: "外链", MenuType: "LINK", ExternalURL: strPtr("https://example.com"), PermissionCode: strPtr("dir:link"), Status: 1, Visible: 1}
+	store.menus[3] = Menu{ID: 3, ParentID: 1, MenuName: "页面", MenuType: "MENU", Path: strPtr("/dir/page"), Component: strPtr("dir/page/index"), PermissionCode: strPtr("dir:page"), Status: 1, Visible: 1}
+	store.menus[4] = Menu{ID: 4, ParentID: 3, MenuName: "按钮", MenuType: "BUTTON", PermissionCode: strPtr("dir:page:btn"), Status: 1, Visible: 0}
+	store.adminUsers[1] = true
+	store.userMenus[10] = []int64{1, 3}
+	s, _ := NewService(store)
+	ctx := context.Background()
+
+	// DG_CUSTOMER menus are locked.
+	if err := s.AssignRoleMenus(ctx, AuditMetadata{ActorID: 1}, 3, []int64{1}); !errors.Is(err, ErrBuiltinProtected) {
+		t.Fatalf("DG_CUSTOMER assign menus err=%v, want ErrBuiltinProtected", err)
+	}
+
+	// Non-ADMIN cannot assign menus outside its own scope.
+	if err := s.AssignRoleMenus(ctx, AuditMetadata{ActorID: 10}, 2, []int64{1, 4}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("non-admin out-of-scope assign err=%v, want ErrForbidden", err)
+	}
+	if err := s.AssignRoleMenus(ctx, AuditMetadata{ActorID: 10}, 2, []int64{1, 3}); err != nil {
+		t.Fatalf("non-admin in-scope assign err=%v", err)
+	}
+
+	// ADMIN bypasses userMenus scope check.
+	if err := s.AssignRoleMenus(ctx, AuditMetadata{ActorID: 1}, 2, []int64{1, 3, 4}); err != nil {
+		t.Fatalf("admin assign err=%v", err)
+	}
+
+	// Cannot nest under LINK or convert parent with children to BUTTON/LINK.
+	if _, err := s.CreateMenu(ctx, AuditMetadata{ActorID: 1}, MenuInput{ParentID: 2, MenuName: "子页", MenuType: "MENU", Path: strPtr("/dir/sub"), Component: strPtr("dir/sub/index"), PermissionCode: strPtr("dir:sub"), Status: 1, Visible: 1}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("create under LINK err=%v, want ErrInvalidInput", err)
+	}
+	if _, err := s.UpdateMenu(ctx, AuditMetadata{ActorID: 1}, 3, MenuInput{ParentID: 1, MenuName: "页面", MenuType: "BUTTON", PermissionCode: strPtr("dir:page"), Status: 1, Visible: 0}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("convert menu with children to BUTTON err=%v, want ErrInvalidInput", err)
+	}
+	if _, err := s.UpdateMenu(ctx, AuditMetadata{ActorID: 1}, 3, MenuInput{ParentID: 1, MenuName: "页面", MenuType: "LINK", ExternalURL: strPtr("https://example.com"), PermissionCode: strPtr("dir:page"), Status: 1, Visible: 1}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("convert menu with children to LINK err=%v, want ErrInvalidInput", err)
 	}
 }

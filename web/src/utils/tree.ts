@@ -26,6 +26,7 @@ export function menuTreeToOptions(
     items.map((menu) => ({
       value: menu.id,
       title: menu.menuName,
+      disabled: menu.menuType === 'BUTTON',
       children: menu.children?.length ? walk(menu.children) : undefined,
     }));
   return options.includeRoot === false ? walk(menus) : [...nodes, ...walk(menus)];

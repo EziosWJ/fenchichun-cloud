@@ -32,12 +32,8 @@ func ResolveAppIdentity(db *gorm.DB, userID int64) (AppIdentity, error) {
 	return identity, err
 }
 
-func (u *CurrentUser) HasRole(code string) bool {
-	return slices.ContainsFunc(u.Roles, func(r CurrentUserRole) bool { return r.RoleCode == code })
-}
-
 // ModuleIDs are UI capabilities only. Each business endpoint still authorizes
-// the operation. Statistics retain the existing mobile role restrictions.
+// the operation by permission code.
 func (u *CurrentUser) applyCapabilities(identity AppIdentity, permissions []string) {
 	u.AppIdentity = identity.Kind
 	u.CustomerParty = identity.Party
@@ -71,16 +67,14 @@ func (u *CurrentUser) applyCapabilities(identity AppIdentity, permissions []stri
 	add("grain-intake-store", trips && has("grain-intake:trip-edit", "grain-intake:unload", "grain-intake:issue-permit", "grain-intake:ticket"))
 	add("grain-intake-lab", trips && has("laboratory:inspections") && has("laboratory:inspect"))
 	add("grain-intake-guard", has("grain-intake:permits") && has("grain-intake:release"))
-	add("weighbridge-records", true)
-	finance := u.HasRole("FINANCE") || u.HasRole("ADMIN")
-	owner := u.HasRole("DG_OWNER")
-	settlementAccess := finance || owner
+	add("weighbridge-records", has("weighbridge:tickets"))
+	settlementAccess := has("grain-settlement")
 	add("grain-settlement", settlementAccess)
 	add("grain-settlement-form", settlementAccess)
 	add("grain-settlement-records", settlementAccess)
-	add("grain-settlement-pricing", owner)
-	for _, id := range []string{"material-stats-other", "material-stats-wood-chips", "material-stats-koji"} {
-		add(id, finance || u.HasRole("STORE"))
-	}
-	add("finance-distiller-grains", finance)
+	add("grain-settlement-pricing", has("grain-settlement:price"))
+	add("material-stats-other", has("material-stats:other"))
+	add("material-stats-wood-chips", has("material-stats:wood-chips"))
+	add("material-stats-koji", has("material-stats:koji"))
+	add("finance-distiller-grains", has("distiller-grains"))
 }

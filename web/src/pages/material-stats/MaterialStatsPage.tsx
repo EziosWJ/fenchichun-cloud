@@ -1,12 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { Alert, Button, DatePicker, Segmented, Select, Skeleton, Table } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useQuery } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { CalendarDays, PackageOpen } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
-import { paths } from '../../config/paths';
 import { getApiErrorMessage } from '../../lib/api/errors';
 import {
   materialStats,
@@ -213,8 +212,8 @@ function summarizeDirection(
   return { inbound, outbound };
 }
 
-function modeFromPath(pathname: string): Mode {
-  const value = pathname.split('/')[3];
+function modeFromSearchParams(searchParams: URLSearchParams): Mode {
+  const value = searchParams.get('period');
   return modeOrder.includes(value as Mode) ? (value as Mode) : 'today';
 }
 
@@ -250,9 +249,8 @@ function resolveRange(mode: Mode, range: [Dayjs, Dayjs], today: string): { from:
 }
 
 export default function MaterialStatsPage({ config }: { config: MaterialStatsConfig }) {
-  const { pathname } = useLocation();
-  const navigate = useNavigate();
-  const mode = modeFromPath(pathname);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const mode = modeFromSearchParams(searchParams);
   const { calendarToday } = useCurrentBeijingDate();
   const [party, setParty] = useState('');
   const [range, setRange] = useState<[Dayjs, Dayjs]>(() => {
@@ -491,7 +489,15 @@ export default function MaterialStatsPage({ config }: { config: MaterialStatsCon
             className={styles.tabs}
             value={mode}
             options={modeOrder.map((item) => ({ value: item, label: tabLabel(item) }))}
-            onChange={(value) => navigate(paths.materialStats(config.key, value as Mode))}
+            onChange={(value) => {
+              const next = new URLSearchParams(searchParams);
+              if (value === 'today') {
+                next.delete('period');
+              } else {
+                next.set('period', String(value));
+              }
+              setSearchParams(next);
+            }}
           />
           <div className={styles.filters}>
             <div className={styles.filterField}>

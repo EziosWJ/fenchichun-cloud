@@ -152,7 +152,8 @@ func (h *Handler) rejectTask(c *gin.Context) {
 }
 
 func (h *Handler) instanceDetail(c *gin.Context) {
-	if _, ok := h.requireLogin(c); !ok {
+	p, ok := h.requireLogin(c)
+	if !ok {
 		return
 	}
 	id, ok := parseID(c)
@@ -160,7 +161,42 @@ func (h *Handler) instanceDetail(c *gin.Context) {
 		return
 	}
 	res, err := h.service.FindInstance(c.Request.Context(), id)
-	writeOut(c, res, err)
+	if err != nil {
+		writeOut(c, nil, err)
+		return
+	}
+	allowed := res.ApplicantID == p.UserID
+	if !allowed {
+		for _, task := range res.Tasks {
+			if task.AssigneeID == p.UserID {
+				allowed = true
+				break
+			}
+		}
+	}
+	if !allowed {
+		ctx := c.Request.Context()
+		hasScopeAll, permErr := h.service.HasPermission(ctx, p.UserID, "finance:scope:all")
+		if permErr != nil {
+			writeOut(c, nil, permErr)
+			return
+		}
+		if hasScopeAll {
+			allowed = true
+		} else {
+			hasFlowConfig, cfgErr := h.service.HasPermission(ctx, p.UserID, "finance:workflow:config")
+			if cfgErr != nil {
+				writeOut(c, nil, cfgErr)
+				return
+			}
+			allowed = hasFlowConfig
+		}
+	}
+	if !allowed {
+		platformhttp.WriteError(c, http.StatusForbidden, platformhttp.CodeForbidden, "无权访问该审批实例", nil)
+		return
+	}
+	writeOut(c, res, nil)
 }
 
 func (h *Handler) requireLogin(c *gin.Context) (auth.Principal, bool) {

@@ -9,18 +9,27 @@ import (
 )
 
 type fake struct {
-	u         User
-	revoked   bool
-	roles     []int64
-	roleCodes map[int64]string
-	avatar    *string
-	auditErr  error
-	lastEvent AuditEvent
-	auditN    int
+	u          User
+	users      map[int64]User
+	revoked    bool
+	roles      []int64
+	roleCodes  map[int64]string
+	adminUsers map[int64]bool
+	avatar     *string
+	auditErr   error
+	lastEvent  AuditEvent
+	auditN     int
 }
 
 func (f *fake) Page(context.Context, PageQuery) (Page[User], error) { return Page[User]{}, nil }
 func (f *fake) Find(_ context.Context, id int64) (*User, error) {
+	if len(f.users) > 0 {
+		u, ok := f.users[id]
+		if !ok {
+			return nil, ErrNotFound
+		}
+		return &u, nil
+	}
 	if f.u.ID == 0 {
 		return nil, ErrNotFound
 	}
@@ -41,6 +50,24 @@ func (f *fake) RoleCodesByIDs(_ context.Context, ids []int64) ([]string, error) 
 		}
 	}
 	return out, nil
+}
+func (f *fake) IsUserAdmin(_ context.Context, userID int64) (bool, error) {
+	return f.adminUsers[userID], nil
+}
+func (f *fake) CountEnabledAdmins(context.Context) (int64, error) {
+	if len(f.users) > 0 {
+		var n int64
+		for id, u := range f.users {
+			if f.adminUsers[id] && u.Status == StatusEnabled {
+				n++
+			}
+		}
+		return n, nil
+	}
+	if f.u.ID != 0 && f.adminUsers[f.u.ID] && f.u.Status == StatusEnabled {
+		return 1, nil
+	}
+	return 0, nil
 }
 func (f *fake) Create(_ context.Context, u User, e AuditEvent) (User, error) {
 	if f.auditErr != nil {
@@ -238,8 +265,9 @@ func TestAssignUserRolesMutex(t *testing.T) {
 		roleCodes: map[int64]string{
 			1: "CASHIER",
 			2: "FINANCE",
-			3: "BOSS",
+			3: "GM",
 			4: "BIZ_STAFF",
+			5: "DG_CUSTOMER",
 		},
 	}, "default123")
 	ctx, meta := context.Background(), AuditMetadata{ActorID: 9}
@@ -247,7 +275,13 @@ func TestAssignUserRolesMutex(t *testing.T) {
 		t.Fatalf("expected ErrRoleConflict for CASHIER+FINANCE, got %v", err)
 	}
 	if err := s.AssignUserRoles(ctx, meta, 1, []int64{1, 3}); !errors.Is(err, ErrRoleConflict) {
-		t.Fatalf("expected ErrRoleConflict for CASHIER+BOSS, got %v", err)
+		t.Fatalf("expected ErrRoleConflict for CASHIER+GM, got %v", err)
+	}
+	if err := s.AssignUserRoles(ctx, meta, 1, []int64{4, 5}); !errors.Is(err, ErrRoleConflict) {
+		t.Fatalf("expected ErrRoleConflict for BIZ_STAFF+DG_CUSTOMER, got %v", err)
+	}
+	if err := s.AssignUserRoles(ctx, meta, 1, []int64{5}); err != nil {
+		t.Fatalf("unexpected error for DG_CUSTOMER alone: %v", err)
 	}
 	if err := s.AssignUserRoles(ctx, meta, 1, []int64{1, 4}); err != nil {
 		t.Fatalf("unexpected error for CASHIER+BIZ_STAFF: %v", err)
@@ -266,4 +300,76 @@ func TestBatchDeleteWritesOneAuditEvent(t *testing.T) {
 	if f.lastEvent.Action != "user.delete" || f.lastEvent.ResourceID != 0 {
 		t.Fatalf("event=%+v", f.lastEvent)
 	}
+}
+
+func TestAdminDelegationAndLastAdminGuard(t *testing.T) {
+	deptID := int64(1)
+	adminUser := User{ID: 1, Username: "admin", Nickname: "超级管理员", DeptID: &deptID, Status: StatusEnabled, IsBuiltin: 1}
+	customAdmin := User{ID: 2, Username: "admin2", Nickname: "备用超管", DeptID: &deptID, Status: StatusEnabled, IsBuiltin: 0}
+	normalUser := User{ID: 3, Username: "user3", Nickname: "普通员工", DeptID: &deptID, Status: StatusEnabled, IsBuiltin: 0}
+	roleCodes := map[int64]string{1: "ADMIN", 2: "BIZ_STAFF"}
+
+	t.Run("non-admin cannot manage admin or assign ADMIN role", func(t *testing.T) {
+		f := &fake{
+			users:      map[int64]User{1: adminUser, 2: customAdmin, 3: normalUser},
+			roleCodes:  roleCodes,
+			adminUsers: map[int64]bool{1: true, 2: true},
+		}
+		s, _ := NewService(f, "default123")
+		nonAdmin := AuditMetadata{ActorID: 3}
+		ctx := context.Background()
+
+		if err := s.UpdateUser(ctx, nonAdmin, 1, UserUpdateInput{Nickname: "x", DeptID: &deptID, Status: StatusEnabled}); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("UpdateUser admin err=%v, want ErrForbidden", err)
+		}
+		if err := s.SetUserStatus(ctx, nonAdmin, 1, StatusDisabled); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("SetUserStatus admin err=%v, want ErrForbidden", err)
+		}
+		if err := s.DeleteUser(ctx, nonAdmin, 2); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("DeleteUser custom admin err=%v, want ErrForbidden", err)
+		}
+		if err := s.DeleteUsers(ctx, nonAdmin, []int64{3, 2}); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("DeleteUsers including admin err=%v, want ErrForbidden", err)
+		}
+		if _, err := s.ResetUserPassword(ctx, nonAdmin, 1); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("ResetUserPassword admin err=%v, want ErrForbidden", err)
+		}
+		if err := s.AssignUserRoles(ctx, nonAdmin, 1, []int64{2}); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("AssignUserRoles target admin err=%v, want ErrForbidden", err)
+		}
+		if err := s.AssignUserRoles(ctx, nonAdmin, 3, []int64{1}); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("AssignUserRoles grant ADMIN err=%v, want ErrForbidden", err)
+		}
+	})
+
+	t.Run("cannot disable delete or strip role from last enabled admin", func(t *testing.T) {
+		f := &fake{
+			users:      map[int64]User{1: adminUser, 3: normalUser},
+			roleCodes:  roleCodes,
+			adminUsers: map[int64]bool{1: true},
+		}
+		s, _ := NewService(f, "default123")
+		adminActor := AuditMetadata{ActorID: 1}
+		ctx := context.Background()
+
+		if err := s.SetUserStatus(ctx, adminActor, 1, StatusDisabled); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("disable last admin err=%v, want ErrInvalid", err)
+		}
+		if err := s.UpdateUser(ctx, adminActor, 1, UserUpdateInput{Nickname: "超级管理员", DeptID: &deptID, Status: StatusDisabled}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("update-disable last admin err=%v, want ErrInvalid", err)
+		}
+		if err := s.AssignUserRoles(ctx, adminActor, 1, []int64{2}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("strip last admin role err=%v, want ErrInvalid", err)
+		}
+
+		// Batch deleting all enabled custom admins is also blocked even by ADMIN.
+		f.users = map[int64]User{2: customAdmin}
+		f.adminUsers = map[int64]bool{2: true}
+		if err := s.DeleteUser(ctx, AuditMetadata{ActorID: 2}, 2); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("delete last enabled custom admin err=%v, want ErrInvalid", err)
+		}
+		if err := s.DeleteUsers(ctx, AuditMetadata{ActorID: 2}, []int64{2}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("batch delete last enabled custom admin err=%v, want ErrInvalid", err)
+		}
+	})
 }

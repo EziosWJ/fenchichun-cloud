@@ -43,6 +43,7 @@ import {
   updateUser,
 } from '../../features/users/api';
 import { getDeptOptions } from '../../features/depts/api';
+import { isRoleOptionConflicting } from '../../features/users/roleConflicts';
 import type { UserInput, UserRecord } from '../../types/system';
 import type { ColumnsType } from 'antd/es/table';
 
@@ -291,7 +292,6 @@ export default function UsersPage() {
     <div className="pageStack">
       <PageHeader
         title="用户管理"
-        description="系统账号、部门归属、角色与登录状态。演示用的业务用户资料不属于这里。"
         extra={
           <Button type="primary" icon={<Plus size={16} />} onClick={openCreate}>
             新建用户
@@ -485,11 +485,23 @@ export default function UsersPage() {
           onChange={(values) => setSelectedRoleIds(values as number[])}
           style={{ display: 'grid', gap: 10 }}
         >
-          {(rolesQuery.data ?? []).map((role) => (
-            <Checkbox key={role.id} value={role.id} disabled={role.status === 0}>
-              {role.roleName} <Typography.Text type="secondary">（{role.roleCode}）</Typography.Text>
-            </Checkbox>
-          ))}
+          {(() => {
+            const roleCodeById = new Map((rolesQuery.data ?? []).map((r) => [r.id, r.roleCode]));
+            const selectedSet = new Set(selectedRoleIds);
+            const selectedCodes = new Set(
+              selectedRoleIds.map((id) => roleCodeById.get(id)).filter((c): c is string => Boolean(c)),
+            );
+            return (rolesQuery.data ?? []).map((role) => {
+              const checked = selectedSet.has(role.id);
+              const conflicting = !checked && isRoleOptionConflicting(role.roleCode, selectedCodes);
+              return (
+                <Checkbox key={role.id} value={role.id} disabled={(role.status === 0 && !checked) || conflicting}>
+                  {role.roleName} <Typography.Text type="secondary">（{role.roleCode}）</Typography.Text>
+                  {conflicting && <Typography.Text type="secondary">（互斥）</Typography.Text>}
+                </Checkbox>
+              );
+            });
+          })()}
         </Checkbox.Group>
       </Modal>
 

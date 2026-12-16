@@ -52,26 +52,26 @@ func NewHandler(service HandlerService) (*Handler, error) {
 }
 
 // RegisterRoutes registers routes on an already authenticated router group.
-func RegisterRoutes(router gin.IRouter, handler *Handler) {
+func RegisterRoutes(router gin.IRouter, handler *Handler, authz ...auth.Authorizer) {
 	roles := router.Group("/role")
-	roles.GET("/page", handler.rolePage)
-	roles.GET("/options", handler.roleOptions)
-	roles.GET("/:id", handler.roleDetail)
-	roles.POST("", handler.createRole)
-	roles.PUT("/:id", handler.updateRole)
-	roles.DELETE("/:id", handler.deleteRole)
-	roles.POST("/batch-delete", handler.deleteRoles)
-	roles.PATCH("/:id/status", handler.roleStatus)
-	roles.PUT("/:id/menus", handler.roleMenus)
+	roles.GET("/page", auth.WithPermission(authz, handler.rolePage, "system:role", "finance:workflow:config")...)
+	roles.GET("/options", auth.WithEmployee(authz, handler.roleOptions)...)
+	roles.GET("/:id", auth.WithPermission(authz, handler.roleDetail, "system:role")...)
+	roles.POST("", auth.WithPermission(authz, handler.createRole, "system:role")...)
+	roles.PUT("/:id", auth.WithPermission(authz, handler.updateRole, "system:role")...)
+	roles.DELETE("/:id", auth.WithPermission(authz, handler.deleteRole, "system:role")...)
+	roles.POST("/batch-delete", auth.WithPermission(authz, handler.deleteRoles, "system:role")...)
+	roles.PATCH("/:id/status", auth.WithPermission(authz, handler.roleStatus, "system:role")...)
+	roles.PUT("/:id/menus", auth.WithPermission(authz, handler.roleMenus, "system:role")...)
 	menus := router.Group("/menu")
-	menus.GET("/tree", handler.menuTree)
-	menus.GET("/page", handler.menuPage)
-	menus.GET("/:id", handler.menuDetail)
-	menus.POST("", handler.createMenu)
-	menus.PUT("/:id", handler.updateMenu)
-	menus.DELETE("/:id", handler.deleteMenu)
-	menus.POST("/batch-delete", handler.deleteMenus)
-	menus.PATCH("/:id/status", handler.menuStatus)
+	menus.GET("/tree", auth.WithPermission(authz, handler.menuTree, "system:menu", "system:role")...)
+	menus.GET("/page", auth.WithPermission(authz, handler.menuPage, "system:menu")...)
+	menus.GET("/:id", auth.WithPermission(authz, handler.menuDetail, "system:menu")...)
+	menus.POST("", auth.WithPermission(authz, handler.createMenu, "system:menu")...)
+	menus.PUT("/:id", auth.WithPermission(authz, handler.updateMenu, "system:menu")...)
+	menus.DELETE("/:id", auth.WithPermission(authz, handler.deleteMenu, "system:menu")...)
+	menus.POST("/batch-delete", auth.WithPermission(authz, handler.deleteMenus, "system:menu")...)
+	menus.PATCH("/:id/status", auth.WithPermission(authz, handler.menuStatus, "system:menu")...)
 }
 
 type roleRequest struct {
@@ -563,6 +563,8 @@ func writeError(c *gin.Context, e error) {
 		platformhttp.TemporaryUnavailable(c)
 	case errors.Is(e, ErrNotFound):
 		platformhttp.WriteError(c, http.StatusOK, platformhttp.CodeNotFound, ErrNotFound.Error(), nil)
+	case errors.Is(e, ErrForbidden):
+		platformhttp.WriteError(c, http.StatusForbidden, platformhttp.CodeForbidden, e.Error(), nil)
 	case errors.Is(e, ErrInvalidInput), errors.Is(e, ErrConflict), errors.Is(e, ErrBuiltinProtected):
 		platformhttp.WriteError(c, http.StatusOK, platformhttp.CodeBadRequest, e.Error(), nil)
 	default:

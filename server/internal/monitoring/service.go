@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	ErrForbidden = errors.New("仅 ADMIN 可访问服务器监控")
+	ErrForbidden = errors.New("无权访问服务器监控")
 	ErrInvalid   = errors.New("无效的监控资源或设备")
 	ErrDisabled  = errors.New("服务器监控模块未启用")
 )
@@ -80,7 +80,7 @@ func (s *Service) authorize(ctx context.Context, userID int64) error {
 	if s.authorizer == nil || userID <= 0 {
 		return ErrForbidden
 	}
-	ok, err := s.authorizer.IsAdmin(ctx, userID)
+	ok, err := s.authorizer.HasPermission(ctx, userID, "monitor:server")
 	if err != nil {
 		return err
 	}

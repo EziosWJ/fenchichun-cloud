@@ -82,11 +82,9 @@ export function menuTitleForPath(pathname: string, menus: CurrentUserMenu[], fal
 }
 
 export function canAccessRoute(
-  route: { menuPath?: string; adminOnly?: boolean },
+  route: { menuPath?: string },
   menus: CurrentUserMenu[],
-  user: CurrentUser | null | undefined,
 ): boolean {
-  if (route.adminOnly) return isAdmin(user);
   if (!route.menuPath) return true;
   return collectMenuPaths(menus).has(route.menuPath);
 }

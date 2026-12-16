@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   Alert,
   App,
@@ -19,7 +19,6 @@ import { useQuery } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { CalendarClock, CalendarDays, Download, FileSearch, PackageOpen, Printer } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
-import { paths } from '../../config/paths';
 import {
   distillerGrainsStats,
   exportDistillerGrains,
@@ -68,15 +67,6 @@ const modeTitles: Record<Mode, string> = {
   'last-month': '上月出库',
   detail: '详细查询',
 };
-const modePaths: Record<Mode, string> = {
-  today: paths.distillerGrainsToday,
-  yesterday: paths.distillerGrainsYesterday,
-  week: paths.distillerGrainsWeek,
-  'last-week': paths.distillerGrainsLastWeek,
-  month: paths.distillerGrainsMonth,
-  'last-month': paths.distillerGrainsLastMonth,
-  detail: paths.distillerGrainsDetail,
-};
 const emptyTitles: Record<Mode, string> = {
   today: '今天还没有酒糟出厂',
   yesterday: '昨天没有酒糟出厂',
@@ -100,8 +90,9 @@ function useNarrowViewport() {
   return narrow;
 }
 
-function modeFromPath(pathname: string): Mode {
-  return modeOrder.find((mode) => pathname.startsWith(modePaths[mode])) ?? 'today';
+function modeFromSearchParams(searchParams: URLSearchParams): Mode {
+  const period = searchParams.get('period');
+  return modeOrder.includes(period as Mode) ? (period as Mode) : 'today';
 }
 
 function formatTonnes(milliTonne: number) {
@@ -410,10 +401,9 @@ function TicketDetailPanel({ data }: { data: TicketRecord }) {
 }
 
 export default function DistillerGrainsPage() {
-  const { pathname } = useLocation();
-  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { message } = App.useApp();
-  const mode = modeFromPath(pathname);
+  const mode = modeFromSearchParams(searchParams);
   const narrow = useNarrowViewport();
   const { calendarToday, businessToday } = useCurrentBeijingDate();
   const [customer, setCustomer] = useState('');
@@ -728,7 +718,15 @@ export default function DistillerGrainsPage() {
             className={styles.tabs}
             value={mode}
             options={modeOrder.map((item) => ({ value: item, label: modeTitles[item] }))}
-            onChange={(value) => navigate(modePaths[value as Mode])}
+            onChange={(value) => {
+              const next = new URLSearchParams(searchParams);
+              if (value === 'today') {
+                next.delete('period');
+              } else {
+                next.set('period', String(value));
+              }
+              setSearchParams(next);
+            }}
           />
           <div className={styles.filters}>
             <div className={styles.filterField}>

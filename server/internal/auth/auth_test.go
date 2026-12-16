@@ -97,6 +97,14 @@ func (s *memoryStore) FindPermissionsByUserID(_ context.Context, _ int64) ([]str
 	return nil, nil
 }
 
+func (s *memoryStore) IsEmployee(_ context.Context, _ int64) (bool, error) {
+	return true, nil
+}
+
+func (s *memoryStore) IsAdmin(_ context.Context, _ int64) (bool, error) {
+	return false, nil
+}
+
 func (s *memoryStore) FindVisibleMenusByUserID(_ context.Context, _ int64) ([]CurrentUserMenu, error) {
 	return append([]CurrentUserMenu(nil), s.menus...), nil
 }

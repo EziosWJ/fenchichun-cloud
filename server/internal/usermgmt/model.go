@@ -21,6 +21,7 @@ var (
 	ErrInvalid      = errors.New("参数错误")
 	ErrOldPassword  = errors.New("旧密码错误")
 	ErrRoleConflict = errors.New("存在互斥角色，禁止同时分配")
+	ErrForbidden    = errors.New("无权操作超级管理员账号或角色")
 )
 
 type User struct {
@@ -101,4 +102,9 @@ type Store interface {
 	ResetPassword(context.Context, int64, string, AuditEvent) error
 	ChangePassword(context.Context, int64, string, AuditEvent) error
 	UpdateAvatar(context.Context, int64, *string, AuditEvent) error
+}
+
+type adminGuardStore interface {
+	IsUserAdmin(context.Context, int64) (bool, error)
+	CountEnabledAdmins(context.Context) (int64, error)
 }

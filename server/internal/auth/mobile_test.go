@@ -5,16 +5,12 @@ import (
 	"testing"
 )
 
-func TestApplyCapabilitiesGrainSettlementModules(t *testing.T) {
-	t.Run("FINANCE + BOSS + DG_OWNER receives all four settlement modules", func(t *testing.T) {
+func TestApplyCapabilitiesUsesPermissionsOnly(t *testing.T) {
+	t.Run("grain settlement modules follow grain-settlement and price permissions", func(t *testing.T) {
 		u := &CurrentUser{
-			Roles: []CurrentUserRole{
-				{RoleCode: "FINANCE"},
-				{RoleCode: "BOSS"},
-				{RoleCode: "DG_OWNER"},
-			},
+			Roles: []CurrentUserRole{{RoleCode: "GM"}},
 		}
-		u.applyCapabilities(AppIdentity{Kind: "employee"}, nil)
+		u.applyCapabilities(AppIdentity{Kind: "employee"}, []string{"grain-settlement", "grain-settlement:price"})
 		for _, id := range []string{
 			"grain-settlement",
 			"grain-settlement-form",
@@ -25,13 +21,16 @@ func TestApplyCapabilitiesGrainSettlementModules(t *testing.T) {
 				t.Fatalf("expected module %q in %v", id, u.ModuleIDs)
 			}
 		}
+		if slices.Contains(u.ModuleIDs, "weighbridge-records") {
+			t.Fatalf("weighbridge-records must require weighbridge:tickets, got %v", u.ModuleIDs)
+		}
 	})
 
-	t.Run("FINANCE without DG_OWNER omits grain-settlement-pricing", func(t *testing.T) {
+	t.Run("settlement view without pricing permission omits grain-settlement-pricing", func(t *testing.T) {
 		u := &CurrentUser{
 			Roles: []CurrentUserRole{{RoleCode: "FINANCE"}},
 		}
-		u.applyCapabilities(AppIdentity{Kind: "employee"}, nil)
+		u.applyCapabilities(AppIdentity{Kind: "employee"}, []string{"grain-settlement"})
 		for _, id := range []string{
 			"grain-settlement",
 			"grain-settlement-form",
@@ -43,6 +42,33 @@ func TestApplyCapabilitiesGrainSettlementModules(t *testing.T) {
 		}
 		if slices.Contains(u.ModuleIDs, "grain-settlement-pricing") {
 			t.Fatalf("unexpected grain-settlement-pricing in %v", u.ModuleIDs)
+		}
+	})
+
+	t.Run("all 17 employee modules map directly from permission codes", func(t *testing.T) {
+		u := &CurrentUser{}
+		u.applyCapabilities(AppIdentity{Kind: "employee"}, []string{
+			"finance:approvals",
+			"finance:requests",
+			"finance:cashier",
+			"finance:invoices",
+			"finance:dashboard",
+			"grain-intake:trips",
+			"grain-intake:trip-edit",
+			"laboratory:inspections",
+			"laboratory:inspect",
+			"grain-intake:permits",
+			"grain-intake:release",
+			"weighbridge:tickets",
+			"grain-settlement",
+			"grain-settlement:price",
+			"material-stats:other",
+			"material-stats:wood-chips",
+			"material-stats:koji",
+			"distiller-grains",
+		})
+		if len(u.ModuleIDs) != 17 {
+			t.Fatalf("expected 17 modules, got %d: %v", len(u.ModuleIDs), u.ModuleIDs)
 		}
 	})
 

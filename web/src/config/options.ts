@@ -26,6 +26,7 @@ export const MENU_TYPE_OPTIONS = [
   { value: 'DIR', label: '目录' },
   { value: 'MENU', label: '菜单' },
   { value: 'LINK', label: '外链' },
+  { value: 'BUTTON', label: '操作权限' },
 ] as const;
 
 export const CONFIG_TYPE_OPTIONS = [

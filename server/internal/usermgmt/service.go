@@ -2,8 +2,10 @@ package usermgmt
 
 import (
 	"context"
-	"golang.org/x/crypto/bcrypt"
+	"fmt"
 	"strings"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 type Service struct {
@@ -46,8 +48,17 @@ func (s *Service) UpdateUser(ctx context.Context, m AuditMetadata, id int64, in 
 	if e != nil {
 		return e
 	}
+	targetIsAdmin, e := s.ensureCanManageTargetUser(ctx, m, id)
+	if e != nil {
+		return e
+	}
 	if e = s.valid(ctx, in, id, false); e != nil {
 		return e
+	}
+	if targetIsAdmin && old.Status == StatusEnabled && in.Status == StatusDisabled {
+		if e = s.ensureRemainingEnabledAdmin(ctx, 1); e != nil {
+			return e
+		}
 	}
 	u := User{ID: id, Nickname: in.Nickname, Phone: in.Phone, Email: in.Email, Avatar: in.Avatar, Gender: gender(in.Gender), DeptID: in.DeptID, Status: in.Status, Remark: in.Remark}
 	if e = s.store.Update(ctx, u, old.Status == 1 && in.Status == 0, event(m, "user.update", "user", id, "修改用户")); e != nil {
@@ -63,6 +74,15 @@ func (s *Service) DeleteUser(ctx context.Context, m AuditMetadata, id int64) err
 	if u.IsBuiltin == 1 {
 		return ErrBuiltin
 	}
+	targetIsAdmin, e := s.ensureCanManageTargetUser(ctx, m, id)
+	if e != nil {
+		return e
+	}
+	if targetIsAdmin && u.Status == StatusEnabled {
+		if e = s.ensureRemainingEnabledAdmin(ctx, 1); e != nil {
+			return e
+		}
+	}
 	if e = s.store.Delete(ctx, id, event(m, "user.delete", "user", id, "删除用户")); e != nil {
 		return e
 	}
@@ -70,6 +90,7 @@ func (s *Service) DeleteUser(ctx context.Context, m AuditMetadata, id int64) err
 }
 func (s *Service) DeleteUsers(ctx context.Context, m AuditMetadata, ids []int64) error {
 	clean := unique(ids)
+	enabledAdminDeletes := 0
 	for _, id := range clean {
 		u, e := s.store.Find(ctx, id)
 		if e != nil {
@@ -77,6 +98,18 @@ func (s *Service) DeleteUsers(ctx context.Context, m AuditMetadata, ids []int64)
 		}
 		if u.IsBuiltin == 1 {
 			return ErrBuiltin
+		}
+		targetIsAdmin, e := s.ensureCanManageTargetUser(ctx, m, id)
+		if e != nil {
+			return e
+		}
+		if targetIsAdmin && u.Status == StatusEnabled {
+			enabledAdminDeletes++
+		}
+	}
+	if enabledAdminDeletes > 0 {
+		if e := s.ensureRemainingEnabledAdmin(ctx, enabledAdminDeletes); e != nil {
+			return e
 		}
 	}
 	return s.store.DeleteUsers(ctx, clean, event(m, "user.delete", "user", 0, "删除用户"))
@@ -89,6 +122,15 @@ func (s *Service) SetUserStatus(ctx context.Context, m AuditMetadata, id int64, 
 	if status < 0 || status > 1 {
 		return ErrInvalid
 	}
+	targetIsAdmin, e := s.ensureCanManageTargetUser(ctx, m, id)
+	if e != nil {
+		return e
+	}
+	if targetIsAdmin && u.Status == StatusEnabled && status == StatusDisabled {
+		if e = s.ensureRemainingEnabledAdmin(ctx, 1); e != nil {
+			return e
+		}
+	}
 	u.Status = status
 	if e = s.store.Update(ctx, *u, status == 0, event(m, "user.status", "user", id, "修改用户状态")); e != nil {
 		return e
@@ -96,7 +138,8 @@ func (s *Service) SetUserStatus(ctx context.Context, m AuditMetadata, id int64, 
 	return nil
 }
 func (s *Service) AssignUserRoles(ctx context.Context, m AuditMetadata, id int64, ids []int64) error {
-	if _, e := s.store.Find(ctx, id); e != nil {
+	u, e := s.store.Find(ctx, id)
+	if e != nil {
 		return e
 	}
 	ids = unique(ids)
@@ -111,8 +154,21 @@ func (s *Service) AssignUserRoles(ctx context.Context, m AuditMetadata, id int64
 	if e != nil {
 		return e
 	}
-	if hasConflictingRoles(codes) {
-		return ErrRoleConflict
+	if err := checkConflictingRoles(codes); err != nil {
+		return err
+	}
+	targetIsAdmin, actorIsAdmin, hasGuard, e := s.adminGuardState(ctx, m, id)
+	if e != nil {
+		return e
+	}
+	assignsAdmin := containsRoleCode(codes, "ADMIN")
+	if hasGuard && m.ActorID > 0 && !actorIsAdmin && (targetIsAdmin || assignsAdmin) {
+		return ErrForbidden
+	}
+	if targetIsAdmin && !assignsAdmin && u.Status == StatusEnabled {
+		if e = s.ensureRemainingEnabledAdmin(ctx, 1); e != nil {
+			return e
+		}
 	}
 	if e = s.store.AssignRoles(ctx, id, ids, event(m, "user.roles", "user", id, "分配用户角色")); e != nil {
 		return e
@@ -120,21 +176,26 @@ func (s *Service) AssignUserRoles(ctx context.Context, m AuditMetadata, id int64
 	return nil
 }
 
-func hasConflictingRoles(codes []string) bool {
+func checkConflictingRoles(codes []string) error {
 	has := make(map[string]bool, len(codes))
 	for _, code := range codes {
-		has[strings.ToUpper(strings.TrimSpace(code))] = true
+		if normalized := strings.ToUpper(strings.TrimSpace(code)); normalized != "" {
+			has[normalized] = true
+		}
 	}
-	if has["CASHIER"] && has["FINANCE"] {
-		return true
+	if has["DG_CUSTOMER"] && len(has) > 1 {
+		return fmt.Errorf("酒糟客户不能与其他角色同时分配: %w", ErrRoleConflict)
 	}
-	if has["CASHIER"] && has["BOSS"] {
-		return true
+	if has["CASHIER"] && (has["FINANCE"] || has["GM"]) {
+		return fmt.Errorf("出纳不能与财务或总经理角色同时分配: %w", ErrRoleConflict)
 	}
-	return false
+	return nil
 }
 func (s *Service) ResetUserPassword(ctx context.Context, m AuditMetadata, id int64) (ResetPasswordResult, error) {
 	if _, e := s.store.Find(ctx, id); e != nil {
+		return ResetPasswordResult{}, e
+	}
+	if _, e := s.ensureCanManageTargetUser(ctx, m, id); e != nil {
 		return ResetPasswordResult{}, e
 	}
 	h, e := bcrypt.GenerateFromPassword([]byte(s.defaultPassword), bcrypt.DefaultCost)
@@ -145,6 +206,59 @@ func (s *Service) ResetUserPassword(ctx context.Context, m AuditMetadata, id int
 		return ResetPasswordResult{}, e
 	}
 	return ResetPasswordResult{s.defaultPassword}, nil
+}
+
+func (s *Service) adminGuardState(ctx context.Context, m AuditMetadata, targetUserID int64) (targetIsAdmin, actorIsAdmin, hasGuard bool, err error) {
+	guard, ok := s.store.(adminGuardStore)
+	if !ok {
+		return false, false, false, nil
+	}
+	targetIsAdmin, err = guard.IsUserAdmin(ctx, targetUserID)
+	if err != nil {
+		return false, false, true, err
+	}
+	if m.ActorID > 0 {
+		actorIsAdmin, err = guard.IsUserAdmin(ctx, m.ActorID)
+		if err != nil {
+			return false, false, true, err
+		}
+	}
+	return targetIsAdmin, actorIsAdmin, true, nil
+}
+
+func (s *Service) ensureCanManageTargetUser(ctx context.Context, m AuditMetadata, targetUserID int64) (bool, error) {
+	targetIsAdmin, actorIsAdmin, hasGuard, err := s.adminGuardState(ctx, m, targetUserID)
+	if err != nil {
+		return false, err
+	}
+	if hasGuard && targetIsAdmin && m.ActorID > 0 && !actorIsAdmin {
+		return false, ErrForbidden
+	}
+	return targetIsAdmin, nil
+}
+
+func (s *Service) ensureRemainingEnabledAdmin(ctx context.Context, removing int) error {
+	guard, ok := s.store.(adminGuardStore)
+	if !ok {
+		return nil
+	}
+	count, err := guard.CountEnabledAdmins(ctx)
+	if err != nil {
+		return err
+	}
+	if count <= int64(removing) {
+		return fmt.Errorf("系统至少保留一个启用的超级管理员: %w", ErrInvalid)
+	}
+	return nil
+}
+
+func containsRoleCode(codes []string, target string) bool {
+	for _, code := range codes {
+		if strings.EqualFold(strings.TrimSpace(code), target) {
+			return true
+		}
+	}
+	return false
 }
 func (s *Service) ChangeCurrentPassword(ctx context.Context, m AuditMetadata, id int64, in ChangePasswordInput) error {
 	if in.OldPassword == "" || len(in.NewPassword) < 6 || len(in.NewPassword) > 50 {

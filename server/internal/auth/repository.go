@@ -159,23 +159,67 @@ func (r *Repository) FindCurrentUser(ctx context.Context, userID int64) (*Curren
 	return current, nil
 }
 
+func (r *Repository) isAdmin(ctx context.Context, userID int64) (bool, error) {
+	var count int64
+	err := r.db.WithContext(ctx).
+		Table("sys_user_role AS ur").
+		Joins("JOIN sys_role AS r ON r.id = ur.role_id").
+		Where("ur.user_id = ? AND r.role_code = ? AND r.status = ? AND r.deleted = ?", userID, "ADMIN", UserStatusEnabled, 0).
+		Count(&count).Error
+	if err != nil {
+		return false, fmt.Errorf("check admin role: %w", err)
+	}
+	return count > 0, nil
+}
+
+func (r *Repository) IsEmployee(ctx context.Context, userID int64) (bool, error) {
+	if userID <= 0 {
+		return false, nil
+	}
+	var count int64
+	if err := r.db.WithContext(ctx).Table("sys_user").Where("id = ? AND status = ? AND deleted = ?", userID, UserStatusEnabled, 0).Count(&count).Error; err != nil {
+		return false, fmt.Errorf("check active user: %w", err)
+	}
+	if count == 0 {
+		return false, nil
+	}
+	identity, err := ResolveAppIdentity(r.db.WithContext(ctx), userID)
+	if err != nil {
+		return false, err
+	}
+	return identity.Kind == "employee", nil
+}
+
+func (r *Repository) IsAdmin(ctx context.Context, userID int64) (bool, error) {
+	employee, err := r.IsEmployee(ctx, userID)
+	if err != nil || !employee {
+		return false, err
+	}
+	return r.isAdmin(ctx, userID)
+}
+
 func (r *Repository) FindVisibleMenusByUserID(ctx context.Context, userID int64) ([]CurrentUserMenu, error) {
 	menus := []CurrentUserMenu{}
-	identity, err := ResolveAppIdentity(r.db.WithContext(ctx), userID)
-	if err != nil || identity.Kind != "employee" {
+	employee, err := r.IsEmployee(ctx, userID)
+	if err != nil || !employee {
 		return menus, err
 	}
-	err = r.db.WithContext(ctx).
+	admin, err := r.isAdmin(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	q := r.db.WithContext(ctx).
 		Table("sys_menu AS m").
 		Select(`DISTINCT m.id, m.parent_id, m.menu_name, m.menu_type, m.path,
             m.component, m.external_url, m.icon, m.permission_code, m.sort_order, m.visible`).
-		Joins("JOIN sys_role_menu AS rm ON rm.menu_id = m.id").
-		Joins("JOIN sys_user_role AS ur ON ur.role_id = rm.role_id").
-		Joins("JOIN sys_role AS r ON r.id = ur.role_id").
-		Where("ur.user_id = ? AND r.status = ? AND r.deleted = ? AND m.status = ? AND m.visible = ? AND m.deleted = ?", userID, UserStatusEnabled, 0, UserStatusEnabled, 1, 0).
-		Order("m.sort_order ASC, m.id ASC").
-		Scan(&menus).Error
-	if err != nil {
+		Where("m.status = ? AND m.visible = ? AND m.deleted = ? AND m.menu_type <> ?", UserStatusEnabled, 1, 0, "BUTTON")
+	if !admin {
+		q = q.Joins("JOIN sys_role_menu AS rm ON rm.menu_id = m.id").
+			Joins("JOIN sys_user_role AS ur ON ur.role_id = rm.role_id").
+			Joins("JOIN sys_role AS r ON r.id = ur.role_id").
+			Where("ur.user_id = ? AND r.status = ? AND r.deleted = ?", userID, UserStatusEnabled, 0)
+	}
+	if err := q.Order("m.sort_order ASC, m.id ASC").Scan(&menus).Error; err != nil {
 		return nil, fmt.Errorf("find visible menus: %w", err)
 	}
 	return menus, nil
@@ -184,25 +228,30 @@ func (r *Repository) FindVisibleMenusByUserID(ctx context.Context, userID int64)
 // FindPermissionsByUserID returns all permission codes granted to the user,
 // including hidden operation permissions (visible=0).
 func (r *Repository) FindPermissionsByUserID(ctx context.Context, userID int64) ([]string, error) {
-	identity, err := ResolveAppIdentity(r.db.WithContext(ctx), userID)
-	if err != nil || identity.Kind != "employee" {
+	employee, err := r.IsEmployee(ctx, userID)
+	if err != nil || !employee {
 		return []string{}, err
 	}
 	return r.permissions(ctx, userID)
 }
 
 func (r *Repository) permissions(ctx context.Context, userID int64) ([]string, error) {
+	admin, err := r.isAdmin(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 	permissions := []string{}
-	err := r.db.WithContext(ctx).
+	q := r.db.WithContext(ctx).
 		Table("sys_menu AS m").
 		Select("DISTINCT m.permission_code").
-		Joins("JOIN sys_role_menu AS rm ON rm.menu_id = m.id").
-		Joins("JOIN sys_user_role AS ur ON ur.role_id = rm.role_id").
-		Joins("JOIN sys_role AS r ON r.id = ur.role_id").
-		Where("ur.user_id = ? AND r.status = ? AND r.deleted = ? AND m.status = ? AND m.deleted = ? AND m.permission_code IS NOT NULL AND m.permission_code <> ''", userID, UserStatusEnabled, 0, UserStatusEnabled, 0).
-		Order("m.permission_code ASC").
-		Scan(&permissions).Error
-	if err != nil {
+		Where("m.status = ? AND m.deleted = ? AND m.permission_code IS NOT NULL AND m.permission_code <> ''", UserStatusEnabled, 0)
+	if !admin {
+		q = q.Joins("JOIN sys_role_menu AS rm ON rm.menu_id = m.id").
+			Joins("JOIN sys_user_role AS ur ON ur.role_id = rm.role_id").
+			Joins("JOIN sys_role AS r ON r.id = ur.role_id").
+			Where("ur.user_id = ? AND r.status = ? AND r.deleted = ?", userID, UserStatusEnabled, 0)
+	}
+	if err := q.Order("m.permission_code ASC").Scan(&permissions).Error; err != nil {
 		return nil, err
 	}
 	return permissions, nil

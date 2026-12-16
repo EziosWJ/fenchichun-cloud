@@ -153,5 +153,5 @@ type Collector interface {
 	Collect(context.Context) (Snapshot, error)
 }
 type Authorizer interface {
-	IsAdmin(context.Context, int64) (bool, error)
+	HasPermission(context.Context, int64, string) (bool, error)
 }

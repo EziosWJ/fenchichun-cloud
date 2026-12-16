@@ -4,6 +4,7 @@ import {
   getAccessibleModules,
   APP_MODULES,
   canOpenPath,
+  defaultFavorites,
   resolvePreferences,
   getGroupedAccessibleModules,
 } from '@/features/workspace/modules';
@@ -52,6 +53,15 @@ describe('services/permissions & workspace modules', () => {
     expect(domains.has('finance')).toBe(true);
     expect(domains.has('grain-intake')).toBe(false);
     expect(domains.has('business')).toBe(true);
+
+    const gmUser = makeUser(['GM']);
+    expect(defaultFavorites(gmUser).map((m) => m.id)).toContain('finance-approvals');
+    expect(
+      resolvePreferences(gmUser, {
+        moduleIds: ['grain-settlement-pricing'],
+        primaryAction: null,
+      }).favorites.map((m) => m.id),
+    ).toEqual(['grain-settlement-pricing']);
   });
 
   it('validates role and permission helpers', () => {

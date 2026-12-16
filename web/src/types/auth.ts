@@ -22,6 +22,7 @@ export interface CurrentUserDept {
 }
 
 export interface CurrentUser {
+  appIdentity?: 'employee' | 'customer' | 'restricted';
   id: number;
   username: string;
   nickname: string;
@@ -34,7 +35,7 @@ export interface CurrentUser {
   lastLoginIp?: string | null;
 }
 
-export type MenuType = 'DIR' | 'MENU' | 'LINK';
+export type MenuType = 'DIR' | 'MENU' | 'LINK' | 'BUTTON';
 
 export interface CurrentUserMenu {
   id: number;

@@ -241,4 +241,25 @@ describe('AppLayout', () => {
 
     expect(await screen.findByText('通知内容')).toBeInTheDocument();
   });
+
+  it('blocks non-employee accounts with mobile APP notice instead of miniprogram', () => {
+    setViewport(1280);
+    useAuthStore.setState({
+      user: {
+        appIdentity: 'customer',
+        id: 9,
+        username: 'dg_client',
+        nickname: '酒糟客户',
+        roles: [{ id: 11, roleName: '酒糟客户', roleCode: 'DG_CUSTOMER' }],
+      },
+      menus: [],
+      status: 'authenticated',
+      token: 'test-token',
+    });
+    renderLayout();
+
+    expect(screen.getByText('该账号仅支持手机端登录')).toBeInTheDocument();
+    expect(screen.getByText('酒糟客户及受限账号请使用移动 APP 登录。')).toBeInTheDocument();
+    expect(screen.queryByText(/小程序/)).not.toBeInTheDocument();
+  });
 });

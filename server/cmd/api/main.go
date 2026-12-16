@@ -25,7 +25,6 @@ import (
 	"fenchichun.local/server/internal/granary"
 	"fenchichun.local/server/internal/laboratory"
 	"fenchichun.local/server/internal/logmgmt"
-	"fenchichun.local/server/internal/miniprogram"
 	"fenchichun.local/server/internal/mobile"
 	"fenchichun.local/server/internal/monitoring"
 	"fenchichun.local/server/internal/notification"
@@ -158,7 +157,6 @@ func main() {
 		Deduction:    deduction.NewHandler(deductionService),
 		Granary:      granary.NewHandler(granary.NewService(granary.NewRepository(database.GORM))),
 		Laboratory:   laboratory.NewHandler(laboratory.NewService(laboratory.NewRepository(database.GORM))),
-		MiniProgram:  miniprogram.NewHandler(miniprogram.NewService(miniprogram.NewRepository(database.GORM))),
 		Weighbridge:  weighbridge.NewHandler(weighService),
 		Settlement:   settlement.New(database.GORM),
 		Mobile:       mobile.New(database.GORM),

@@ -256,11 +256,145 @@ func TestBuildRegistersSwaggerOnlyInDev(t *testing.T) {
 	}
 }
 
+func TestBuildEnforcesEmployeeAndPermissionMiddlewares(t *testing.T) {
+	tm, err := auth.NewTokenManager(auth.TokenConfig{
+		SigningKey: "test-signing-key",
+		Issuer:     "fenchichun-test",
+		Audience:   "fenchichun-api",
+		TTL:        time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("NewTokenManager() error = %v", err)
+	}
+	store := &authMemoryStore{
+		users:    map[string]auth.User{},
+		sessions: map[string]auth.AuthSession{},
+		employees: map[int64]bool{
+			1: true,  // ADMIN fallback user (even with no perms slice entries)
+			2: false, // external / DG_CUSTOMER
+			3: true,  // employee with no extra permissions
+			4: true,  // finance workflow config user
+			5: true,  // role admin user
+		},
+		admins: map[int64]bool{
+			1: true,
+		},
+		perms: map[int64][]string{
+			4: {"finance:workflow:config"},
+			5: {"system:role"},
+		},
+	}
+	authSvc, err := auth.NewService(store, tm)
+	if err != nil {
+		t.Fatalf("auth.NewService() error = %v", err)
+	}
+	deps := newFakeStores().deps()
+	deps.Auth = authSvc
+	router, err := Build(testConfig("test", false), readyProbe{}, deps)
+	if err != nil {
+		t.Fatalf("Build() error = %v", err)
+	}
+
+	issueToken := func(userID int64) string {
+		tok, err := tm.Issue(userID)
+		if err != nil {
+			t.Fatalf("tm.Issue(%d) error = %v", userID, err)
+		}
+		store.sessions[tok.JTI] = auth.AuthSession{
+			UserID:    userID,
+			JTI:       tok.JTI,
+			ExpiresAt: tok.ExpiresAt,
+		}
+		return "Bearer " + tok.Value
+	}
+
+	call := func(token, path string) int {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", token)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	adminToken := issueToken(1)
+	for _, path := range []string{
+		"/api/v1/system/role/page",
+		"/api/v1/system/menu/page",
+		"/api/v1/system/config/page",
+		"/api/v1/system/login-log/page",
+	} {
+		if code := call(adminToken, path); code != http.StatusOK {
+			t.Errorf("ADMIN fallback GET %s = %d, want 200", path, code)
+		}
+	}
+
+	customerToken := issueToken(2)
+	for _, path := range []string{
+		"/api/v1/system/dept/options",
+		"/api/v1/system/role/options",
+		"/api/v1/system/dict/sys_user_sex/items",
+		"/api/v1/system/role/page",
+	} {
+		if code := call(customerToken, path); code != http.StatusForbidden {
+			t.Errorf("non-employee GET %s = %d, want 403", path, code)
+		}
+	}
+
+	employeeToken := issueToken(3)
+	for _, path := range []string{
+		"/api/v1/system/dept/options",
+		"/api/v1/system/role/options",
+		"/api/v1/system/dict/sys_user_sex/items",
+	} {
+		if code := call(employeeToken, path); code != http.StatusOK {
+			t.Errorf("employee shared GET %s = %d, want 200", path, code)
+		}
+	}
+	for _, path := range []string{
+		"/api/v1/system/role/page",
+		"/api/v1/system/dept/tree",
+		"/api/v1/system/user/page",
+		"/api/v1/system/dict-type/page",
+		"/api/v1/system/config/page",
+		"/api/v1/system/file/page",
+		"/api/v1/system/login-log/page",
+	} {
+		if code := call(employeeToken, path); code != http.StatusForbidden {
+			t.Errorf("unprivileged employee GET %s = %d, want 403", path, code)
+		}
+	}
+
+	wfToken := issueToken(4)
+	for _, path := range []string{"/api/v1/system/role/page", "/api/v1/system/user/page"} {
+		if code := call(wfToken, path); code != http.StatusOK {
+			t.Errorf("workflow config GET %s = %d, want 200", path, code)
+		}
+	}
+	for _, path := range []string{"/api/v1/system/role/1", "/api/v1/system/menu/tree", "/api/v1/system/config/page"} {
+		if code := call(wfToken, path); code != http.StatusForbidden {
+			t.Errorf("workflow config unauthorized GET %s = %d, want 403", path, code)
+		}
+	}
+
+	roleAdminToken := issueToken(5)
+	for _, path := range []string{"/api/v1/system/role/page", "/api/v1/system/menu/tree"} {
+		if code := call(roleAdminToken, path); code != http.StatusOK {
+			t.Errorf("role admin GET %s = %d, want 200", path, code)
+		}
+	}
+	if code := call(roleAdminToken, "/api/v1/system/menu/page"); code != http.StatusForbidden {
+		t.Errorf("role admin GET /api/v1/system/menu/page = %d, want 403", code)
+	}
+}
+
 // --- in-memory stores that satisfy the module Store interfaces ---
 
 type authMemoryStore struct {
-	users    map[string]auth.User
-	sessions map[string]auth.AuthSession
+	users     map[string]auth.User
+	sessions  map[string]auth.AuthSession
+	employees map[int64]bool
+	admins    map[int64]bool
+	perms     map[int64][]string
 }
 
 func (s *authMemoryStore) FindUserByUsername(_ context.Context, username string) (*auth.User, error) {
@@ -286,8 +420,25 @@ func (s *authMemoryStore) RevokeSessionsByUserID(context.Context, int64, time.Ti
 func (s *authMemoryStore) FindCurrentUser(context.Context, int64) (*auth.CurrentUser, error) {
 	return nil, auth.ErrUserNotFound
 }
-func (s *authMemoryStore) FindPermissionsByUserID(context.Context, int64) ([]string, error) {
-	return nil, nil
+func (s *authMemoryStore) IsEmployee(_ context.Context, userID int64) (bool, error) {
+	if s.employees == nil {
+		return false, nil
+	}
+	return s.employees[userID], nil
+}
+
+func (s *authMemoryStore) IsAdmin(_ context.Context, userID int64) (bool, error) {
+	if s.admins == nil {
+		return false, nil
+	}
+	return s.admins[userID], nil
+}
+
+func (s *authMemoryStore) FindPermissionsByUserID(_ context.Context, userID int64) ([]string, error) {
+	if s.perms == nil {
+		return nil, nil
+	}
+	return s.perms[userID], nil
 }
 
 func (s *authMemoryStore) FindVisibleMenusByUserID(context.Context, int64) ([]auth.CurrentUserMenu, error) {

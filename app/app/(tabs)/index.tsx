@@ -170,22 +170,7 @@ export default function WorkspaceScreen() {
   queues.push(...extra.filter((q) => q.moduleId === 'grain-settlement'));
   if (permissions.includes('finance:cashier') || primary?.id === 'finance-cashier')
     add(cash, 'finance-cashier');
-  const roles = new Set(user.roles.map((r) => r.roleCode));
-  const fieldRoles: Record<string, string> = {
-    'grain-intake-guard': 'GUARD',
-    'grain-intake-store': 'STORE',
-    'grain-intake-lab': 'LAB',
-  };
-  queues.push(
-    ...extra.filter(
-      (q) =>
-        q.moduleId !== 'grain-settlement' &&
-        (!roles.has('FINANCE') ||
-          roles.has('ADMIN') ||
-          roles.has(fieldRoles[q.moduleId] ?? '') ||
-          primary?.id === q.moduleId),
-    ),
-  );
+  queues.push(...extra.filter((q) => q.moduleId !== 'grain-settlement'));
   add(mine, 'finance-requests');
   const first = queues.find((q) => q.moduleId === primary?.id);
   const lead = primary
@@ -256,7 +241,7 @@ export default function WorkspaceScreen() {
   const showPrice =
     !lead &&
     (mod?.id === 'grain-settlement' || mod?.id === 'grain-settlement-pricing') &&
-    user.roles.some((r) => r.roleCode === 'DG_OWNER');
+    permissions.includes('grain-settlement:price');
   return (
     <ScreenScaffold
       branded

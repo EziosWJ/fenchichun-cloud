@@ -47,12 +47,10 @@ export interface AppRouteDefinition {
   menuPath?: string;
   hideInMenu?: boolean;
   parentPath?: string;
-  adminOnly?: boolean;
   component: LazyExoticComponent<ComponentType>;
 }
 
 type MaterialStatsSection = 'wood-chips' | 'other' | 'koji';
-type MaterialStatsPeriod = 'today' | 'yesterday' | 'week' | 'last-week' | 'month' | 'last-month' | 'detail';
 
 const materialStatsSections: {
   key: MaterialStatsSection;
@@ -78,16 +76,6 @@ const materialStatsSections: {
     icon: FlaskConical,
     component: lazy(() => import('../pages/material-stats/KojiStatsPage')),
   },
-];
-
-const materialStatsPeriods: { period: MaterialStatsPeriod; label: string; icon: LucideIcon }[] = [
-  { period: 'today', label: '本日', icon: ClipboardList },
-  { period: 'yesterday', label: '昨日', icon: ClipboardList },
-  { period: 'week', label: '本周', icon: BarChart3 },
-  { period: 'last-week', label: '上周', icon: BarChart3 },
-  { period: 'month', label: '本月', icon: BarChart3 },
-  { period: 'last-month', label: '上月', icon: BarChart3 },
-  { period: 'detail', label: '详细', icon: FileSearch },
 ];
 
 export const routeDefinitions: AppRouteDefinition[] = [
@@ -167,7 +155,6 @@ export const routeDefinitions: AppRouteDefinition[] = [
     icon: Building2,
     menuComponent: 'weighbridge/sites/index',
     menuPath: paths.weighbridgeSites,
-    adminOnly: true,
     component: lazy(() => import('../pages/weighbridge/SitesPage')),
   },
   {
@@ -192,7 +179,6 @@ export const routeDefinitions: AppRouteDefinition[] = [
     icon: RefreshCw,
     menuComponent: 'weighbridge/sync/index',
     menuPath: paths.weighbridgeSync,
-    adminOnly: true,
     component: lazy(() => import('../pages/weighbridge/SyncPage')),
   },
   {
@@ -255,6 +241,7 @@ export const routeDefinitions: AppRouteDefinition[] = [
     title: '客户对账单',
     hideInMenu: true,
     parentPath: paths.analyticsStatement,
+    menuPath: paths.analyticsStatement,
     component: lazy(() => import('../pages/analytics/StatementDetailPage')),
   },
   {
@@ -267,12 +254,12 @@ export const routeDefinitions: AppRouteDefinition[] = [
     component: lazy(() => import('../pages/settlement/SettlementPage')),
   },
   {
-    path: paths.distillerGrainsToday,
-    label: '本日出库',
-    title: '本日出库',
-    icon: ClipboardList,
-    menuComponent: 'distiller-grains/today/index',
-    menuPath: paths.distillerGrainsToday,
+    path: paths.distillerGrains,
+    label: '酒糟统计',
+    title: '酒糟统计',
+    icon: BarChart3,
+    menuComponent: 'distiller-grains/index',
+    menuPath: paths.distillerGrains,
     component: lazy(() => import('../pages/distiller-grains/DistillerGrainsPage')),
   },
   {
@@ -374,71 +361,15 @@ export const routeDefinitions: AppRouteDefinition[] = [
     menuPath: paths.financeMaster,
     component: lazy(() => import('../pages/finance/FinanceMasterPage')),
   },
-  {
-    path: paths.distillerGrainsYesterday,
-    label: '昨日出库',
-    title: '昨日出库',
-    icon: ClipboardList,
-    menuComponent: 'distiller-grains/yesterday/index',
-    menuPath: paths.distillerGrainsYesterday,
-    component: lazy(() => import('../pages/distiller-grains/DistillerGrainsPage')),
-  },
-  {
-    path: paths.distillerGrainsWeek,
-    label: '本周出库',
-    title: '本周出库',
-    icon: BarChart3,
-    menuComponent: 'distiller-grains/week/index',
-    menuPath: paths.distillerGrainsWeek,
-    component: lazy(() => import('../pages/distiller-grains/DistillerGrainsPage')),
-  },
-  {
-    path: paths.distillerGrainsLastWeek,
-    label: '上周出库',
-    title: '上周出库',
-    icon: BarChart3,
-    menuComponent: 'distiller-grains/last-week/index',
-    menuPath: paths.distillerGrainsLastWeek,
-    component: lazy(() => import('../pages/distiller-grains/DistillerGrainsPage')),
-  },
-  {
-    path: paths.distillerGrainsMonth,
-    label: '本月出库',
-    title: '本月出库',
-    icon: BarChart3,
-    menuComponent: 'distiller-grains/month/index',
-    menuPath: paths.distillerGrainsMonth,
-    component: lazy(() => import('../pages/distiller-grains/DistillerGrainsPage')),
-  },
-  {
-    path: paths.distillerGrainsLastMonth,
-    label: '上月出库',
-    title: '上月出库',
-    icon: BarChart3,
-    menuComponent: 'distiller-grains/last-month/index',
-    menuPath: paths.distillerGrainsLastMonth,
-    component: lazy(() => import('../pages/distiller-grains/DistillerGrainsPage')),
-  },
-  {
-    path: paths.distillerGrainsDetail,
-    label: '详细查询',
-    title: '详细查询',
-    icon: FileSearch,
-    menuComponent: 'distiller-grains/detail/index',
-    menuPath: paths.distillerGrainsDetail,
-    component: lazy(() => import('../pages/distiller-grains/DistillerGrainsPage')),
-  },
-  ...materialStatsSections.flatMap((section) =>
-    materialStatsPeriods.map(({ period, label, icon }) => ({
-      path: paths.materialStats(section.key, period),
-      label: `${section.title} · ${label}`,
-      title: `${section.title} · ${label}`,
-      icon,
-      menuComponent: `material-stats/${section.key}/${period}/index`,
-      menuPath: paths.materialStats(section.key, period),
-      component: section.component,
-    })),
-  ),
+  ...materialStatsSections.map((section) => ({
+    path: paths.materialStats(section.key),
+    label: section.title,
+    title: section.title,
+    icon: section.icon,
+    menuComponent: `material-stats/${section.key}/index`,
+    menuPath: paths.materialStats(section.key),
+    component: section.component,
+  })),
   {
     path: paths.dashboard,
     label: '工作台',
@@ -575,20 +506,18 @@ export const routeDefinitions: AppRouteDefinition[] = [
     path: paths.notificationAdmin,
     label: '通知管理',
     title: '通知管理',
-    description: '向启用用户发布站内通知并查看投递情况。',
     icon: Bell,
-    hideInMenu: true,
-    adminOnly: true,
+    menuComponent: 'system/notification/index',
+    menuPath: paths.notificationAdmin,
     component: lazy(() => import('../pages/system/NotificationAdminPage')),
   },
   {
     path: paths.announcementAdmin,
     label: '公告管理',
     title: '公告管理',
-    description: '创建草稿、发布与撤下公开/站内公告。',
     icon: FileText,
-    hideInMenu: true,
-    adminOnly: true,
+    menuComponent: 'system/announcement/index',
+    menuPath: paths.announcementAdmin,
     component: lazy(() => import('../pages/system/AnnouncementAdminPage')),
   },
   {
@@ -646,5 +575,3 @@ export const routeDefinitions: AppRouteDefinition[] = [
 export const sidebarStaticRoutes: AppRouteDefinition[] = routeDefinitions.filter((route) =>
   (['/dashboard', '/notifications', '/announcements'] as string[]).includes(route.path),
 );
-
-export const adminMenuRoutes: AppRouteDefinition[] = routeDefinitions.filter((route) => route.adminOnly && !route.menuComponent);

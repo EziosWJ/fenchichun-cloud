@@ -20,7 +20,7 @@ func TestPostgresPaymentApproverRename(t *testing.T) {
 	type labels struct {
 		role, flow, node, remark string
 	}
-	defaults := labels{"付款审批人", "付款申请-付款审批人单级审批", "付款审批人终审", "V1.0 默认由付款审批人单级审批"}
+	defaults := labels{"总经理", "付款申请-总经理单级审批", "总经理终审", "V1.0 默认由总经理单级审批"}
 	for _, tc := range []struct {
 		name    string
 		prepare []string
@@ -35,7 +35,7 @@ func TestPostgresPaymentApproverRename(t *testing.T) {
 				`UPDATE wf_node_def SET node_name = '经理复核' WHERE flow_def_id =
 					(SELECT id FROM wf_flow_def WHERE flow_code = 'PAYMENT_DEFAULT' AND version = 1)`,
 			},
-			want: labels{"资金审核岗", "费用审批", "经理复核", defaults.remark},
+			want: labels{"总经理", "费用审批", "经理复核", "V1.0 默认由付款审批人单级审批"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -77,7 +77,7 @@ func TestPostgresPaymentApproverRename(t *testing.T) {
 				JOIN sys_role r ON r.id = n.approver_ref_id
 				WHERE f.flow_code = 'PAYMENT_DEFAULT' AND f.version = 1
 				  AND n.step_order = 1 AND n.approver_type = 'ROLE'
-				  AND n.approve_mode = 'OR' AND r.role_code = 'BOSS'
+				  AND n.approve_mode = 'OR' AND r.role_code = 'GM'
 			`).Scan(&got.role, &got.flow, &got.node, &got.remark); err != nil {
 				t.Fatal(err)
 			}

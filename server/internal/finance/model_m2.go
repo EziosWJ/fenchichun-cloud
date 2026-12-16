@@ -238,7 +238,7 @@ type ReminderCandidateInvoice struct {
 type M2Store interface {
 	GetConfigValue(ctx context.Context, key string) (string, error)
 	IsRequestApprovedBy(ctx context.Context, instanceID, userID int64) (bool, error)
-	ListRoleUserIDs(ctx context.Context, roleCode string) ([]int64, error)
+	ListPermissionUserIDs(ctx context.Context, permCodes ...string) ([]int64, error)
 
 	ListBankAccounts(ctx context.Context, companyID *int64, accountType string) ([]BankAccount, error)
 	FindBankAccount(ctx context.Context, id int64) (*BankAccount, error)

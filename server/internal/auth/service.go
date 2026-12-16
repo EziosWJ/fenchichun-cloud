@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ type Service struct {
 }
 
 var _ Authenticator = (*Service)(nil)
+var _ Authorizer = (*Service)(nil)
 
 func NewService(store Store, tokens *TokenManager, guards ...*LoginGuard) (*Service, error) {
 	if store == nil {
@@ -183,6 +185,41 @@ func (s *Service) CurrentUserPermissions(ctx context.Context, principal Principa
 	return s.store.FindPermissionsByUserID(ctx, principal.UserID)
 }
 
+func (s *Service) IsEmployee(ctx context.Context, userID int64) (bool, error) {
+	if userID <= 0 {
+		return false, nil
+	}
+	return s.store.IsEmployee(ctx, userID)
+}
+
+func (s *Service) IsAdmin(ctx context.Context, userID int64) (bool, error) {
+	if userID <= 0 {
+		return false, nil
+	}
+	return s.store.IsAdmin(ctx, userID)
+}
+
+func (s *Service) HasAnyPermission(ctx context.Context, userID int64, codes ...string) (bool, error) {
+	if userID <= 0 || len(codes) == 0 {
+		return false, nil
+	}
+	if admin, err := s.store.IsAdmin(ctx, userID); err != nil {
+		return false, err
+	} else if admin {
+		return true, nil
+	}
+	permissions, err := s.store.FindPermissionsByUserID(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	for _, code := range codes {
+		if code != "" && slices.Contains(permissions, code) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func withoutServerMonitoring(menus []CurrentUserMenu) []CurrentUserMenu {
 	result := make([]CurrentUserMenu, 0, len(menus))
 	for _, menu := range menus {
@@ -190,7 +227,7 @@ func withoutServerMonitoring(menus []CurrentUserMenu) []CurrentUserMenu {
 			continue
 		}
 		menu.Children = withoutServerMonitoring(menu.Children)
-		if menu.Path == "/monitor" && menu.MenuType == "DIR" && len(menu.Children) == 0 {
+		if menu.MenuType == "DIR" && len(menu.Children) == 0 {
 			continue
 		}
 		result = append(result, menu)
@@ -229,20 +266,28 @@ func buildMenuTree(menus []CurrentUserMenu) []CurrentUserMenu {
 			sortNodes(node.children)
 		}
 	}
-	var asMenu func(*menuNode) CurrentUserMenu
-	asMenu = func(node *menuNode) CurrentUserMenu {
+	var asMenu func(*menuNode) (CurrentUserMenu, bool)
+	asMenu = func(node *menuNode) (CurrentUserMenu, bool) {
 		menu := node.menu
-		menu.Children = make([]CurrentUserMenu, len(node.children))
-		for index, child := range node.children {
-			menu.Children[index] = asMenu(child)
+		children := make([]CurrentUserMenu, 0, len(node.children))
+		for _, child := range node.children {
+			if built, ok := asMenu(child); ok {
+				children = append(children, built)
+			}
 		}
-		return menu
+		if menu.MenuType == "DIR" && len(children) == 0 {
+			return CurrentUserMenu{}, false
+		}
+		menu.Children = children
+		return menu, true
 	}
 
 	sortNodes(roots)
-	result := make([]CurrentUserMenu, len(roots))
-	for index, root := range roots {
-		result[index] = asMenu(root)
+	result := make([]CurrentUserMenu, 0, len(roots))
+	for _, root := range roots {
+		if built, ok := asMenu(root); ok {
+			result = append(result, built)
+		}
 	}
 	return result
 }

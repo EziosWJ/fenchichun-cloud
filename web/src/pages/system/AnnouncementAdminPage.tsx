@@ -159,7 +159,7 @@ export default function AnnouncementAdminPage() {
     <div className="pageStack">
       <PageHeader
         title="公告管理"
-        description="公开公告无需登录即可查看，发布前请确认内容适合公开。该页面仅对 ADMIN 角色开放。"
+        description="公开公告无需登录即可查看，发布前请确认内容适合公开。"
         extra={<Button type="primary" icon={<Plus size={16} />} onClick={openCreate}>新建公告草稿</Button>}
       />
 

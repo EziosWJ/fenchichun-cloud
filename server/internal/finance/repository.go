@@ -27,9 +27,9 @@ func (r *Repository) HasPermission(ctx context.Context, userID int64, permCode s
 	err := r.db.WithContext(ctx).
 		Table("sys_user_role ur").
 		Joins("JOIN sys_role ro ON ro.id = ur.role_id AND ro.deleted = 0 AND ro.status = 1").
-		Joins("JOIN sys_role_menu rm ON rm.role_id = ro.id").
-		Joins("JOIN sys_menu m ON m.id = rm.menu_id AND m.deleted = 0 AND m.status = 1").
-		Where("ur.user_id = ? AND m.permission_code = ?", userID, permCode).
+		Joins("LEFT JOIN sys_role_menu rm ON rm.role_id = ro.id").
+		Joins("LEFT JOIN sys_menu m ON m.id = rm.menu_id AND m.deleted = 0 AND m.status = 1").
+		Where("ur.user_id = ? AND (ro.role_code = 'ADMIN' OR m.permission_code = ?)", userID, permCode).
 		Count(&count).Error
 	return count > 0, err
 }
@@ -41,20 +41,9 @@ func (r *Repository) UserScope(ctx context.Context, userID int64) (ActorScope, e
 	if err := r.db.WithContext(ctx).Table("sys_user").Select("dept_id").Where("id = ? AND deleted = 0", userID).Take(&user).Error; err != nil {
 		return ActorScope{UserID: userID}, err
 	}
-	var roleCodes []string
-	if err := r.db.WithContext(ctx).
-		Table("sys_user_role ur").
-		Joins("JOIN sys_role ro ON ro.id = ur.role_id AND ro.deleted = 0 AND ro.status = 1").
-		Where("ur.user_id = ?", userID).
-		Pluck("ro.role_code", &roleCodes).Error; err != nil {
+	global, err := r.HasPermission(ctx, userID, "finance:scope:all")
+	if err != nil {
 		return ActorScope{UserID: userID}, err
-	}
-	global := false
-	for _, rc := range roleCodes {
-		switch strings.ToUpper(rc) {
-		case "ADMIN", "BOSS", "CASHIER", "FINANCE":
-			global = true
-		}
 	}
 	return ActorScope{UserID: userID, DeptID: user.DeptID, GlobalView: global}, nil
 }

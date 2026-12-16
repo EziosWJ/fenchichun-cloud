@@ -56,6 +56,7 @@ func run() error {
 	})
 	api := router.Group("/api/v1")
 	api.Use(auth.BearerMiddleware(authService))
+	api.Use(auth.RequireEmployee(authService))
 	var patrolHandler = patrol.NewHandler(database.GORM)
 	if fileStorage, storageErr := filemgmt.NewLocalStorage(cfg.File.StorageRoot); storageErr == nil {
 		if fileService, svcErr := filemgmt.NewService(filemgmt.NewRepository(database.GORM), fileStorage); svcErr == nil {

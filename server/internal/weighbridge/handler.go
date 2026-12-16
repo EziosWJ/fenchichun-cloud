@@ -55,36 +55,45 @@ func RegisterRoutes(api gin.IRouter, handler *Handler) {
 	RegisterSyncV5Routes(api, handler)
 }
 
-func RegisterManagementRoutes(authenticated gin.IRouter, handler *Handler) {
-	authenticated.POST("/weighbridge/sites", handler.createSite)
-	authenticated.GET("/weighbridge/sites", handler.sites)
-	authenticated.PUT("/weighbridge/sites/:code", handler.updateSite)
-	authenticated.GET("/weighbridge/tasks", handler.taskPage)
-	authenticated.GET("/weighbridge/task-sync-status", handler.taskStatus)
-	authenticated.GET("/weighbridge/tickets", handler.ticketPage)
-	authenticated.GET("/weighbridge/tickets/:siteCode/:ticketNo", handler.ticketDetail)
-	authenticated.GET("/weighbridge/tickets/:siteCode/:ticketNo/print-sheet", handler.ticketPrintSheet)
-	authenticated.GET("/weighbridge/ticket-totals", handler.ticketTotals)
-	authenticated.GET("/weighbridge/statements/parties", handler.statementParties)
-	authenticated.GET("/weighbridge/statements/parties/detail", handler.statementDetail)
-	authenticated.GET("/weighbridge/statements/parties/export", handler.statementPartiesExport)
-	authenticated.GET("/weighbridge/statements/parties/detail/export", handler.statementDetailExport)
-	RegisterAnalyticsRoutes(authenticated, handler)
-	RegisterDistillerGrainsRoutes(authenticated, handler)
-	RegisterMaterialStatsRoutes(authenticated, handler)
+func RegisterManagementRoutes(authenticated gin.IRouter, handler *Handler, authz ...auth.Authorizer) {
+	authenticated.POST("/weighbridge/sites", auth.WithPermission(authz, handler.createSite, "weighbridge:sites")...)
+	authenticated.GET("/weighbridge/sites", auth.WithEmployee(authz, handler.sites)...)
+	authenticated.PUT("/weighbridge/sites/:code", auth.WithPermission(authz, handler.updateSite, "weighbridge:sites")...)
+	authenticated.GET("/weighbridge/tasks", auth.WithPermission(authz, handler.taskPage, "weighbridge:tasks")...)
+	authenticated.GET("/weighbridge/task-sync-status", auth.WithPermission(authz, handler.taskStatus, "weighbridge:tasks")...)
+	authenticated.GET("/weighbridge/tickets", auth.WithPermission(authz, handler.ticketPage, "weighbridge:tickets")...)
+	ticketDetailPerms := []string{
+		"weighbridge:tickets",
+		"distiller-grains",
+		"material-stats:other",
+		"material-stats:wood-chips",
+		"material-stats:koji",
+		"weighbridge:analytics:statement",
+		"grain-intake:trips",
+	}
+	authenticated.GET("/weighbridge/tickets/:siteCode/:ticketNo", auth.WithPermission(authz, handler.ticketDetail, ticketDetailPerms...)...)
+	authenticated.GET("/weighbridge/tickets/:siteCode/:ticketNo/print-sheet", auth.WithPermission(authz, handler.ticketPrintSheet, ticketDetailPerms...)...)
+	authenticated.GET("/weighbridge/ticket-totals", auth.WithPermission(authz, handler.ticketTotals, "weighbridge:tickets")...)
+	authenticated.GET("/weighbridge/statements/parties", auth.WithPermission(authz, handler.statementParties, "weighbridge:analytics:statement")...)
+	authenticated.GET("/weighbridge/statements/parties/detail", auth.WithPermission(authz, handler.statementDetail, "weighbridge:analytics:statement")...)
+	authenticated.GET("/weighbridge/statements/parties/export", auth.WithPermission(authz, handler.statementPartiesExport, "weighbridge:analytics:statement")...)
+	authenticated.GET("/weighbridge/statements/parties/detail/export", auth.WithPermission(authz, handler.statementDetailExport, "weighbridge:analytics:statement")...)
+	RegisterAnalyticsRoutes(authenticated, handler, authz...)
+	RegisterDistillerGrainsRoutes(authenticated, handler, authz...)
+	RegisterMaterialStatsRoutes(authenticated, handler, authz...)
 	master := authenticated.Group("/weighbridge/master")
-	master.GET("/categories", handler.categories)
-	master.POST("/categories", handler.saveCategory)
-	master.PUT("/categories/:code", handler.saveCategory)
-	master.GET("/materials", handler.materials)
-	master.POST("/materials", handler.saveMaterial)
-	master.PUT("/materials/:code", handler.saveMaterial)
-	master.GET("/parties", handler.parties)
-	master.POST("/parties", handler.saveParty)
-	master.PUT("/parties/:code", handler.saveParty)
-	master.GET("/temporary-parties", handler.temporaryParties)
-	master.POST("/temporary-parties/:id/decision", handler.decideTemporaryParty)
-	RegisterSyncV4ManagementRoutes(authenticated, handler)
+	master.GET("/categories", auth.WithEmployee(authz, handler.categories)...)
+	master.POST("/categories", auth.WithPermission(authz, handler.saveCategory, "weighbridge:master")...)
+	master.PUT("/categories/:code", auth.WithPermission(authz, handler.saveCategory, "weighbridge:master")...)
+	master.GET("/materials", auth.WithEmployee(authz, handler.materials)...)
+	master.POST("/materials", auth.WithPermission(authz, handler.saveMaterial, "weighbridge:materials")...)
+	master.PUT("/materials/:code", auth.WithPermission(authz, handler.saveMaterial, "weighbridge:materials")...)
+	master.GET("/parties", auth.WithEmployee(authz, handler.parties)...)
+	master.POST("/parties", auth.WithPermission(authz, handler.saveParty, "weighbridge:parties")...)
+	master.PUT("/parties/:code", auth.WithPermission(authz, handler.saveParty, "weighbridge:parties")...)
+	master.GET("/temporary-parties", auth.WithPermission(authz, handler.temporaryParties, "weighbridge:parties")...)
+	master.POST("/temporary-parties/:id/decision", auth.WithPermission(authz, handler.decideTemporaryParty, "weighbridge:parties")...)
+	RegisterSyncV4ManagementRoutes(authenticated, handler, authz...)
 }
 
 // createSite godoc

@@ -1,6 +1,0 @@
-<view class="error-state">
-  <t-empty description="{{text}}" />
-  <view wx:if="{{retryable}}" class="error-state__action">
-    <t-button block variant="outline" size="medium" bindtap="retry">重新加载</t-button>
-  </view>
-</view>

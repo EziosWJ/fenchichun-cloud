@@ -180,7 +180,7 @@ func TestPostgresMobileQueues(t *testing.T) {
 	if err := json.Unmarshal(call("grain-intake/trips?queue=lab&page=2&pageSize=20", ""), &page); err != nil || len(page.Records) != 5 || page.Total != 25 {
 		t.Fatal("second page mismatch", err, page.Total)
 	}
-	exec("INSERT INTO sys_user_role(user_id,role_id) SELECT 1,id FROM sys_role WHERE role_code='BOSS' ON CONFLICT DO NOTHING")
+	exec("INSERT INTO sys_user_role(user_id,role_id) SELECT 1,id FROM sys_role WHERE role_code='GM' ON CONFLICT DO NOTHING")
 	exec("INSERT INTO sys_user(id,username,nickname,password) SELECT 890,'mobilebiz','经办',password FROM sys_user WHERE id=1")
 	exec("INSERT INTO sys_user_role(user_id,role_id) SELECT 890,id FROM sys_role WHERE role_code='BIZ_STAFF'")
 	exec(`INSERT INTO fin_payment_request(id,company_id,request_no,expense_type_id,party_id,payee_name_snapshot,amount,applicant_id,purpose)

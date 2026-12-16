@@ -26,9 +26,9 @@ func (r *Repository) HasPermission(ctx context.Context, userID int64, permCode s
 	err := r.db.WithContext(ctx).
 		Table("sys_user_role ur").
 		Joins("JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0 AND r.status = 1").
-		Joins("JOIN sys_role_menu rm ON rm.role_id = r.id").
-		Joins("JOIN sys_menu m ON m.id = rm.menu_id AND m.deleted = 0 AND m.status = 1").
-		Where("ur.user_id = ? AND m.permission_code = ?", userID, permCode).
+		Joins("LEFT JOIN sys_role_menu rm ON rm.role_id = r.id").
+		Joins("LEFT JOIN sys_menu m ON m.id = rm.menu_id AND m.deleted = 0 AND m.status = 1").
+		Where("ur.user_id = ? AND (r.role_code = 'ADMIN' OR m.permission_code = ?)", userID, permCode).
 		Count(&count).Error
 	return count > 0, err
 }

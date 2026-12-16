@@ -18,8 +18,14 @@ const BACKEND_MENU_COMPONENTS = [
   'system/file/index',
   'system/login-log/index',
   'system/oper-log/index',
+  'system/notification/index',
+  'system/announcement/index',
   'monitor/server/index',
   'weighbridge/analytics/statement/index',
+  'distiller-grains/index',
+  'material-stats/wood-chips/index',
+  'material-stats/other/index',
+  'material-stats/koji/index',
 ];
 
 function menu(path: string, component: string | null = null): CurrentUserMenu {
@@ -52,6 +58,8 @@ const viewer: CurrentUser = {
   roles: [{ id: 2, roleName: '只读', roleCode: 'VIEWER' }],
 };
 
+void admin;
+
 describe('local route and backend menu mapping', () => {
   it('registers a local page for every backend system menu component', () => {
     BACKEND_MENU_COMPONENTS.forEach((component) => {
@@ -79,8 +87,8 @@ describe('local route and backend menu mapping', () => {
   it('guards grain detail URLs with their parent menu permissions', () => {
     for (const path of ['/grain-intake/trips', '/grain-intake/permits']) {
       const detail = findRouteDefinition(`${path}/1`)!.route;
-      expect(canAccessRoute(detail, [], viewer)).toBe(false);
-      expect(canAccessRoute(detail, [menu(path)], viewer)).toBe(true);
+      expect(canAccessRoute(detail, [])).toBe(false);
+      expect(canAccessRoute(detail, [menu(path)])).toBe(true);
       expect(getActiveMenuPath(`${path}/1`)).toBe(path);
     }
   });
@@ -99,22 +107,32 @@ describe('local route and backend menu mapping', () => {
     expect(collectMenuPaths(menus).has('/system/user')).toBe(true);
   });
 
-  it('requires menu access and ADMIN for guarded pages', () => {
-    const menus = [menu('/system/user', 'system/user/index')];
+  it('guards routes solely by backend menus without adminOnly overrides', () => {
+    const menus = [
+      menu('/system/user', 'system/user/index'),
+      menu('/system/notification', 'system/notification/index'),
+      menu('/analytics/reconciliation', 'weighbridge/analytics/statement/index'),
+    ];
     const userRoute = routeDefinitions.find((route) => route.path === '/system/user')!;
     const roleRoute = routeDefinitions.find((route) => route.path === '/system/role')!;
-    const adminRoute = routeDefinitions.find((route) => route.path === '/system/notification')!;
+    const notifAdminRoute = routeDefinitions.find((route) => route.path === '/system/notification')!;
+    const statementDetail = routeDefinitions.find((route) => route.path === '/analytics/reconciliation/detail')!;
 
-    expect(canAccessRoute(userRoute, menus, viewer)).toBe(true);
-    expect(canAccessRoute(roleRoute, menus, viewer)).toBe(false);
-    expect(canAccessRoute(adminRoute, menus, viewer)).toBe(false);
-    expect(canAccessRoute(adminRoute, menus, admin)).toBe(true);
+    expect(canAccessRoute(userRoute, menus)).toBe(true);
+    expect(canAccessRoute(roleRoute, menus)).toBe(false);
+    expect(canAccessRoute(notifAdminRoute, menus)).toBe(true);
+    expect(canAccessRoute(notifAdminRoute, [])).toBe(false);
+    expect(canAccessRoute(statementDetail, menus)).toBe(true);
+    expect(canAccessRoute(statementDetail, [])).toBe(false);
+    void viewer;
   });
 
-  it('registers the admin-only cloud sync page for the backend menu component', () => {
-    const route = routeDefinitions.find((item) => item.menuComponent === 'weighbridge/sync/index');
-    expect(route?.path).toBe('/weighbridge/sync');
-    expect(route?.menuPath).toBe('/weighbridge/sync');
-    expect(route?.adminOnly).toBe(true);
+  it('registers menu-driven notification, announcement and cloud sync routes', () => {
+    const syncRoute = routeDefinitions.find((item) => item.menuComponent === 'weighbridge/sync/index');
+    expect(syncRoute?.path).toBe('/weighbridge/sync');
+    expect(syncRoute?.menuPath).toBe('/weighbridge/sync');
+    const notifRoute = routeDefinitions.find((item) => item.menuComponent === 'system/notification/index');
+    expect(notifRoute?.path).toBe('/system/notification');
+    expect(notifRoute?.hideInMenu).toBeFalsy();
   });
 });

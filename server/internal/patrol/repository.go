@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"fenchichun.local/server/internal/auth"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -23,20 +24,34 @@ var (
 )
 
 const (
-	adminRoleCode       = "ADMIN"
-	patrolAdminRoleCode = "PATROL_ADMIN"
-	patrolRoleCode      = "PATROL"
+	adminRoleCode = "ADMIN"
 )
 
 type Repository struct{ db *gorm.DB }
 
 func NewRepository(db *gorm.DB) *Repository { return &Repository{db: db} }
 
-func (r *Repository) HasRole(ctx context.Context, userID int64, roleCode string) (bool, error) {
+func (r *Repository) HasAnyPermission(ctx context.Context, userID int64, permCodes ...string) (bool, error) {
+	if len(permCodes) == 0 || userID <= 0 {
+		return false, nil
+	}
+	identity, err := auth.ResolveAppIdentity(r.db.WithContext(ctx), userID)
+	if err != nil {
+		return false, err
+	}
+	if identity.Kind != "employee" {
+		return false, nil
+	}
 	var count int64
-	err := r.db.WithContext(ctx).Table("sys_user_role ur").
-		Joins("JOIN sys_role r ON r.id = ur.role_id").
-		Where("ur.user_id = ? AND r.role_code = ? AND r.status = 1 AND r.deleted = 0", userID, roleCode).
+	err = r.db.WithContext(ctx).Table("sys_user u").
+		Joins("JOIN sys_user_role ur ON ur.user_id = u.id").
+		Joins("JOIN sys_role r ON r.id = ur.role_id AND r.status = 1 AND r.deleted = 0").
+		Joins("LEFT JOIN sys_role_menu rm ON rm.role_id = r.id").
+		Joins("LEFT JOIN sys_menu m ON m.id = rm.menu_id AND m.status = 1 AND m.deleted = 0").
+		Where(`u.id = ? AND u.status = 1 AND u.deleted = 0
+			AND NOT EXISTS (SELECT 1 FROM sys_user_role cr JOIN sys_role crr ON crr.id = cr.role_id WHERE cr.user_id = u.id AND crr.role_code = 'DG_CUSTOMER')
+			AND NOT EXISTS (SELECT 1 FROM dg_customer dc WHERE dc.user_id = u.id)
+			AND (r.role_code = ? OR m.permission_code IN ?)`, userID, adminRoleCode, permCodes).
 		Count(&count).Error
 	return count > 0, err
 }
@@ -261,8 +276,13 @@ func (r *Repository) ListOperators(ctx context.Context) ([]Operator, error) {
 	err := r.db.WithContext(ctx).Table("sys_user u").
 		Select("DISTINCT u.id, COALESCE(NULLIF(u.nickname, ''), u.username) AS name").
 		Joins("JOIN sys_user_role ur ON ur.user_id = u.id").
-		Joins("JOIN sys_role r ON r.id = ur.role_id").
-		Where("u.deleted = 0 AND u.status = 1 AND r.deleted = 0 AND r.role_code IN ?", []string{patrolRoleCode, patrolAdminRoleCode, adminRoleCode}).
+		Joins("JOIN sys_role r ON r.id = ur.role_id AND r.deleted = 0 AND r.status = 1").
+		Joins("LEFT JOIN sys_role_menu rm ON rm.role_id = r.id").
+		Joins("LEFT JOIN sys_menu m ON m.id = rm.menu_id AND m.deleted = 0 AND m.status = 1").
+		Where(`u.deleted = 0 AND u.status = 1
+			AND NOT EXISTS (SELECT 1 FROM sys_user_role cr JOIN sys_role crr ON crr.id = cr.role_id WHERE cr.user_id = u.id AND crr.role_code = 'DG_CUSTOMER')
+			AND NOT EXISTS (SELECT 1 FROM dg_customer dc WHERE dc.user_id = u.id)
+			AND (r.role_code = ? OR m.permission_code IN ?)`, adminRoleCode, []string{"patrol:punch", "patrol:records"}).
 		Order("name ASC").Scan(&rows).Error
 	return rows, err
 }

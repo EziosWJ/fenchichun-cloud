@@ -74,7 +74,7 @@ export default function NotificationAdminPage() {
 
   return (
     <div className="pageStack">
-      <PageHeader title="通知管理" description="向启用用户发布站内通知，并查看接收与已读情况。该页面仅对 ADMIN 角色开放。" />
+      <PageHeader title="通知管理" />
 
       <Card title="发布通知">
         <Alert

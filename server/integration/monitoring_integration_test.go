@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"fmt"
 	"net/http"
 	"os/exec"
 	"strings"
@@ -40,22 +41,29 @@ func testMonitoringMenuAndAuthorization(t *testing.T, database *platformdatabase
 		Visible        int
 		IsBuiltin      int
 	}
-	if err := database.GORM.Table("sys_menu").Where("permission_code IN ?", []string{"monitor", "monitor:server"}).Order("id").Find(&menus).Error; err != nil {
+	if err := database.GORM.Table("sys_menu").Where("permission_code IN ?", []string{"ops", "monitor:server"}).Order("id").Find(&menus).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(menus) != 2 || menus[0].PermissionCode != "monitor" || menus[0].MenuType != "DIR" || menus[0].ParentID != 0 || menus[0].MenuName != "系统监控" || menus[0].Path != "/monitor" {
-		t.Fatalf("monitor directory seed = %+v", menus)
-	}
-	if menus[1].ParentID != menus[0].ID || menus[1].PermissionCode != "monitor:server" || menus[1].Path != "/monitor/server" || menus[1].Component != "monitor/server/index" || menus[1].MenuName != "服务器监控" || menus[1].MenuType != "MENU" {
-		t.Fatalf("monitor page seed = %+v", menus[1])
-	}
-	for _, menu := range menus {
+	byCode := make(map[string]int, len(menus))
+	for i, menu := range menus {
+		byCode[menu.PermissionCode] = i
 		if menu.Status != 1 || menu.Visible != 1 || menu.IsBuiltin != 1 {
 			t.Fatalf("monitor menu is not enabled built-in: %+v", menu)
 		}
 	}
+	opsIdx, okOps := byCode["ops"]
+	srvIdx, okSrv := byCode["monitor:server"]
+	if !okOps || !okSrv {
+		t.Fatalf("missing ops or monitor:server menu: %+v", menus)
+	}
+	if menus[opsIdx].MenuType != "DIR" || menus[opsIdx].ParentID != 0 || menus[opsIdx].MenuName != "运维与日志" || menus[opsIdx].Path != "/ops" {
+		t.Fatalf("ops directory seed = %+v", menus[opsIdx])
+	}
+	if menus[srvIdx].ParentID != menus[opsIdx].ID || menus[srvIdx].Path != "/monitor/server" || menus[srvIdx].Component != "monitor/server/index" || menus[srvIdx].MenuName != "服务器监控" || menus[srvIdx].MenuType != "MENU" {
+		t.Fatalf("monitor page seed = %+v", menus[srvIdx])
+	}
 	var relations int64
-	if err := database.GORM.Table("sys_role_menu rm").Joins("JOIN sys_role r ON r.id = rm.role_id").Joins("JOIN sys_menu m ON m.id = rm.menu_id").Where("r.role_code = ? AND m.permission_code IN ?", "ADMIN", []string{"monitor", "monitor:server"}).Count(&relations).Error; err != nil {
+	if err := database.GORM.Table("sys_role_menu rm").Joins("JOIN sys_role r ON r.id = rm.role_id").Joins("JOIN sys_menu m ON m.id = rm.menu_id").Where("r.role_code = ? AND m.permission_code IN ?", "ADMIN", []string{"ops", "monitor:server"}).Count(&relations).Error; err != nil {
 		t.Fatal(err)
 	}
 	if relations != 2 {
@@ -103,7 +111,14 @@ func testMonitoringMenuAndAuthorization(t *testing.T, database *platformdatabase
 	assertEnvelopeCode(t, createdRole, http.StatusOK, 200, "success")
 	createdUser := serveJSON(router, http.MethodPost, "/api/v1/system/user", `{"username":"monitor-viewer","nickname":"监控普通用户","status":1}`, adminToken)
 	assertEnvelopeCode(t, createdUser, http.StatusOK, 200, "success")
-	assigned := serveJSON(router, http.MethodPut, "/api/v1/system/user/2/roles", `{"roleIds":[2]}`, adminToken)
+	var viewerRoleID, viewerUserID int64
+	if err := database.GORM.Table("sys_role").Select("id").Where("role_code = ?", "MONITOR_VIEWER").Scan(&viewerRoleID).Error; err != nil || viewerRoleID <= 0 {
+		t.Fatalf("load MONITOR_VIEWER id=%d err=%v", viewerRoleID, err)
+	}
+	if err := database.GORM.Table("sys_user").Select("id").Where("username = ?", "monitor-viewer").Scan(&viewerUserID).Error; err != nil || viewerUserID <= 0 {
+		t.Fatalf("load monitor-viewer id=%d err=%v", viewerUserID, err)
+	}
+	assigned := serveJSON(router, http.MethodPut, fmt.Sprintf("/api/v1/system/user/%d/roles", viewerUserID), fmt.Sprintf(`{"roleIds":[%d]}`, viewerRoleID), adminToken)
 	assertEnvelopeCode(t, assigned, http.StatusOK, 200, "success")
 	viewerToken := loginUser(t, router, "monitor-viewer", "admin123")
 	viewerMenus := serveJSON(router, http.MethodGet, "/api/v1/auth/menus", "", viewerToken)
@@ -120,7 +135,7 @@ func testMonitoringMenuAndAuthorization(t *testing.T, database *platformdatabase
 		t.Fatal(err)
 	}
 	disabledMenus := serveJSON(disabledRouter, http.MethodGet, "/api/v1/auth/menus", "", adminToken)
-	if disabledMenus.Code != http.StatusOK || strings.Contains(disabledMenus.Body.String(), `"path":"/monitor/server"`) || strings.Contains(disabledMenus.Body.String(), `"path":"/monitor"`) {
+	if disabledMenus.Code != http.StatusOK || strings.Contains(disabledMenus.Body.String(), `"path":"/monitor/server"`) {
 		t.Fatalf("disabled menus: %d %s", disabledMenus.Code, disabledMenus.Body.String())
 	}
 	for _, path := range paths {

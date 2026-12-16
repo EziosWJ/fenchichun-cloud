@@ -25,7 +25,7 @@ import { ENABLED_STATUS_OPTIONS, MENU_TYPE_OPTIONS, VISIBLE_OPTIONS } from '../.
 import { commonMessages } from '../../config/messages';
 import { queryKeys } from '../../lib/queryKeys';
 import { getApiErrorMessage } from '../../lib/api/errors';
-import { flattenTree, menuTreeToOptions } from '../../utils/tree';
+import { menuTreeToOptions } from '../../utils/tree';
 import { useAuthStore } from '../../stores/useAuthStore';
 import {
   createMenu,
@@ -43,6 +43,7 @@ const MENU_TYPE_LABEL: Record<MenuRecord['menuType'], string> = {
   DIR: '目录',
   MENU: '菜单',
   LINK: '外链',
+  BUTTON: '操作权限',
 };
 
 export default function MenusPage() {
@@ -95,11 +96,16 @@ export default function MenusPage() {
   const openCreate = (parent?: MenuRecord) => {
     setEditing(null);
     form.resetFields();
+    const menuType: MenuRecord['menuType'] = parent
+      ? parent.menuType === 'MENU'
+        ? 'BUTTON'
+        : 'MENU'
+      : 'DIR';
     form.setFieldsValue({
       parentId: parent?.id ?? 0,
-      menuType: parent ? 'MENU' : 'DIR',
+      menuType,
       sortOrder: parent ? (parent.children?.length ?? 0) + 1 : 10,
-      visible: 1,
+      visible: menuType === 'BUTTON' ? 0 : 1,
       status: 1,
     });
     setFormOpen(true);
@@ -210,7 +216,7 @@ export default function MenusPage() {
       fixed: 'right',
       render: (_, record) => (
         <Space size={2} wrap>
-          {record.menuType !== 'MENU' && (
+          {(record.menuType === 'DIR' || record.menuType === 'MENU') && (
             <Button type="link" size="small" onClick={() => openCreate(record)}>新增子项</Button>
           )}
           <Button type="link" size="small" onClick={() => openEdit(record)}>编辑</Button>
@@ -236,32 +242,15 @@ export default function MenusPage() {
     },
   ];
 
-  const flatCount = flattenTree(treeQuery.data ?? []).length;
-
   return (
     <div className="pageStack">
       <PageHeader
         title="菜单管理"
-        description={`后台导航由菜单数据驱动，共 ${flatCount} 个节点。组件标识需要与前端本地页面注册一致，未注册的菜单不会出现在侧边栏。`}
         extra={
           <Button type="primary" icon={<Plus size={16} />} onClick={() => openCreate()}>
             新建菜单
           </Button>
         }
-      />
-
-      <Alert
-        type="info"
-        showIcon
-        title="前端本地注册的组件标识"
-        description="system/user/index、system/role/index、system/menu/index、system/dept/index、system/dict/index、system/config/index、system/file/index、system/login-log/index、system/oper-log/index、monitor/server/index。"
-      />
-
-      <Alert
-        type="info"
-        showIcon
-        title="统计菜单权限联动"
-        description="木片统计、粮食统计、酒曲统计的菜单权限跟随酒糟统计：角色保存菜单权限时，系统按酒糟统计的目录和周期自动同步对应菜单，无需单独配置。"
       />
 
       <Space wrap align="end">
@@ -325,6 +314,9 @@ export default function MenusPage() {
           onValuesChange={(changed) => {
             if (changed.menuType === 'LINK') form.setFieldsValue({ path: undefined, component: undefined });
             if (changed.menuType === 'DIR') form.setFieldsValue({ component: undefined, externalUrl: undefined });
+            if (changed.menuType === 'BUTTON') {
+              form.setFieldsValue({ path: undefined, component: undefined, externalUrl: undefined, icon: undefined, visible: 0 });
+            }
           }}
         >
           <Form.Item name="parentId" label="上级菜单" rules={[{ required: true }]}>
@@ -339,48 +331,74 @@ export default function MenusPage() {
           <Form.Item noStyle shouldUpdate={(prev, next) => prev.menuType !== next.menuType}>
             {({ getFieldValue }) => {
               const type = getFieldValue('menuType') as MenuRecord['menuType'];
-              if (type === 'LINK') {
+              if (type === 'BUTTON') {
                 return (
-                  <Form.Item name="externalUrl" label="外链地址" rules={[{ required: true, message: '请输入外链地址' }, { type: 'url', message: '请输入合法的 URL' }]}>
-                    <Input placeholder="https://example.com" maxLength={500} />
-                  </Form.Item>
+                  <>
+                    <Space size={12} wrap style={{ display: 'flex' }}>
+                      <Form.Item
+                        name="permissionCode"
+                        label="权限标识"
+                        rules={[{ required: true, whitespace: true, message: '请输入权限标识' }]}
+                      >
+                        <Input placeholder="grain-intake:unload" maxLength={100} />
+                      </Form.Item>
+                      <Form.Item name="sortOrder" label="排序" rules={[{ required: true }]}>
+                        <InputNumber min={0} max={9999} />
+                      </Form.Item>
+                    </Space>
+                    <Space size={12} wrap>
+                      <Form.Item name="visible" label="是否显示">
+                        <Select style={{ width: 120 }} options={VISIBLE_OPTIONS} disabled />
+                      </Form.Item>
+                      <Form.Item name="status" label="状态">
+                        <Select style={{ width: 120 }} options={ENABLED_STATUS_OPTIONS} />
+                      </Form.Item>
+                    </Space>
+                  </>
                 );
               }
               return (
                 <>
-                  <Form.Item name="path" label="路由路径" rules={type === 'MENU' ? [{ required: true, message: '请输入路由路径' }] : []}>
-                    <Input placeholder="/system/user" maxLength={200} />
-                  </Form.Item>
-                  <Form.Item
-                    name="component"
-                    label="组件标识"
-                    extra="菜单类型为“菜单”时，需与前端本地页面注册一致。"
-                  >
-                    <Input placeholder="system/user/index" maxLength={200} />
-                  </Form.Item>
+                  {type === 'LINK' ? (
+                    <Form.Item name="externalUrl" label="外链地址" rules={[{ required: true, message: '请输入外链地址' }, { type: 'url', message: '请输入合法的 URL' }]}>
+                      <Input placeholder="https://example.com" maxLength={500} />
+                    </Form.Item>
+                  ) : (
+                    <>
+                      <Form.Item name="path" label="路由路径" rules={type === 'MENU' ? [{ required: true, message: '请输入路由路径' }] : []}>
+                        <Input placeholder="/system/user" maxLength={200} />
+                      </Form.Item>
+                      <Form.Item
+                        name="component"
+                        label="组件标识"
+                      >
+                        <Input placeholder="system/user/index" maxLength={200} />
+                      </Form.Item>
+                    </>
+                  )}
+                  <Space size={12} wrap style={{ display: 'flex' }}>
+                    <Form.Item name="icon" label="图标名称">
+                      <Input placeholder="User / Shield / Settings" maxLength={50} />
+                    </Form.Item>
+                    <Form.Item name="permissionCode" label="权限标识">
+                      <Input placeholder="system:user" maxLength={100} />
+                    </Form.Item>
+                    <Form.Item name="sortOrder" label="排序" rules={[{ required: true }]}>
+                      <InputNumber min={0} max={9999} />
+                    </Form.Item>
+                  </Space>
+                  <Space size={12} wrap>
+                    <Form.Item name="visible" label="是否显示">
+                      <Select style={{ width: 120 }} options={VISIBLE_OPTIONS} />
+                    </Form.Item>
+                    <Form.Item name="status" label="状态">
+                      <Select style={{ width: 120 }} options={ENABLED_STATUS_OPTIONS} />
+                    </Form.Item>
+                  </Space>
                 </>
               );
             }}
           </Form.Item>
-          <Space size={12} wrap style={{ display: 'flex' }}>
-            <Form.Item name="icon" label="图标名称">
-              <Input placeholder="User / Shield / Settings" maxLength={50} />
-            </Form.Item>
-            <Form.Item name="permissionCode" label="权限标识">
-              <Input placeholder="system:user" maxLength={100} />
-            </Form.Item>
-            <Form.Item name="sortOrder" label="排序" rules={[{ required: true }]}>
-              <InputNumber min={0} max={9999} />
-            </Form.Item>
-          </Space>
-          <Space size={12} wrap>
-            <Form.Item name="visible" label="是否显示">
-              <Select style={{ width: 120 }} options={VISIBLE_OPTIONS} />
-            </Form.Item>
-            <Form.Item name="status" label="状态">
-              <Select style={{ width: 120 }} options={ENABLED_STATUS_OPTIONS} />
-            </Form.Item>
-          </Space>
           <Form.Item name="remark" label="备注">
             <Input.TextArea rows={2} maxLength={500} showCount />
           </Form.Item>

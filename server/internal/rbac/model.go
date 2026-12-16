@@ -25,6 +25,7 @@ var (
 	ErrBuiltinProtected = errors.New("内置数据受保护")
 	ErrConflict         = errors.New("数据已存在")
 	ErrInvalidInput     = errors.New("参数错误")
+	ErrForbidden        = errors.New("无权分配超出当前用户权限范围的菜单")
 )
 
 type Role struct {
@@ -130,4 +131,9 @@ type Store interface {
 	DeleteMenu(context.Context, int64, AuditEvent) error
 	DeleteMenus(context.Context, []int64, AuditEvent) error
 	SetMenuStatus(context.Context, int64, int, AuditEvent) error
+}
+
+type permScopeStore interface {
+	IsUserAdmin(context.Context, int64) (bool, error)
+	UserMenuIDs(context.Context, int64) ([]int64, error)
 }

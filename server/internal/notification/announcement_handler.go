@@ -38,7 +38,7 @@ func (h *Handler) publicAnnouncements(c *gin.Context) { h.announcementPage(c, Sc
 func (h *Handler) internalAnnouncements(c *gin.Context) { h.announcementPage(c, ScopeInternal, false) }
 
 // adminAnnouncements godoc
-// @Summary ADMIN 公告管理历史分页
+// @Summary 公告管理历史分页（需 system:announcement 权限）
 // @Tags 公告
 // @Security BearerAuth
 // @Param page query int false "页码"
@@ -86,7 +86,7 @@ func (h *Handler) announcementDetail(c *gin.Context, scope string) {
 }
 
 // saveAnnouncement godoc
-// @Summary ADMIN 保存公告草稿
+// @Summary 保存公告草稿（需 system:announcement 权限）
 // @Tags 公告
 // @Security BearerAuth
 // @Param body body AnnouncementInput true "公告草稿"
@@ -114,7 +114,7 @@ func (h *Handler) saveAnnouncement(c *gin.Context) {
 }
 
 // updateAnnouncement godoc
-// @Summary ADMIN 修改公告草稿（已发布内容不可修改）
+// @Summary 修改公告草稿（需 system:announcement 权限；已发布内容不可修改）
 // @Tags 公告
 // @Security BearerAuth
 // @Param id path int true "公告 ID"
@@ -124,7 +124,7 @@ func (h *Handler) saveAnnouncement(c *gin.Context) {
 func (h *Handler) updateAnnouncement(c *gin.Context) { h.saveAnnouncement(c) }
 
 // publishAnnouncement godoc
-// @Summary ADMIN 立即发布公告
+// @Summary 立即发布公告（需 system:announcement 权限）
 // @Tags 公告
 // @Security BearerAuth
 // @Param id path int true "公告 ID"
@@ -133,7 +133,7 @@ func (h *Handler) updateAnnouncement(c *gin.Context) { h.saveAnnouncement(c) }
 func (h *Handler) publishAnnouncement(c *gin.Context) { h.transitionAnnouncement(c, Published) }
 
 // withdrawAnnouncement godoc
-// @Summary ADMIN 撤下公告
+// @Summary 撤下公告（需 system:announcement 权限）
 // @Tags 公告
 // @Security BearerAuth
 // @Param id path int true "公告 ID"

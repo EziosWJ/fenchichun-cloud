@@ -59,7 +59,7 @@ func (h *Handler) Register(router gin.IRouter) {
 }
 
 func (h *Handler) listCompanies(c *gin.Context) {
-	if _, ok := h.requireAnyPerm(c, "finance:contracts", "finance:requests", "finance:approvals", "finance:cashier", "finance:accounts", "finance:invoices", "finance:bookkeeping", "finance:reports", "finance:master"); !ok {
+	if _, ok := h.requireAnyPerm(c, "finance:dashboard", "finance:contracts", "finance:requests", "finance:approvals", "finance:cashier", "finance:accounts", "finance:invoices", "finance:bookkeeping", "finance:reports", "finance:master"); !ok {
 		return
 	}
 	res, err := h.service.ListCompanies(c.Request.Context())
