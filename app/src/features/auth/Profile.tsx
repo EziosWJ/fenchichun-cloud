@@ -55,12 +55,6 @@ export default function Profile() {
   const { isOffline } = useNetworkStatus();
   const router = useRouter();
   const updateRuntime = useUpdateStore((s) => s.runtime);
-  const updateStatus = useUpdateStore((s) => s.status);
-  const hasUpdate =
-    updateStatus.phase === 'ready' ||
-    updateStatus.phase === 'apk-available' ||
-    updateStatus.phase === 'apk-downloading' ||
-    updateStatus.phase === 'apk-ready';
   const [panel, set] = useState('');
   const close = () => set('');
   const customer = user?.appIdentity === 'customer';
@@ -170,13 +164,7 @@ export default function Profile() {
             value={themes.find(([v]) => v === preference)?.[1]}
             onPress={() => set('外观')}
           />
-          <ActionRow
-            icon={Info}
-            title="关于"
-            unread={hasUpdate}
-            value={hasUpdate ? '有新版本' : undefined}
-            onPress={() => set('关于')}
-          />
+          <ActionRow icon={Info} title="关于" onPress={() => set('关于')} />
           {!customer ? (
             <ActionRow icon={Settings} title="运行与诊断" onPress={() => set('运行与诊断')} />
           ) : null}
