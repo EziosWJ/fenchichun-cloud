@@ -70,23 +70,17 @@ export function buildSidebarNavigation(
   const messageChildren: MenuItem[] = sidebarStaticRoutes
     .filter((route) => route.path !== '/dashboard')
     .map((route) => routeMenuItem(route));
-  const systemMenus: MenuItem[] = [];
-  menus.forEach((menu) => {
-    const item = backendMenuItem(menu, externalUrls);
-    if (!item) return;
-    if (menu.path === '/system' || menu.path === '/ops') {
-      systemMenus.push(item);
-    } else {
-      items.push(item);
-    }
-  });
-
   items.push({
     key: 'messages',
     icon: <Bell size={17} strokeWidth={1.8} aria-hidden="true" />,
     label: '消息中心',
     children: messageChildren,
-  }, ...systemMenus);
+  });
+
+  menus.forEach((menu) => {
+    const item = backendMenuItem(menu, externalUrls);
+    if (item) items.push(item);
+  });
 
   return { items, externalUrls };
 }

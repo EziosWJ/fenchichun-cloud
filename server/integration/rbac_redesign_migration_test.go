@@ -153,6 +153,18 @@ func TestPostgresRBACRedesignMigrationAndUpgrade(t *testing.T) {
 		t.Fatalf("menu counts = %+v, want DIR=7 MENU=50 BUTTON=14", counts)
 	}
 
+	var topDirs []string
+	if err := db.GORM.Table("sys_menu").
+		Where("parent_id = 0 AND menu_type = 'DIR' AND is_builtin = 1 AND deleted = 0").
+		Order("sort_order ASC, id ASC").
+		Pluck("permission_code", &topDirs).Error; err != nil {
+		t.Fatal(err)
+	}
+	wantTopDirs := []string{"system", "ops", "grain-intake", "weighbridge", "finance", "patrol", "weighbridge:analytics"}
+	if strings.Join(topDirs, ",") != strings.Join(wantTopDirs, ",") {
+		t.Fatalf("top DIR order = %v, want %v", topDirs, wantTopDirs)
+	}
+
 	var visibleButtons int64
 	if err := db.GORM.Table("sys_menu").Where("menu_type = 'BUTTON' AND visible <> 0 AND deleted = 0").Count(&visibleButtons).Error; err != nil || visibleButtons != 0 {
 		t.Fatalf("visible BUTTON count = %d err=%v", visibleButtons, err)

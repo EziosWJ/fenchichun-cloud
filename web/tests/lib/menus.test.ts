@@ -32,8 +32,17 @@ describe('sidebar navigation', () => {
     expect(keys).not.toContain('/system/notification');
   });
 
-  it('places /system and /ops directories after messages and ignores BUTTON nodes', () => {
+  it('renders backend directories after workbench and messages in backend order and ignores BUTTON nodes', () => {
     const navigation = buildSidebarNavigation([
+      node({
+        id: 20,
+        menuName: '运维与日志',
+        menuType: 'DIR',
+        path: '/ops',
+        children: [
+          node({ id: 21, parentId: 20, menuName: '登录日志', path: '/system/login-log', component: 'system/login-log/index' }),
+        ],
+      }),
       node({
         id: 1,
         menuName: '原粮入厂',
@@ -52,22 +61,13 @@ describe('sidebar navigation', () => {
           }),
         ],
       }),
-      node({
-        id: 20,
-        menuName: '运维与日志',
-        menuType: 'DIR',
-        path: '/ops',
-        children: [
-          node({ id: 21, parentId: 20, menuName: '登录日志', path: '/system/login-log', component: 'system/login-log/index' }),
-        ],
-      }),
     ]);
     const serialized = JSON.stringify(navigation.items);
     expect(serialized).not.toContain('确认卸粮');
     expect(serialized).toContain('/grain-intake/trips');
     expect(serialized).toContain('/system/login-log');
     const topKeys = navigation.items?.map((item) => (item as { key?: string })?.key);
-    expect(topKeys).toEqual(['/dashboard', 'dir:1', 'messages', 'dir:20']);
+    expect(topKeys).toEqual(['/dashboard', 'messages', 'dir:20', 'dir:1']);
   });
 
   it('groups messages and finds the parent of the active page', () => {

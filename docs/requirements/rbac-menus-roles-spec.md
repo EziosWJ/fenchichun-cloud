@@ -65,7 +65,27 @@
 
 ### 3.2 业务导航树（纳入 `sys_menu` 与角色授权树）
 
-#### 一、原粮入厂（`DIR` · `/grain-intake` · `grain-intake` · `sort=1`）
+#### 一、系统管理（`DIR` · `/system` · `system` · `sort=1`）
+| 类型 | 名称 | 路径 | 组件标识 | 权限码 |
+|---|---|---|---|---|
+| `MENU` | 用户管理 | `/system/user` | `system/user/index` | `system:user` |
+| `MENU` | 角色管理 | `/system/role` | `system/role/index` | `system:role` |
+| `MENU` | 菜单管理 | `/system/menu` | `system/menu/index` | `system:menu` |
+| `MENU` | 部门管理 | `/system/dept` | `system/dept/index` | `system:dept` |
+| `MENU` | 通知管理 | `/system/notification` | `system/notification/index` | `system:notification` |
+| `MENU` | 公告管理 | `/system/announcement` | `system/announcement/index` | `system:announcement` |
+| `MENU` | 字典管理 | `/system/dict` | `system/dict/index` | `system:dict` |
+| `MENU` | 配置管理 | `/system/config` | `system/config/index` | `system:config` |
+| `MENU` | 文件管理 | `/system/file` | `system/file/index` | `system:file` |
+
+#### 二、运维与日志（`DIR` · `/ops` · `ops` · `sort=2`）
+| 类型 | 名称 | 路径 | 组件标识 | 权限码 |
+|---|---|---|---|---|
+| `MENU` | 登录日志 | `/system/login-log` | `system/login-log/index` | `system:login-log` |
+| `MENU` | 操作日志 | `/system/oper-log` | `system/oper-log/index` | `system:oper-log` |
+| `MENU` | 服务器监控 | `/monitor/server` | `monitor/server/index` | `monitor:server` |
+
+#### 三、原粮入厂（`DIR` · `/grain-intake` · `grain-intake` · `sort=3`）
 | 类型 | 名称 | 路径 / 挂靠 | 组件标识 | 权限码 |
 |---|---|---|---|---|
 | `MENU` | 流转单 | `/grain-intake/trips`（详情 `/grain-intake/trips/:id`） | `grain-intake/trips/index` | `grain-intake:trips` |
@@ -83,7 +103,7 @@
 | `BUTTON` | 编辑仓库 | 挂「仓库维护」 | — | `grain-intake:granaries:manage` |
 | `MENU` | 扣减规则 | `/grain-intake/deduction-rules` | `grain-intake/deduction-rules/index` | `grain-intake:deduction-rules` |
 
-#### 二、过磅管理（`DIR` · `/weighbridge` · `weighbridge` · `sort=2`）
+#### 四、过磅管理（`DIR` · `/weighbridge` · `weighbridge` · `sort=4`）
 | 类型 | 名称 | 路径 | 组件标识 | 权限码 |
 |---|---|---|---|---|
 | `MENU` | 过磅单查询 | `/weighbridge/tickets` | `weighbridge/tickets/index` | `weighbridge:tickets` |
@@ -94,23 +114,7 @@
 | `MENU` | 厂区接入 | `/weighbridge/sites` | `weighbridge/sites/index` | `weighbridge:sites` |
 | `MENU` | 厂云同步 | `/weighbridge/sync` | `weighbridge/sync/index` | `weighbridge:sync` |
 
-#### 三、统计分析（`DIR` · `/analytics` · `weighbridge:analytics` · `sort=3`）
-| 类型 | 名称 | 路径 | 组件标识 | 权限码 |
-|---|---|---|---|---|
-| `MENU` | 经营总览 | `/analytics/overview` | `weighbridge/analytics/overview/index` | `weighbridge:analytics:overview` |
-| `MENU` | 进出厂分析 | `/analytics/flow` | `weighbridge/analytics/flow/index` | `weighbridge:analytics:flow` |
-| `MENU` | 物料分析 | `/analytics/materials` | `weighbridge/analytics/materials/index` | `weighbridge:analytics:materials` |
-| `MENU` | 供收方分析 | `/analytics/parties` | `weighbridge/analytics/parties/index` | `weighbridge:analytics:parties` |
-| `MENU` | 数据质量 | `/analytics/quality` | `weighbridge/analytics/quality/index` | `weighbridge:analytics:quality` |
-| `MENU` | 客户对账 | `/analytics/reconciliation`（明细 `/analytics/reconciliation/detail`） | `weighbridge/analytics/statement/index` | `weighbridge:analytics:statement` |
-| `MENU` | 酒糟统计 | `/distiller-grains` | `distiller-grains/index` | `distiller-grains` |
-| `MENU` | 粮食统计 | `/material-stats/other` | `material-stats/other/index` | `material-stats:other` |
-| `MENU` | 木片统计 | `/material-stats/wood-chips` | `material-stats/wood-chips/index` | `material-stats:wood-chips` |
-| `MENU` | 酒曲统计 | `/material-stats/koji` | `material-stats/koji/index` | `material-stats:koji` |
-
-> 说明：原 4×7 共 28 个周期菜单收口为上述 4 个单页菜单，页内通过 `?period=today|yesterday|week|last-week|month|last-month|detail` 切换周期；旧周期路径（`/distiller-grains/:period`、`/material-stats/:section/:period`）在前端路由保留兼容重定向。
-
-#### 四、业财管理（`DIR` · `/finance` · `finance` · `sort=4`）
+#### 五、业财管理（`DIR` · `/finance` · `finance` · `sort=5`）
 | 类型 | 名称 | 路径 / 挂靠 | 组件标识 | 权限码 |
 |---|---|---|---|---|
 | `BUTTON` | 全公司单据视野 | 直挂「业财管理」目录 | — | `finance:scope:all` |
@@ -130,7 +134,7 @@
 | `MENU` | 审批流配置 | `/finance/workflow` | `finance/workflow/index` | `finance:workflow:config` |
 | `MENU` | 业财基础档案 | `/finance/master` | `finance/master/index` | `finance:master` |
 
-#### 五、门卫巡更（`DIR` · `/patrol` · `patrol` · `sort=5`）
+#### 六、门卫巡更（`DIR` · `/patrol` · `patrol` · `sort=6`）
 | 类型 | 名称 | 路径 / 挂靠 | 组件标识 | 权限码 |
 |---|---|---|---|---|
 | `BUTTON` | 巡更打卡 | 直挂「门卫巡更」目录 | — | `patrol:punch` |
@@ -139,25 +143,21 @@
 | `MENU` | 巡更记录与漏检 | `/patrol/records` | `patrol/records/index` | `patrol:records` |
 | `MENU` | 巡检路线回放 | `/patrol/timeline` | `patrol/timeline/index` | `patrol:timeline` |
 
-#### 六、系统管理（`DIR` · `/system` · `system` · `sort=6`）
+#### 七、统计分析（`DIR` · `/analytics` · `weighbridge:analytics` · `sort=7`）
 | 类型 | 名称 | 路径 | 组件标识 | 权限码 |
 |---|---|---|---|---|
-| `MENU` | 用户管理 | `/system/user` | `system/user/index` | `system:user` |
-| `MENU` | 角色管理 | `/system/role` | `system/role/index` | `system:role` |
-| `MENU` | 菜单管理 | `/system/menu` | `system/menu/index` | `system:menu` |
-| `MENU` | 部门管理 | `/system/dept` | `system/dept/index` | `system:dept` |
-| `MENU` | 通知管理 | `/system/notification` | `system/notification/index` | `system:notification` |
-| `MENU` | 公告管理 | `/system/announcement` | `system/announcement/index` | `system:announcement` |
-| `MENU` | 字典管理 | `/system/dict` | `system/dict/index` | `system:dict` |
-| `MENU` | 配置管理 | `/system/config` | `system/config/index` | `system:config` |
-| `MENU` | 文件管理 | `/system/file` | `system/file/index` | `system:file` |
+| `MENU` | 经营总览 | `/analytics/overview` | `weighbridge/analytics/overview/index` | `weighbridge:analytics:overview` |
+| `MENU` | 进出厂分析 | `/analytics/flow` | `weighbridge/analytics/flow/index` | `weighbridge:analytics:flow` |
+| `MENU` | 物料分析 | `/analytics/materials` | `weighbridge/analytics/materials/index` | `weighbridge:analytics:materials` |
+| `MENU` | 供收方分析 | `/analytics/parties` | `weighbridge/analytics/parties/index` | `weighbridge:analytics:parties` |
+| `MENU` | 数据质量 | `/analytics/quality` | `weighbridge/analytics/quality/index` | `weighbridge:analytics:quality` |
+| `MENU` | 客户对账 | `/analytics/reconciliation`（明细 `/analytics/reconciliation/detail`） | `weighbridge/analytics/statement/index` | `weighbridge:analytics:statement` |
+| `MENU` | 酒糟统计 | `/distiller-grains` | `distiller-grains/index` | `distiller-grains` |
+| `MENU` | 粮食统计 | `/material-stats/other` | `material-stats/other/index` | `material-stats:other` |
+| `MENU` | 木片统计 | `/material-stats/wood-chips` | `material-stats/wood-chips/index` | `material-stats:wood-chips` |
+| `MENU` | 酒曲统计 | `/material-stats/koji` | `material-stats/koji/index` | `material-stats:koji` |
 
-#### 七、运维与日志（`DIR` · `/ops` · `ops` · `sort=7`）
-| 类型 | 名称 | 路径 | 组件标识 | 权限码 |
-|---|---|---|---|---|
-| `MENU` | 登录日志 | `/system/login-log` | `system/login-log/index` | `system:login-log` |
-| `MENU` | 操作日志 | `/system/oper-log` | `system/oper-log/index` | `system:oper-log` |
-| `MENU` | 服务器监控 | `/monitor/server` | `monitor/server/index` | `monitor:server` |
+> 说明：原 4×7 共 28 个周期菜单收口为上述 4 个单页菜单，页内通过 `?period=today|yesterday|week|last-week|month|last-month|detail` 切换周期；旧周期路径（`/distiller-grains/:period`、`/material-stats/:section/:period`）在前端路由保留兼容重定向。
 
 ---
 

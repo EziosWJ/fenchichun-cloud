@@ -122,16 +122,16 @@ WHERE n.flow_def_id = f.id
 
 -- 2. 先重建 7 个业务一级目录（DIR）与 50 个页面菜单（MENU），再迁移旧周期授权并清理过时节点。
 
--- 3. 重建 7 个业务一级目录（DIR）。
+-- 3. 重建 7 个业务一级目录（DIR，顺序：系统及维护先 → 业务中间 → 统计最后）。
 INSERT INTO sys_menu (parent_id, menu_name, menu_type, path, component, external_url, icon, permission_code, sort_order, visible, status, is_builtin, remark)
 VALUES
-  (0, '原粮入厂', 'DIR', '/grain-intake', NULL, NULL, 'package',         'grain-intake',          1, 1, 1, 1, NULL),
-  (0, '过磅管理', 'DIR', '/weighbridge',  NULL, NULL, 'clipboard-list',  'weighbridge',           2, 1, 1, 1, NULL),
-  (0, '统计分析', 'DIR', '/analytics',    NULL, NULL, 'chart',           'weighbridge:analytics', 3, 1, 1, 1, NULL),
-  (0, '业财管理', 'DIR', '/finance',      NULL, NULL, 'wallet',          'finance',               4, 1, 1, 1, NULL),
-  (0, '门卫巡更', 'DIR', '/patrol',       NULL, NULL, 'shield-check',    'patrol',                5, 1, 1, 1, NULL),
-  (0, '系统管理', 'DIR', '/system',       NULL, NULL, 'settings',        'system',                6, 1, 1, 1, NULL),
-  (0, '运维与日志', 'DIR', '/ops',        NULL, NULL, 'monitor',         'ops',                   7, 1, 1, 1, NULL)
+  (0, '系统管理',   'DIR', '/system',       NULL, NULL, 'settings',       'system',                1, 1, 1, 1, NULL),
+  (0, '运维与日志', 'DIR', '/ops',          NULL, NULL, 'monitor',        'ops',                   2, 1, 1, 1, NULL),
+  (0, '原粮入厂',   'DIR', '/grain-intake', NULL, NULL, 'package',        'grain-intake',          3, 1, 1, 1, NULL),
+  (0, '过磅管理',   'DIR', '/weighbridge',  NULL, NULL, 'clipboard-list', 'weighbridge',           4, 1, 1, 1, NULL),
+  (0, '业财管理',   'DIR', '/finance',      NULL, NULL, 'wallet',         'finance',               5, 1, 1, 1, NULL),
+  (0, '门卫巡更',   'DIR', '/patrol',       NULL, NULL, 'shield-check',   'patrol',                6, 1, 1, 1, NULL),
+  (0, '统计分析',   'DIR', '/analytics',    NULL, NULL, 'chart',          'weighbridge:analytics', 7, 1, 1, 1, NULL)
 ON CONFLICT (permission_code) DO UPDATE
 SET parent_id    = 0,
     menu_name    = EXCLUDED.menu_name,
