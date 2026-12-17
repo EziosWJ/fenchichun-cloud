@@ -1,4 +1,6 @@
 import { Platform } from 'react-native';
+import { logger } from '@/services/logger';
+import { getStorageErrorMessage, withStorageTimeout } from './timeout';
 import { getWebLocalStorage } from './web';
 
 const memoryKv = new Map<string, string>();
@@ -10,7 +12,10 @@ async function loadKvStore() {
   try {
     const mod = await import('expo-sqlite/kv-store');
     return mod.default;
-  } catch {
+  } catch (error) {
+    logger.warn('storage.kv', 'Failed to load expo-sqlite/kv-store', {
+      context: { error: getStorageErrorMessage(error) },
+    });
     return null;
   }
 }
@@ -21,7 +26,10 @@ export const kvStorage = {
     if (web) {
       try {
         return web.getItem(key);
-      } catch {
+      } catch (error) {
+        logger.warn('storage.kv', 'Web kvStorage getItem failed, falling back to memory', {
+          context: { key, error: getStorageErrorMessage(error) },
+        });
         return memoryKv.get(key) ?? null;
       }
     }
@@ -30,8 +38,11 @@ export const kvStorage = {
       return memoryKv.get(key) ?? null;
     }
     try {
-      return await store.getItem(key);
-    } catch {
+      return await withStorageTimeout(store.getItem(key), `kvStorage.getItem(${key})`);
+    } catch (error) {
+      logger.warn('storage.kv', 'Native kvStorage getItem failed, falling back to memory', {
+        context: { key, error: getStorageErrorMessage(error) },
+      });
       return memoryKv.get(key) ?? null;
     }
   },
@@ -42,17 +53,21 @@ export const kvStorage = {
     if (web) {
       try {
         web.setItem(key, value);
-      } catch {
-        // 浏览器禁用存储时继续用内存
+      } catch (error) {
+        logger.warn('storage.kv', 'Web kvStorage setItem failed, kept in memory', {
+          context: { key, error: getStorageErrorMessage(error) },
+        });
       }
       return;
     }
     const store = await loadKvStore();
     if (!store) return;
     try {
-      await store.setItem(key, value);
-    } catch {
-      // 非原生测试环境降级内存
+      await withStorageTimeout(store.setItem(key, value), `kvStorage.setItem(${key})`);
+    } catch (error) {
+      logger.warn('storage.kv', 'Native kvStorage setItem failed, kept in memory', {
+        context: { key, error: getStorageErrorMessage(error) },
+      });
     }
   },
 
@@ -62,17 +77,21 @@ export const kvStorage = {
     if (web) {
       try {
         web.removeItem(key);
-      } catch {
-        // 忽略清理异常
+      } catch (error) {
+        logger.warn('storage.kv', 'Web kvStorage removeItem failed', {
+          context: { key, error: getStorageErrorMessage(error) },
+        });
       }
       return;
     }
     const store = await loadKvStore();
     if (!store) return;
     try {
-      await store.removeItem(key);
-    } catch {
-      // 忽略清理异常
+      await withStorageTimeout(store.removeItem(key), `kvStorage.removeItem(${key})`);
+    } catch (error) {
+      logger.warn('storage.kv', 'Native kvStorage removeItem failed', {
+        context: { key, error: getStorageErrorMessage(error) },
+      });
     }
   },
 };

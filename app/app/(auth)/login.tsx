@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Controller, useForm } from 'react-hook-form';
@@ -9,6 +9,7 @@ import { Lock, User } from 'lucide-react-native';
 import { brand } from '@/generated/branding/brand';
 import { useThemeColors } from '@/design-system';
 import { Button, Card, Input, Text } from '@/components/ui';
+import { toast } from '@/components/feedback';
 import { BrandLogo, FormField, PageContainer } from '@/components/shared';
 import { env } from '@/config/env';
 import { loginFormSchema, type LoginFormValues } from '@/features/auth/schema';
@@ -58,13 +59,17 @@ export default function LoginScreen() {
 
   const onSubmit = async (values: LoginFormValues) => {
     if (isSubmitting) return;
+    Keyboard.dismiss();
     setSubmitError(null);
     clearNotice();
     try {
       await signIn(values);
       await kvStorage.setItem(LAST_USERNAME_KEY, values.username.trim());
     } catch (error) {
-      setSubmitError(normalizeApiError(error).message);
+      const normalized = normalizeApiError(error);
+      if (normalized.kind === 'canceled') return;
+      setSubmitError(normalized.message);
+      toast.error('登录失败', normalized.message);
     }
   };
 
@@ -124,7 +129,10 @@ export default function LoginScreen() {
                 ) : null}
 
                 {submitError ? (
-                  <View className="rounded-xl border border-danger-border bg-danger-subtle px-4 py-3">
+                  <View
+                    accessibilityRole="alert"
+                    className="rounded-xl border border-danger-border bg-danger-subtle px-4 py-3"
+                  >
                     <Text variant="body-sm" tone="danger" className="font-medium">
                       {submitError}
                     </Text>
@@ -144,7 +152,10 @@ export default function LoginScreen() {
                         returnKeyType="next"
                         leftSlot={<User size={18} color={colors.foregroundTertiary} />}
                         onBlur={onBlur}
-                        onChangeText={onChange}
+                        onChangeText={(text) => {
+                          if (submitError) setSubmitError(null);
+                          onChange(text);
+                        }}
                         value={value}
                         error={errors.username?.message ? ' ' : undefined}
                       />
@@ -167,7 +178,10 @@ export default function LoginScreen() {
                           void handleSubmit(onSubmit)();
                         }}
                         onBlur={onBlur}
-                        onChangeText={onChange}
+                        onChangeText={(text) => {
+                          if (submitError) setSubmitError(null);
+                          onChange(text);
+                        }}
                         value={value}
                         error={errors.password?.message ? ' ' : undefined}
                       />

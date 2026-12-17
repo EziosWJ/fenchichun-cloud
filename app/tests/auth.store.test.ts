@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AxiosHeaders } from 'axios';
-import { apiClient } from '@/services/api';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AxiosError, AxiosHeaders } from 'axios';
+import { apiClient, ApiError } from '@/services/api';
 import { env } from '@/config/env';
-import { kvStorage } from '@/services/storage';
-import { useAuthStore } from '@/stores/auth';
+import { kvStorage, secureStorage } from '@/services/storage';
+import { useAuthStore, type AuthStatus } from '@/stores/auth';
 import { useWorkspaceStore } from '@/stores/workspace';
 
 vi.mock('react-native', () => ({
@@ -218,5 +218,290 @@ describe('会话隔离', () => {
     await workspace().loadForScope({ ...scope, userId: 2 });
     expect(workspace().scopeKey).not.toBe(key);
     expect(workspace().recent).toEqual([]);
+  });
+});
+
+describe('登录失败提示与手机恢复登录韧性', () => {
+  const employeeUser = {
+    id: 9,
+    appIdentity: 'employee',
+    moduleIds: ['finance-requests'],
+    username: 'fin_user',
+    nickname: '张会计',
+    avatar: null,
+    phone: null,
+    email: null,
+    dept: { id: 2, deptName: '财务部', deptCode: 'FIN' },
+    roles: [{ id: 3, roleName: '财务', roleCode: 'FINANCE' }],
+    lastLoginTime: null,
+    lastLoginIp: null,
+  };
+
+  function okResponse(data: unknown) {
+    return {
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+      data: { code: 200, message: 'success', data },
+    };
+  }
+
+  function mockEmployeeApis() {
+    return vi.spyOn(apiClient, 'request').mockImplementation(async (config) => {
+      if (config.url === '/auth/login') {
+        return okResponse({ tokenName: 'Authorization', tokenValue: 'Bearer jwt-1', expiresIn: 7200 });
+      }
+      if (config.url === '/auth/me') {
+        return okResponse(employeeUser);
+      }
+      if (config.url === '/auth/permissions') {
+        return okResponse(['finance:read']);
+      }
+      return okResponse([]);
+    });
+  }
+
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    await useAuthStore.getState().handleUnauthorized(useAuthStore.getState().sessionVersion);
+    useAuthStore.getState().clearNotice();
+    useWorkspaceStore.getState().reset();
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    await useAuthStore.getState().handleUnauthorized(useAuthStore.getState().sessionVersion);
+    useAuthStore.getState().clearNotice();
+    vi.restoreAllMocks();
+  });
+
+  it('signIn 失败（密码错误/网络异常）时抛出 ApiError 且不递增 sessionVersion', async () => {
+    const startVersion = useAuthStore.getState().sessionVersion;
+
+    vi.spyOn(apiClient, 'request').mockResolvedValueOnce({
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+      data: { code: 400, message: '用户名或密码错误', data: null },
+    });
+
+    await expect(
+      useAuthStore.getState().signIn({ username: 'fin_user', password: 'wrong' }),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      kind: 'client',
+      message: '用户名或密码错误',
+    });
+    expect(useAuthStore.getState().sessionVersion).toBe(startVersion);
+    expect(useAuthStore.getState().status).toBe('unauthenticated');
+
+    vi.spyOn(apiClient, 'request').mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'));
+    await expect(
+      useAuthStore.getState().signIn({ username: 'fin_user', password: '123' }),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      kind: 'network',
+    });
+    expect(useAuthStore.getState().sessionVersion).toBe(startVersion);
+    expect(useAuthStore.getState().status).toBe('unauthenticated');
+  });
+
+  it('signIn 飞行中被 setServerUrl 打断后不会覆盖新服务器', async () => {
+    let finishLogin!: () => void;
+    const loginPending = new Promise<void>((resolve) => {
+      finishLogin = resolve;
+    });
+    const spy = vi.spyOn(apiClient, 'request').mockImplementation(async (config) => {
+      if (config.url === '/auth/login') {
+        await loginPending;
+        return okResponse({ tokenName: 'Authorization', tokenValue: 'Bearer jwt-stale', expiresIn: 7200 });
+      }
+      return okResponse(employeeUser);
+    });
+
+    const attempt = useAuthStore.getState().signIn({ username: 'fin_user', password: '123' });
+    const rejected = expect(attempt).rejects.toMatchObject({ kind: 'canceled' });
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    await useAuthStore.getState().setServerUrl('http://192.168.1.99:8100');
+    finishLogin();
+    await rejected;
+
+    expect(useAuthStore.getState().status).toBe('unauthenticated');
+    expect(useAuthStore.getState().session).toBeNull();
+    expect(useAuthStore.getState().serverUrl).toBe('http://192.168.1.99:8100');
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('hydrate 遇到偶发网络抖动时自动重试并成功恢复登录', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(secureStorage, 'getItem').mockResolvedValue(
+      JSON.stringify({
+        tokenName: 'Authorization',
+        tokenValue: 'Bearer jwt-retry',
+        expiresIn: 7200,
+        expiresAt: Date.now() + 7200_000,
+      }),
+    );
+
+    let meCalls = 0;
+    vi.spyOn(apiClient, 'request').mockImplementation(async (config) => {
+      if (config.url === '/auth/me') {
+        meCalls += 1;
+        if (meCalls === 1) {
+          throw new AxiosError('Network Error', 'ERR_NETWORK');
+        }
+        return okResponse(employeeUser);
+      }
+      if (config.url === '/auth/permissions') {
+        return okResponse(['finance:read']);
+      }
+      return okResponse([]);
+    });
+
+    const hydrating = useAuthStore.getState().hydrate();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await hydrating;
+
+    expect(meCalls).toBe(2);
+    expect(useAuthStore.getState().status).toBe('authenticated');
+    expect(useAuthStore.getState().restrictedKind).toBeNull();
+    expect(useAuthStore.getState().user?.id).toBe(9);
+  });
+
+  it('hydrate 持续网络失败后进入可恢复受限态，并在 revalidateContext 时自动恢复', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(secureStorage, 'getItem').mockResolvedValue(
+      JSON.stringify({
+        tokenName: 'Authorization',
+        tokenValue: 'Bearer jwt-recover',
+        expiresIn: 7200,
+        expiresAt: Date.now() + 7200_000,
+      }),
+    );
+
+    let meCalls = 0;
+    vi.spyOn(apiClient, 'request').mockImplementation(async (config) => {
+      if (config.url === '/auth/me') {
+        meCalls += 1;
+        if (meCalls <= 3) {
+          throw new AxiosError('Network Error', 'ERR_NETWORK');
+        }
+        return okResponse(employeeUser);
+      }
+      if (config.url === '/auth/permissions') {
+        return okResponse(['finance:read']);
+      }
+      return okResponse([]);
+    });
+
+    const hydrating = useAuthStore.getState().hydrate();
+    await vi.advanceTimersByTimeAsync(2_500);
+    await hydrating;
+
+    expect(meCalls).toBe(3);
+    expect(useAuthStore.getState().status).toBe('restricted');
+    expect(useAuthStore.getState().restrictedKind).toBe('recoverable');
+    expect(useAuthStore.getState().notice).toContain('网络连接失败');
+
+    await useAuthStore.getState().revalidateContext();
+    expect(useAuthStore.getState().status).toBe('authenticated');
+    expect(useAuthStore.getState().restrictedKind).toBeNull();
+    expect(useAuthStore.getState().user?.id).toBe(9);
+  });
+
+  it('已处于 authenticated 时重复调用 hydrate 不会回退到 hydrating', async () => {
+    mockEmployeeApis();
+    await useAuthStore.getState().signIn({ username: 'fin_user', password: '123' });
+    const version = useAuthStore.getState().sessionVersion;
+
+    const statuses: AuthStatus[] = [];
+    const unsubscribe = useAuthStore.subscribe((state) => {
+      statuses.push(state.status);
+    });
+
+    const pendingHydrate = useAuthStore.getState().hydrate();
+    expect(useAuthStore.getState().status).toBe('authenticated');
+    await pendingHydrate;
+    unsubscribe();
+
+    expect(statuses).not.toContain('hydrating');
+    expect(useAuthStore.getState().status).toBe('authenticated');
+    expect(useAuthStore.getState().sessionVersion).toBe(version);
+  });
+
+  it('本地会话已过期时 hydrate 清理存储并提示重新登录', async () => {
+    vi.spyOn(secureStorage, 'getItem').mockResolvedValue(
+      JSON.stringify({
+        tokenName: 'Authorization',
+        tokenValue: 'Bearer jwt-expired',
+        expiresIn: 7200,
+        expiresAt: Date.now() - 10_000,
+      }),
+    );
+    const removeSpy = vi.spyOn(secureStorage, 'removeItem');
+
+    await useAuthStore.getState().hydrate();
+
+    expect(removeSpy).toHaveBeenCalled();
+    expect(useAuthStore.getState().status).toBe('unauthenticated');
+    expect(useAuthStore.getState().session).toBeNull();
+    expect(useAuthStore.getState().notice).toContain('登录状态已失效');
+  });
+
+  it('signOut 在 /auth/logout 挂起时仍立即转为 unauthenticated 且不经过 hydrating', async () => {
+    let finishLogout!: () => void;
+    const logoutPending = new Promise<void>((resolve) => {
+      finishLogout = resolve;
+    });
+    vi.spyOn(apiClient, 'request').mockImplementation(async (config) => {
+      if (config.url === '/auth/login') {
+        return okResponse({ tokenName: 'Authorization', tokenValue: 'Bearer jwt-1', expiresIn: 7200 });
+      }
+      if (config.url === '/auth/me') {
+        return okResponse(employeeUser);
+      }
+      if (config.url === '/auth/logout') {
+        await logoutPending;
+        return okResponse(null);
+      }
+      return okResponse([]);
+    });
+
+    await useAuthStore.getState().signIn({ username: 'fin_user', password: '123' });
+
+    const statuses: AuthStatus[] = [];
+    const unsubscribe = useAuthStore.subscribe((state) => {
+      statuses.push(state.status);
+    });
+
+    await useAuthStore.getState().signOut();
+    unsubscribe();
+
+    expect(statuses).not.toContain('hydrating');
+    expect(useAuthStore.getState().status).toBe('unauthenticated');
+    expect(useAuthStore.getState().session).toBeNull();
+    finishLogout();
+  });
+
+  it('refreshContext 在 session 为空且处于 hydrating 时回落到 unauthenticated', async () => {
+    useAuthStore.setState({ session: null, status: 'hydrating', restrictedKind: null });
+    await useAuthStore.getState().refreshContext();
+    expect(useAuthStore.getState().status).toBe('unauthenticated');
+    expect(useAuthStore.getState().restrictedKind).toBeNull();
+  });
+
+  it('useWorkspaceStore.loadForScope 失败时不阻断登录恢复', async () => {
+    mockEmployeeApis();
+    vi.spyOn(useWorkspaceStore.getState(), 'loadForScope').mockRejectedValueOnce(
+      new ApiError('unknown', 'kv failure'),
+    );
+
+    await useAuthStore.getState().signIn({ username: 'fin_user', password: '123' });
+
+    expect(useAuthStore.getState().status).toBe('authenticated');
+    expect(useAuthStore.getState().restrictedKind).toBeNull();
+    expect(useAuthStore.getState().user?.id).toBe(9);
   });
 });

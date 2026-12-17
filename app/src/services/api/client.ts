@@ -17,6 +17,10 @@ export interface ApiRequestConfig extends AxiosRequestConfig {
    * - 传字符串时直接复用该键（适用于弱网重试或离线队列补发）
    */
   idempotencyKey?: string | true;
+  /** 为 true 时不自动附加认证头，且 401 不触发全局失效处理。 */
+  skipAuth?: boolean;
+  /** 为 true 时不绑定全局会话取消信号（用于退出登录后台吊销等）。 */
+  skipScopeAbort?: boolean;
 }
 
 type TokenProvider = () => AuthTokenSnapshot | null;
@@ -105,11 +109,16 @@ function unwrap<T>(response: AxiosResponse<ApiEnvelope<T>>, requestId: string): 
   return body.data;
 }
 
+interface SubscribableAbortSignal {
+  aborted: boolean;
+  addEventListener?: (type: 'abort', listener: () => void, options?: { once?: boolean }) => void;
+  removeEventListener?: (type: 'abort', listener: () => void) => void;
+}
+
 export async function request<T>(config: ApiRequestConfig): Promise<T> {
-  const { idempotencyKey, ...axiosConfig } = config;
+  const { idempotencyKey, skipAuth, skipScopeAbort, ...axiosConfig } = config;
   const requestId = generateRequestId();
-  const { signal } = scopeController;
-  const snapshot = tokenProvider?.() ?? null;
+  const snapshot = skipAuth ? null : (tokenProvider?.() ?? null);
   const headers = AxiosHeaders.from(
     axiosConfig.headers as AxiosHeaders | Record<string, string> | undefined,
   );
@@ -129,25 +138,86 @@ export async function request<T>(config: ApiRequestConfig): Promise<T> {
     headers.set(headerName, value);
   }
 
+  const requestController = new AbortController();
+  const cleanups: (() => void)[] = [];
+  const bindAbort = (signal?: SubscribableAbortSignal) => {
+    if (!signal) return;
+    if (signal.aborted) {
+      requestController.abort();
+      return;
+    }
+    if (typeof signal.addEventListener !== 'function') return;
+    const onAbort = () => requestController.abort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (typeof signal.removeEventListener === 'function') {
+      cleanups.push(() => signal.removeEventListener?.('abort', onAbort));
+    }
+  };
+
+  if (!skipScopeAbort) {
+    bindAbort(scopeController.signal);
+  }
+  bindAbort(axiosConfig.signal as SubscribableAbortSignal | undefined);
+
+  const configuredTimeout =
+    typeof axiosConfig.timeout === 'number' ? axiosConfig.timeout : apiClient.defaults.timeout;
+  const timeoutMs =
+    typeof configuredTimeout === 'number' && Number.isFinite(configuredTimeout)
+      ? configuredTimeout
+      : 10_000;
+
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
   try {
-    const response = await apiClient.request<ApiEnvelope<T>>({
-      signal,
+    if (requestController.signal.aborted) {
+      throw new ApiError('canceled', '会话已切换', { requestId });
+    }
+
+    const httpPromise = apiClient.request<ApiEnvelope<T>>({
       ...axiosConfig,
+      signal: requestController.signal,
       headers,
     });
-    if (signal.aborted) throw new Error('会话已切换');
+
+    const response =
+      timeoutMs > 0
+        ? await new Promise<AxiosResponse<ApiEnvelope<T>>>((resolve, reject) => {
+            timer = setTimeout(() => {
+              timedOut = true;
+              requestController.abort();
+              reject(new ApiError('timeout', '请求超时，请稍后重试', { requestId }));
+            }, timeoutMs);
+            httpPromise.then(resolve, reject);
+          })
+        : await httpPromise;
+
+    if (requestController.signal.aborted) {
+      throw timedOut
+        ? new ApiError('timeout', '请求超时，请稍后重试', { requestId })
+        : new ApiError('canceled', '会话已切换', { requestId });
+    }
     return unwrap(response, requestId);
   } catch (error) {
-    const normalized = normalizeApiError(error, requestId);
+    const normalized = timedOut
+      ? new ApiError('timeout', '请求超时，请稍后重试', { requestId, original: error })
+      : normalizeApiError(error, requestId);
     logger.warn('api.client', `${axiosConfig.method ?? 'GET'} ${axiosConfig.url ?? ''} failed`, {
       requestId,
       errorCode: normalized.code ?? normalized.status,
       context: { kind: normalized.kind, message: normalized.message },
     });
-    if (normalized.kind === 'unauthorized' && snapshot) {
+    if (normalized.kind === 'unauthorized' && snapshot && !skipAuth) {
       notifyUnauthorized(snapshot.sessionVersion);
     }
     throw normalized;
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
   }
 }
 

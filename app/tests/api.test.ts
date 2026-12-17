@@ -28,7 +28,10 @@ describe('services/api', () => {
     vi.restoreAllMocks();
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it('unwraps code === 200 envelope and avoids duplicate Bearer prefix', async () => {
     setAuthTokenProvider(() => ({
@@ -175,5 +178,54 @@ describe('services/api', () => {
         details: { currentVersion: 5 },
       });
     }
+  });
+
+  it('enforces JS timeout when underlying request never settles and aborts its signal', async () => {
+    vi.useFakeTimers();
+    let capturedSignal: AbortSignal | undefined;
+    vi.spyOn(apiClient, 'request').mockImplementation((config) => {
+      capturedSignal = config.signal as AbortSignal;
+      return new Promise(() => {});
+    });
+
+    const pending = get('/auth/me', undefined, { timeout: 2500 });
+    const caught = pending.catch((err) => err);
+    await vi.advanceTimersByTimeAsync(2500);
+    const error = await caught;
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      kind: 'timeout',
+      message: '请求超时，请稍后重试',
+    });
+    expect(capturedSignal?.aborted).toBe(true);
+  });
+
+  it('omits Authorization and suppresses unauthorized handler when skipAuth is true', async () => {
+    setAuthTokenProvider(() => ({
+      tokenName: 'Authorization',
+      tokenValue: 'Bearer stale-token',
+      sessionVersion: 5,
+    }));
+    const onUnauthorized = vi.fn();
+    setUnauthorizedHandler(onUnauthorized);
+
+    const spy = vi.spyOn(apiClient, 'request').mockRejectedValue(
+      new ApiError('unauthorized', '账号或密码错误', { status: 401, code: 401 }),
+    );
+
+    await expect(
+      post('/auth/login', { username: 'a', password: 'b' }, { skipAuth: true, skipScopeAbort: true }),
+    ).rejects.toMatchObject({
+      kind: 'unauthorized',
+      message: '账号或密码错误',
+    });
+
+    const reqConfig = spy.mock.calls[0]?.[0] as Record<string, unknown>;
+    const headers = reqConfig.headers as AxiosHeaders;
+    expect(headers.get('Authorization')).toBeUndefined();
+    expect('skipAuth' in reqConfig).toBe(false);
+    expect('skipScopeAbort' in reqConfig).toBe(false);
+    expect(onUnauthorized).not.toHaveBeenCalled();
   });
 });

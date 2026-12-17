@@ -1,6 +1,7 @@
 import { useReducedMotion } from 'react-native-reanimated';
 import '../global.css';
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { AppState, View } from 'react-native';
 import { Stack, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { QueryClientProvider, focusManager, onlineManager } from '@tanstack/react-query';
@@ -13,7 +14,6 @@ import { logger } from '@/services/logger';
 import { useAuthStore } from '@/stores/auth';
 import { useThemeStore } from '@/stores/theme';
 
-import { AppState } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { Button, Text } from '@/components/ui';
 import { canOpenPath, moduleForPath } from '@/features/workspace/modules';
@@ -54,10 +54,18 @@ function RootNavigator() {
   useUpdatesBridge();
   const reduceMotion = useReducedMotion();
   const { isDark, colors } = useTheme();
-  const { status, user, notice, signOut, refreshContext, sessionVersion } = useAuthStore();
+  const { status, restrictedKind, user, notice, signOut, refreshContext, sessionVersion } =
+    useAuthStore();
+  const [slowHydratingVersion, setSlowHydratingVersion] = useState<number | null>(null);
+  const slowHydrating = status === 'hydrating' && slowHydratingVersion === sessionVersion;
   const path = useSegments().join('/');
   const employee = user?.appIdentity === 'employee';
   const customer = user?.appIdentity === 'customer';
+  useEffect(() => {
+    if (status !== 'hydrating') return;
+    const timer = setTimeout(() => setSlowHydratingVersion(sessionVersion), 5_000);
+    return () => clearTimeout(timer);
+  }, [status, sessionVersion]);
   useEffect(() => {
     if (!employee || !user.moduleIds) return;
     const id = moduleForPath(path, user.moduleIds);
@@ -71,7 +79,9 @@ function RootNavigator() {
       if (active && connected) {
         onlineManager.setOnline(true);
         focusManager.setFocused(true);
-        await queryClient.invalidateQueries({ type: 'active' });
+        if (useAuthStore.getState().status === 'authenticated') {
+          await queryClient.invalidateQueries({ type: 'active' });
+        }
       }
     };
     const unsubscribe = NetInfo.addEventListener((state) => {
@@ -93,14 +103,25 @@ function RootNavigator() {
   }, []);
   if (status === 'hydrating')
     return (
-      <ScreenScaffold>
+      <ScreenScaffold maxWidth="form" edges={['top', 'bottom']} contentClassName="gap-4">
         <LoadingState message="正在恢复登录状态…" />
+        {slowHydrating ? (
+          <View className="pb-6">
+            <Button variant="outline" label="重新登录" onPress={() => void signOut()} />
+          </View>
+        ) : null}
       </ScreenScaffold>
     );
   if (status === 'restricted')
     return (
-      <ScreenScaffold maxWidth="form" contentClassName="gap-4 justify-center">
-        <Text variant="title">暂时无法进入</Text>
+      <ScreenScaffold
+        maxWidth="form"
+        edges={['top', 'bottom']}
+        contentClassName="gap-4 justify-center"
+      >
+        <Text variant="title">
+          {restrictedKind === 'recoverable' ? '恢复登录失败' : '暂时无法进入'}
+        </Text>
         <Text>{notice}</Text>
         <Button label="重试" onPress={() => void refreshContext()} />
         <Button variant="outline" label="退出登录" onPress={() => void signOut()} />
@@ -125,7 +146,7 @@ function RootNavigator() {
         }
       />
       <Stack
-        key={sessionVersion}
+        key={status === 'unauthenticated' ? 'unauthenticated' : `session-${sessionVersion}`}
         screenOptions={{
           animation: reduceMotion ? 'none' : 'default',
           headerShown: false,

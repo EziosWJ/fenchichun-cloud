@@ -1,7 +1,15 @@
 import { Platform } from 'react-native';
+import { logger } from '@/services/logger';
+import {
+  delayMs,
+  getStorageErrorMessage,
+  StorageTimeoutError,
+  withStorageTimeout,
+} from './timeout';
 import { getWebLocalStorage } from './web';
 
 const memoryStore = new Map<string, string>();
+const SECURE_READ_RETRY_DELAY_MS = 150;
 
 async function loadSecureStore() {
   if (Platform.OS === 'web' || process.env.VITEST) {
@@ -9,8 +17,26 @@ async function loadSecureStore() {
   }
   try {
     return await import('expo-secure-store');
-  } catch {
+  } catch (error) {
+    logger.warn('storage.secure', 'Failed to load expo-secure-store', {
+      context: { error: getStorageErrorMessage(error) },
+    });
     return null;
+  }
+}
+
+async function readNativeItem(
+  mod: NonNullable<Awaited<ReturnType<typeof loadSecureStore>>>,
+  key: string,
+): Promise<string | null> {
+  try {
+    return await withStorageTimeout(mod.getItemAsync(key), `secureStorage.getItem(${key})`);
+  } catch (error) {
+    if (error instanceof StorageTimeoutError) {
+      throw error;
+    }
+    await delayMs(SECURE_READ_RETRY_DELAY_MS);
+    return await withStorageTimeout(mod.getItemAsync(key), `secureStorage.getItem(${key})`);
   }
 }
 
@@ -20,7 +46,10 @@ export const secureStorage = {
     if (web) {
       try {
         return web.getItem(key);
-      } catch {
+      } catch (error) {
+        logger.warn('storage.secure', 'Web secureStorage getItem failed, falling back to memory', {
+          context: { key, error: getStorageErrorMessage(error) },
+        });
         return memoryStore.get(key) ?? null;
       }
     }
@@ -29,8 +58,11 @@ export const secureStorage = {
       return memoryStore.get(key) ?? null;
     }
     try {
-      return await mod.getItemAsync(key);
-    } catch {
+      return await readNativeItem(mod, key);
+    } catch (error) {
+      logger.warn('storage.secure', 'Native secureStorage getItem failed, falling back to memory', {
+        context: { key, error: getStorageErrorMessage(error) },
+      });
       return memoryStore.get(key) ?? null;
     }
   },
@@ -41,17 +73,21 @@ export const secureStorage = {
     if (web) {
       try {
         web.setItem(key, value);
-      } catch {
-        // 浏览器禁用存储时继续用内存
+      } catch (error) {
+        logger.warn('storage.secure', 'Web secureStorage setItem failed, kept in memory', {
+          context: { key, error: getStorageErrorMessage(error) },
+        });
       }
       return;
     }
     const mod = await loadSecureStore();
     if (!mod) return;
     try {
-      await mod.setItemAsync(key, value);
-    } catch {
-      // 非原生测试环境降级内存
+      await withStorageTimeout(mod.setItemAsync(key, value), `secureStorage.setItem(${key})`);
+    } catch (error) {
+      logger.warn('storage.secure', 'Native secureStorage setItem failed, kept in memory', {
+        context: { key, error: getStorageErrorMessage(error) },
+      });
     }
   },
 
@@ -61,17 +97,21 @@ export const secureStorage = {
     if (web) {
       try {
         web.removeItem(key);
-      } catch {
-        // 忽略删除异常
+      } catch (error) {
+        logger.warn('storage.secure', 'Web secureStorage removeItem failed', {
+          context: { key, error: getStorageErrorMessage(error) },
+        });
       }
       return;
     }
     const mod = await loadSecureStore();
     if (!mod) return;
     try {
-      await mod.deleteItemAsync(key);
-    } catch {
-      // 忽略删除异常
+      await withStorageTimeout(mod.deleteItemAsync(key), `secureStorage.removeItem(${key})`);
+    } catch (error) {
+      logger.warn('storage.secure', 'Native secureStorage removeItem failed', {
+        context: { key, error: getStorageErrorMessage(error) },
+      });
     }
   },
 };
