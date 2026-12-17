@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { env, validateApiBaseUrl } from '@/config/env';
+import { env, normalizeBaseUrl, validateApiBaseUrl } from '@/config/env';
 import { queryClient } from '@/lib/query';
 import {
   fetchCurrentUserApi,
@@ -69,7 +69,10 @@ async function persistSession(session: AuthSessionSnapshot | null): Promise<void
   await secureStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
 }
 
-async function readPersistedSession(): Promise<{
+async function readPersistedSession(
+  expectedServerUrl: string,
+  legacyServerUrl?: string | null,
+): Promise<{
   session: AuthSessionSnapshot | null;
   expired: boolean;
 }> {
@@ -82,12 +85,20 @@ async function readPersistedSession(): Promise<{
       await secureStorage.removeItem(SESSION_STORAGE_KEY);
       return { session: null, expired: true };
     }
+    const targetUrl = normalizeBaseUrl(expectedServerUrl);
+    const sessionUrl = typeof parsed.serverUrl === 'string' ? normalizeBaseUrl(parsed.serverUrl) : '';
+    const legacyUrl = typeof legacyServerUrl === 'string' ? normalizeBaseUrl(legacyServerUrl) : '';
+    if (sessionUrl ? sessionUrl !== targetUrl : Boolean(legacyUrl && legacyUrl !== targetUrl)) {
+      await secureStorage.removeItem(SESSION_STORAGE_KEY);
+      return { session: null, expired: false };
+    }
     return {
       session: {
         tokenName: parsed.tokenName,
         tokenValue: parsed.tokenValue,
         expiresIn: typeof parsed.expiresIn === 'number' ? parsed.expiresIn : 7200,
         expiresAt: typeof parsed.expiresAt === 'number' ? parsed.expiresAt : Date.now() + 7200_000,
+        serverUrl: sessionUrl || targetUrl,
       },
       expired: false,
     };
@@ -219,10 +230,18 @@ export const useAuthStore = create<AuthState>((set, get) => {
         const version = get().sessionVersion;
         try {
           const saved = await kvStorage.getItem(SERVER_URL_STORAGE_KEY);
-          const validated = saved ? validateApiBaseUrl(saved) : null;
-          const serverUrl = validated?.valid ? validated.normalized : env.defaultApiBaseUrl;
-          const { session, expired } = await readPersistedSession();
+          let serverUrl = normalizeBaseUrl(env.defaultApiBaseUrl);
+          if (env.canConfigureServerUrl) {
+            const validated = saved ? validateApiBaseUrl(saved) : null;
+            if (validated?.valid) {
+              serverUrl = validated.normalized;
+            }
+          }
+          const { session, expired } = await readPersistedSession(serverUrl, saved);
           if (get().sessionVersion !== version) return;
+          if (!env.canConfigureServerUrl && saved) {
+            await kvStorage.removeItem(SERVER_URL_STORAGE_KEY);
+          }
           setApiBaseUrl(serverUrl);
           if (!session) {
             set({
@@ -284,6 +303,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
         ...result,
         tokenName: result.tokenName || 'Authorization',
         expiresAt: Date.now() + Math.max(result.expiresIn || 7200, 60) * 1000,
+        serverUrl: normalizeBaseUrl(get().serverUrl || env.defaultApiBaseUrl),
       };
       set({
         ...empty,
@@ -452,6 +472,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     async setServerUrl(rawUrl) {
+      if (!env.canConfigureServerUrl) {
+        return { ok: false, error: '当前环境不支持修改服务器地址' };
+      }
       const check = validateApiBaseUrl(rawUrl);
       if (!check.valid) return { ok: false, error: check.error };
       if (get().serverUrl === check.normalized) return { ok: true };

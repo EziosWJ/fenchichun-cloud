@@ -1,6 +1,6 @@
 # 汾池春酒厂综合管理大平台
 
-版本基线：汾池春酒厂综合管理大平台采用 React 管理后台和 Go REST API，基于 [base-project-golang 的 template/sidebar 脚手架](https://github.com/EziosWJ/base-project-golang/tree/template/sidebar)建设。过磅业务及厂云同步是平台的一部分；未来计划覆盖生产、库存、销售订单、经销商和财务，具体业务按需求逐步确认。现场移动作业（原粮入厂、巡检等）与酒糟客户结算统一使用移动 APP（`app/`）；酒糟过磅已独立为免登录手机网页（`outbound-web/`）。
+版本基线：汾池春酒厂综合管理大平台采用 React 管理后台和 Go REST API，基于 [base-project-golang 的 template/sidebar 脚手架](https://github.com/EziosWJ/base-project-golang/tree/template/sidebar)建设。过磅业务及厂云同步是平台的一部分；未来计划覆盖生产、库存、销售订单、经销商和财务，具体业务按需求逐步确认。现场移动作业（原粮入厂、巡检等）与酒糟客户结算统一使用客户端 `app/`（支持移动 APP 与 Expo Web 网页端）；酒糟过磅已独立为免登录手机网页（`outbound-web/`）。
 
 ## 当前基线
 
@@ -138,6 +138,8 @@ task api          # 启动 Go API（:8100）
 task web          # 启动 React（:5173，/api 代理到 :8100）
 task outbound:api # 启动酒糟过磅本地 API（:8101，地磅指向本机 8900）
 task outbound:dev # 启动酒糟过磅独立网页（:8091，/api 代理到 :8101）
+task app:web:dev  # 启动客户端网页端（Expo Web）
+task app:web:build # 导出客户端网页端静态包（app/web-build）
 task dev          # 迁移数据库并同时启动前后端
 task frontend:lint
 task frontend:typecheck
@@ -198,7 +200,7 @@ pnpm dev   # 默认 http://localhost:5173
 
 - 菜单、角色与前后端权限统一规格见[菜单功能和角色权限重新梳理规格](docs/requirements/rbac-menus-roles-spec.md)。
 - 移动 APP 产品化 V1 已定稿，待实施。见[实施规格与验收矩阵](docs/requirements/app-productization-spec.md)、[交互原型](docs/requirements/app-prototype/index.html)和[开发提示词](docs/requirements/app-prototype/implementation-prompt.md)。
-- 酒糟客户登录 APP 办理[酒糟结算](docs/requirements/grain-settlement.md)，司机使用独立手机过磅网页。
+- 酒糟客户通过移动 APP 或其网页端办理[酒糟结算](docs/requirements/grain-settlement.md)，司机使用独立手机过磅网页。
 
 - 过磅统计见 [多端一致性审查](docs/requirements/weighbridge-stats-audit.md) 和 [修订规格](docs/requirements/weighbridge-stats-spec.md)（待评审）。
 - 三端品牌资源与 Logo 展示见 [品牌资源规格](docs/requirements/branding-spec.md) 与 [素材维护与发布](branding/README.md)。

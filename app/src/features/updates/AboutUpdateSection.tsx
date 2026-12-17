@@ -1,5 +1,5 @@
 import React from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { Button, Text } from '@/components/ui';
 import { toast } from '@/components/feedback';
 import { brand } from '@/generated/branding/brand';
@@ -36,6 +36,14 @@ export function AboutUpdateSection() {
       if (!ok) toast.error('无法打开下载链接');
     });
   };
+
+  if (Platform.OS === 'web') {
+    return (
+      <Text>
+        {brand.brandName} · v{runtime.appVersion}
+      </Text>
+    );
+  }
 
   return (
     <>

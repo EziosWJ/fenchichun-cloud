@@ -29,6 +29,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { BrandLogo } from '../generated/branding/BrandLogo';
 import { appConfig } from '../config/app.config';
+import { getMobileWebUrl } from '../config/env';
 import { paths } from '../config/paths';
 import { layoutTokens } from '../config/theme';
 import { findRouteDefinition, getActiveMenuPath, getPageTitle, getTabKey } from '../config/routeUtils';
@@ -368,16 +369,33 @@ export default function AppLayout() {
     if (key === 'logout') void handleLogout();
   };
 
-  const mobileOnly = user?.appIdentity
-    ? user.appIdentity !== 'employee'
-    : Boolean(user?.roles?.some((role) => role.roleCode === 'DG_CUSTOMER'));
-  if (mobileOnly) {
+  const isCustomer =
+    user?.appIdentity === 'customer' ||
+    (!user?.appIdentity && Boolean(user?.roles?.some((role) => role.roleCode === 'DG_CUSTOMER')));
+  const blocked = user?.appIdentity ? user.appIdentity !== 'employee' : isCustomer;
+  const mobileWebUrl = isCustomer ? getMobileWebUrl() : '';
+  if (blocked) {
     return (
       <div className={styles.mobileOnly}>
         <div className={styles.mobileOnlyCard}>
-          <h1>该账号仅支持手机端登录</h1>
-          <p>酒糟客户及受限账号请使用移动 APP 登录。</p>
-          <Button type="primary" size="large" onClick={() => void handleLogout()}>退出登录</Button>
+          <h1>{isCustomer ? '请使用客户网页端或移动 APP' : '账号暂无法进入'}</h1>
+          {!isCustomer ? (
+            <p>账号未绑定有效客户或当前状态受限，请联系管理员。</p>
+          ) : null}
+          <div className={styles.mobileOnlyActions}>
+            {mobileWebUrl ? (
+              <Button type="primary" size="large" href={mobileWebUrl}>
+                前往客户网页端
+              </Button>
+            ) : null}
+            <Button
+              type={mobileWebUrl ? 'default' : 'primary'}
+              size="large"
+              onClick={() => void handleLogout()}
+            >
+              退出登录
+            </Button>
+          </div>
         </div>
       </div>
     );

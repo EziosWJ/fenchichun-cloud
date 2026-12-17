@@ -286,6 +286,24 @@ tasks:
     cmds:
       - npm run check
 
+  app:web:dev:
+    desc: 启动客户端网页开发服务（Expo Web）
+    dir: app
+    cmds:
+      - npm run web
+
+  app:web:build:
+    desc: 导出客户端网页静态包（app/web-build）
+    dir: app
+    env:
+      EXPO_NO_DOTENV: '{{default "1" .EXPO_NO_DOTENV}}'
+      EXPO_NO_TELEMETRY: '{{default "1" .EXPO_NO_TELEMETRY}}'
+      EXPO_PUBLIC_APP_ENV: '{{default "production" .EXPO_PUBLIC_APP_ENV}}'
+      EXPO_PUBLIC_API_BASE_URL: '{{default "" .EXPO_PUBLIC_API_BASE_URL}}'
+    cmds:
+      - rm -rf web-build
+      - npm run export:web
+
   outbound:install:
     desc: 安装酒糟过磅独立网页依赖
     dir: outbound-web

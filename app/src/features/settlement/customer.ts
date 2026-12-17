@@ -15,10 +15,13 @@ export function selectionValid(selected: Ticket[], rows: Ticket[]) {
   });
 }
 
+export const MAX_PROOF_BYTES = 8 * 1024 * 1024;
+export const PROOF_TOO_LARGE_MESSAGE = '单张截图不能超过 8 MiB';
+
 export function proofError(data: string) {
   if (!/^(iVBORw0KGgo|\/9j\/)/.test(data)) return '请选择 PNG 或 JPEG 图片';
   const bytes = (data.length / 4) * 3 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
-  return bytes > 8 * 1024 * 1024 ? '单张截图不能超过 8 MiB' : '';
+  return bytes > MAX_PROOF_BYTES ? PROOF_TOO_LARGE_MESSAGE : '';
 }
 
 export function paymentBody(rows: Ticket[], transfers: { amount: number; proof: string }[]) {

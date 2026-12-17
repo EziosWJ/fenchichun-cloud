@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_ONLINE_API_BASE_URL,
   buildApiPrefixUrl,
+  canConfigureServerUrlFor,
   normalizeBaseUrl,
   normalizeReleaseBaseUrl,
   resolveDefaultApiBaseUrl,
@@ -61,5 +62,46 @@ describe('config/env', () => {
     expect(resolveDefaultApiBaseUrl('http://192.168.1.100:8100/', 'staging')).toBe(
       'http://192.168.1.100:8100',
     );
+  });
+
+  it('uses same-origin URL for non-dev Web builds and falls back safely', () => {
+    expect(
+      resolveDefaultApiBaseUrl('', 'production', {
+        platformOS: 'web',
+        webOrigin: 'https://fcc.app.ezio.wang/',
+      }),
+    ).toBe('https://fcc.app.ezio.wang');
+    expect(
+      resolveDefaultApiBaseUrl('', 'staging', {
+        platformOS: 'web',
+        webOrigin: 'https://staging.ezio.wang/',
+      }),
+    ).toBe('https://staging.ezio.wang');
+    expect(
+      resolveDefaultApiBaseUrl('', 'development', {
+        platformOS: 'web',
+        webOrigin: 'https://fcc.app.ezio.wang',
+      }),
+    ).toBe('http://127.0.0.1:8100');
+    expect(
+      resolveDefaultApiBaseUrl('https://api.override.example.com/', 'production', {
+        platformOS: 'web',
+        webOrigin: 'https://fcc.app.ezio.wang',
+      }),
+    ).toBe('https://api.override.example.com');
+    expect(
+      resolveDefaultApiBaseUrl(undefined, 'production', {
+        platformOS: 'web',
+        webOrigin: '',
+      }),
+    ).toBe(DEFAULT_ONLINE_API_BASE_URL);
+  });
+
+  it('allows configuring server URL on native or web development only', () => {
+    expect(canConfigureServerUrlFor('production', 'web')).toBe(false);
+    expect(canConfigureServerUrlFor('staging', 'web')).toBe(false);
+    expect(canConfigureServerUrlFor('development', 'web')).toBe(true);
+    expect(canConfigureServerUrlFor('production', 'android')).toBe(true);
+    expect(canConfigureServerUrlFor('production', 'ios')).toBe(true);
   });
 });

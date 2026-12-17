@@ -133,6 +133,68 @@ describe('stores/auth & stores/workspace', () => {
     await useAuthStore.getState().hydrate();
     expect(useAuthStore.getState().serverUrl).toBe(env.defaultApiBaseUrl);
   });
+
+  it('ignores persisted serverUrl and blocks setServerUrl when server config is disabled', async () => {
+    const prevCanConfigure = env.canConfigureServerUrl;
+    env.canConfigureServerUrl = false;
+    try {
+      vi.spyOn(kvStorage, 'getItem').mockImplementation(async (key) =>
+        key === 'fenchichun.config.serverUrl.v1' ? 'http://192.168.1.99:8100' : null,
+      );
+      const removeKvSpy = vi.spyOn(kvStorage, 'removeItem');
+      const removeSecureSpy = vi.spyOn(secureStorage, 'removeItem');
+      vi.spyOn(secureStorage, 'getItem').mockResolvedValue(
+        JSON.stringify({
+          tokenName: 'Authorization',
+          tokenValue: 'Bearer jwt-old-backend',
+          expiresIn: 7200,
+          expiresAt: Date.now() + 7200_000,
+          serverUrl: 'http://192.168.1.99:8100',
+        }),
+      );
+      const requestSpy = vi.spyOn(apiClient, 'request');
+
+      await useAuthStore.getState().hydrate();
+      expect(useAuthStore.getState().serverUrl).toBe(env.defaultApiBaseUrl);
+      expect(useAuthStore.getState().status).toBe('unauthenticated');
+      expect(useAuthStore.getState().session).toBeNull();
+      expect(requestSpy).not.toHaveBeenCalled();
+      expect(removeSecureSpy).toHaveBeenCalledWith('fenchichun.auth.session.v1');
+      expect(removeKvSpy).toHaveBeenCalledWith('fenchichun.config.serverUrl.v1');
+
+      const res = await useAuthStore.getState().setServerUrl('https://other.example.com');
+      expect(res.ok).toBe(false);
+      expect(useAuthStore.getState().serverUrl).toBe(env.defaultApiBaseUrl);
+    } finally {
+      env.canConfigureServerUrl = prevCanConfigure;
+    }
+  });
+
+  it('clears legacy session without serverUrl when persisted serverUrl mismatches target', async () => {
+    const prevCanConfigure = env.canConfigureServerUrl;
+    env.canConfigureServerUrl = false;
+    try {
+      vi.spyOn(kvStorage, 'getItem').mockImplementation(async (key) =>
+        key === 'fenchichun.config.serverUrl.v1' ? 'http://192.168.1.99:8100' : null,
+      );
+      vi.spyOn(secureStorage, 'getItem').mockResolvedValue(
+        JSON.stringify({
+          tokenName: 'Authorization',
+          tokenValue: 'Bearer jwt-legacy-other-server',
+          expiresIn: 7200,
+          expiresAt: Date.now() + 7200_000,
+        }),
+      );
+      const requestSpy = vi.spyOn(apiClient, 'request');
+
+      await useAuthStore.getState().hydrate();
+      expect(useAuthStore.getState().status).toBe('unauthenticated');
+      expect(useAuthStore.getState().session).toBeNull();
+      expect(requestSpy).not.toHaveBeenCalled();
+    } finally {
+      env.canConfigureServerUrl = prevCanConfigure;
+    }
+  });
 });
 
 describe('会话隔离', () => {

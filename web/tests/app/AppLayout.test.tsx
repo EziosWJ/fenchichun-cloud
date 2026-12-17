@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import AppLayout from '../../src/layouts/AppLayout';
 import { AppProviders } from '../../src/app/AppProviders';
+import * as envConfig from '../../src/config/env';
 import { HOME_TAB, useTabsStore } from '../../src/stores/useTabsStore';
 import { useAuthStore } from '../../src/stores/useAuthStore';
 import type { CurrentUser } from '../../src/types/auth';
@@ -242,8 +243,9 @@ describe('AppLayout', () => {
     expect(await screen.findByText('通知内容')).toBeInTheDocument();
   });
 
-  it('blocks non-employee accounts with mobile APP notice instead of miniprogram', () => {
+  it('blocks customer accounts with web/app guidance and optional portal link', () => {
     setViewport(1280);
+    vi.spyOn(envConfig, 'getMobileWebUrl').mockReturnValue('');
     useAuthStore.setState({
       user: {
         appIdentity: 'customer',
@@ -258,8 +260,62 @@ describe('AppLayout', () => {
     });
     renderLayout();
 
-    expect(screen.getByText('该账号仅支持手机端登录')).toBeInTheDocument();
-    expect(screen.getByText('酒糟客户及受限账号请使用移动 APP 登录。')).toBeInTheDocument();
+    expect(screen.getByText('请使用客户网页端或移动 APP')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '前往客户网页端' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument();
     expect(screen.queryByText(/小程序/)).not.toBeInTheDocument();
+  });
+
+  it('shows customer web portal link when VITE_MOBILE_WEB_URL is configured', () => {
+    setViewport(1280);
+    vi.spyOn(envConfig, 'getMobileWebUrl').mockReturnValue('https://fcc.app.example.com/');
+    useAuthStore.setState({
+      user: {
+        appIdentity: 'customer',
+        id: 9,
+        username: 'dg_client',
+        nickname: '酒糟客户',
+        roles: [{ id: 11, roleName: '酒糟客户', roleCode: 'DG_CUSTOMER' }],
+      },
+      menus: [],
+      status: 'authenticated',
+      token: 'test-token',
+    });
+    renderLayout();
+
+    const portalLink = screen.getByRole('link', { name: '前往客户网页端' });
+    expect(portalLink).toHaveAttribute('href', 'https://fcc.app.example.com/');
+    expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument();
+  });
+
+  it('blocks restricted accounts with admin notice and hides customer web portal link', () => {
+    setViewport(1280);
+    vi.spyOn(envConfig, 'getMobileWebUrl').mockReturnValue('https://fcc.app.example.com/');
+    useAuthStore.setState({
+      user: {
+        appIdentity: 'restricted',
+        id: 10,
+        username: 'unbound_client',
+        nickname: '受限客户',
+        roles: [{ id: 11, roleName: '酒糟客户', roleCode: 'DG_CUSTOMER' }],
+      },
+      menus: [],
+      status: 'authenticated',
+      token: 'test-token',
+    });
+    renderLayout();
+
+    expect(screen.getByText('账号暂无法进入')).toBeInTheDocument();
+    expect(screen.getByText('账号未绑定有效客户或当前状态受限，请联系管理员。')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '前往客户网页端' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument();
+  });
+
+  it('normalizes external URLs and rejects unsafe schemes', () => {
+    expect(envConfig.normalizeExternalUrl(' https://fcc.app.ezio.wang ')).toBe('https://fcc.app.ezio.wang/');
+    expect(envConfig.normalizeExternalUrl('http://127.0.0.1:8081')).toBe('http://127.0.0.1:8081/');
+    expect(envConfig.normalizeExternalUrl('javascript:alert(1)')).toBe('');
+    expect(envConfig.normalizeExternalUrl('not-a-url')).toBe('');
+    expect(envConfig.normalizeExternalUrl(undefined)).toBe('');
   });
 });

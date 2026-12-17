@@ -198,12 +198,14 @@ export default function LoginScreen() {
                   className="mt-1"
                 />
 
-                <Button
-                  variant="ghost"
-                  label="服务器设置"
-                  disabled={isSubmitting}
-                  onPress={handleOpenServerModal}
-                />
+                {env.canConfigureServerUrl ? (
+                  <Button
+                    variant="ghost"
+                    label="服务器设置"
+                    disabled={isSubmitting}
+                    onPress={handleOpenServerModal}
+                  />
+                ) : null}
               </Card>
             </PageContainer>
           </SafeAreaView>
@@ -211,48 +213,50 @@ export default function LoginScreen() {
       </KeyboardAvoidingView>
 
       {/* 服务器地址配置弹窗 */}
-      <Modal
-        visible={serverPanelOpen}
-        transparent
-        animationType="none"
-        onRequestClose={() => setServerPanelOpen(false)}
-      >
-        <View className="flex-1 items-center justify-center bg-foreground/40 px-4">
-          <View className="w-full max-w-form rounded-2xl border border-border bg-surface-elevated p-5">
-            <Text variant="title-sm" className="font-semibold">
-              服务器地址设置
-            </Text>
-            <Text variant="body-sm" tone="secondary" className="mt-1">
-              切换服务器会自动清理旧会话。
-            </Text>
+      {env.canConfigureServerUrl ? (
+        <Modal
+          visible={serverPanelOpen}
+          transparent
+          animationType="none"
+          onRequestClose={() => setServerPanelOpen(false)}
+        >
+          <View className="flex-1 items-center justify-center bg-foreground/40 px-4">
+            <View className="w-full max-w-form rounded-2xl border border-border bg-surface-elevated p-5">
+              <Text variant="title-sm" className="font-semibold">
+                服务器地址设置
+              </Text>
+              <Text variant="body-sm" tone="secondary" className="mt-1">
+                切换服务器会自动清理旧会话。
+              </Text>
 
-            <View className="mt-4">
-              <FormField label="后端服务地址" error={serverError ?? undefined}>
-                <Input
-                  placeholder={
-                    env.appEnv === 'development'
-                      ? '例如 http://192.168.1.100:8100'
-                      : '例如 https://fcc.admin.ezio.wang'
-                  }
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={serverDraft}
-                  onChangeText={setServerDraft}
-                />
-              </FormField>
-            </View>
-
-            <View className="mt-5 flex-row gap-3">
-              <View className="flex-1">
-                <Button label="取消" variant="secondary" onPress={() => setServerPanelOpen(false)} />
+              <View className="mt-4">
+                <FormField label="后端服务地址" error={serverError ?? undefined}>
+                  <Input
+                    placeholder={
+                      env.appEnv === 'development'
+                        ? '例如 http://192.168.1.100:8100'
+                        : '例如 https://fcc.admin.ezio.wang'
+                    }
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    value={serverDraft}
+                    onChangeText={setServerDraft}
+                  />
+                </FormField>
               </View>
-              <View className="flex-1">
-                <Button label="保存配置" variant="primary" onPress={handleSaveServer} />
+
+              <View className="mt-5 flex-row gap-3">
+                <View className="flex-1">
+                  <Button label="取消" variant="secondary" onPress={() => setServerPanelOpen(false)} />
+                </View>
+                <View className="flex-1">
+                  <Button label="保存配置" variant="primary" onPress={handleSaveServer} />
+                </View>
               </View>
             </View>
           </View>
-        </View>
-      </Modal>
+        </Modal>
+      ) : null}
     </View>
   );
 }

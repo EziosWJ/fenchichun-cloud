@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, View } from 'react-native';
-import { Tabs, useLocalSearchParams, useRouter } from 'expo-router';
+import { Tabs, useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
 import { Square, SquareCheck } from 'lucide-react-native';
 import { Button, Separator, Text } from '@/components/ui';
 import { PageHeader, ScreenScaffold, StatusBadge } from '@/components/shared';
@@ -55,6 +55,7 @@ export default function CustomerSettleScreen() {
   const [uncertain, setUncertain] = useState<Command>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
+  const pendingRepeatRef = useRef<(() => void) | null>(null);
 
   const visitKey = params.visit ?? '';
   const [syncedVisit, setSyncedVisit] = useState(visitKey);
@@ -87,9 +88,25 @@ export default function CustomerSettleScreen() {
     setConflict(true);
   }
 
+  useEffect(() => {
+    if (!paying || !paymentFormDirty) {
+      pendingRepeatRef.current = null;
+    }
+  }, [paying, paymentFormDirty]);
+
+  const disableRemovePrevention = usePreventRemove(
+    paying && paymentFormDirty,
+    ({ repeat }) => {
+      if (busy) return;
+      pendingRepeatRef.current = repeat;
+      setDiscard(true);
+    },
+  );
+
   const handleExitPaying = () => {
     if (busy) return;
     if (paymentFormDirty) {
+      pendingRepeatRef.current = null;
       setDiscard(true);
     } else {
       setPaying(false);
@@ -101,8 +118,10 @@ export default function CustomerSettleScreen() {
     if (!paying) return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
       if (!busy) {
-        if (paymentFormDirty) setDiscard(true);
-        else {
+        if (paymentFormDirty) {
+          pendingRepeatRef.current = null;
+          setDiscard(true);
+        } else {
           setPaying(false);
           setPaymentFormDirty(false);
         }
@@ -114,6 +133,7 @@ export default function CustomerSettleScreen() {
 
   const resetScope = () => {
     if (chosen.length) toast.info('范围已改变，请重新选择磅单');
+    pendingRepeatRef.current = null;
     setChosen([]);
     setLimit(20);
     setPaying(false);
@@ -134,6 +154,8 @@ export default function CustomerSettleScreen() {
       await executeWithKey(cmd.body, cmd.key);
       if (!current()) return;
       setUncertain(undefined);
+      pendingRepeatRef.current = null;
+      disableRemovePrevention();
       setChosen([]);
       setPaying(false);
       setPaymentFormDirty(false);
@@ -487,11 +509,19 @@ export default function CustomerSettleScreen() {
         title="放弃填写？"
         description="已添加的转账截图将被清除"
         destructive
-        onCancel={() => setDiscard(false)}
+        onCancel={() => {
+          pendingRepeatRef.current = null;
+          setDiscard(false);
+        }}
         onConfirm={() => {
+          const repeat = pendingRepeatRef.current;
+          pendingRepeatRef.current = null;
           setDiscard(false);
           setPaying(false);
           setPaymentFormDirty(false);
+          if (repeat) {
+            repeat();
+          }
         }}
       />
     </ScreenScaffold>

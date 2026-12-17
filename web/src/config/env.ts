@@ -16,10 +16,29 @@ function normalizeApiOrigin(value: string | undefined): string {
   return normalized;
 }
 
+export function normalizeExternalUrl(value: string | undefined): string {
+  const trimmed = (value ?? '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '';
+    }
+    return parsed.href;
+  } catch {
+    return '';
+  }
+}
+
 export const env = Object.freeze({
   basePath: normalizeBasePath(import.meta.env.VITE_BASE_PATH),
   apiOrigin: normalizeApiOrigin(import.meta.env.VITE_API_BASE_URL),
+  mobileWebUrl: normalizeExternalUrl(import.meta.env.VITE_MOBILE_WEB_URL),
   enableMsw: parseBoolean(import.meta.env.VITE_ENABLE_MSW, false),
   isTest: import.meta.env.MODE === 'test',
   isDev: import.meta.env.DEV,
 });
+
+export function getMobileWebUrl(): string {
+  return env.mobileWebUrl;
+}

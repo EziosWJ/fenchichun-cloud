@@ -1,6 +1,6 @@
-# 汾池春移动客户端（`app/`）
+# 汾池春客户端（`app/`）
 
-面向内部员工和酒糟结算客户的移动客户端（Android 优先，保留 iOS 兼容性），基于 **Expo Development Build + React Native + TypeScript + Expo Router + NativeWind + Zustand + TanStack Query + Axios + Expo SQLite (Drizzle ORM)** 搭建。
+面向内部员工和酒糟结算客户的客户端（Android 优先，保留 iOS 兼容性，并支持通过 Expo Web 导出网页端），基于 **Expo Development Build + React Native + TypeScript + Expo Router + NativeWind + Zustand + TanStack Query + Axios + Expo SQLite (Drizzle ORM)** 搭建。
 
 > 当前在 `fenchichun/app/` 独立自包含孵化（独立 `package.json` 与 `package-lock.json`），设计契约与前端工程规范以 [fenchichun-design-system](../fenchichun-app-architecture/fenchichun-design-system/README.md) 及 [app/AGENTS.md](AGENTS.md) 为唯一数据源（SSOT）。
 
@@ -44,13 +44,23 @@ app/
 # 在仓库根目录
 task app:install   # 或 cd app && npm ci
 task app:check     # 运行 lint（含分层边界与禁止硬编码 #HEX）+ typecheck + test
+task app:web:dev   # 启动 Expo Web 本地开发服务
+task app:web:build # 导出生产静态网页到 app/web-build（同源 API，不污染 app/dist）
 
 # 在 app/ 目录
 cp .env.example .env.local
 # 编辑 .env.local，真机联调将 EXPO_PUBLIC_API_BASE_URL 设为电脑局域网 IP（如 http://192.168.1.100:8100）
 npm run export:android   # 验证 Android JS Bundle 打包
+npm run export:web       # 调试导出：默认读取 .env.local 与当前环境（未设置 EXPO_PUBLIC_APP_ENV 时默认为 development）
 npx expo-doctor          # 核验 Expo SDK 依赖一致性
 ```
+
+### 客户端网页端静态托管要求
+
+- **生产构建**：请使用根目录 `task app:web:build` 导出 `app/web-build`（默认注入 `EXPO_NO_DOTENV=1`、`EXPO_NO_TELEMETRY=1`、`EXPO_PUBLIC_APP_ENV=production`、`EXPO_PUBLIC_API_BASE_URL=''`，避免误带入本地 `.env.local` 中的局域网回环地址）。
+- **反向代理与路由回退**：
+  - `/api/v1/*`（及 `/api/*`）优先反代到 Go API，需放宽请求体上限至至少 `40 MiB`（兼容酒糟结算单次上传多张转账截图）；
+  - 非静态文件路由回退到 `index.html`，确保直接访问 `/login` 或刷新深链时不返回 404。
 
 ### 酒糟过磅 Web
 

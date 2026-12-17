@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 
 export type AppEnvironment = 'development' | 'staging' | 'production';
 
@@ -18,15 +19,44 @@ function readAppEnv(): AppEnvironment {
   return 'development';
 }
 
+function readWebOrigin(): string {
+  if (typeof window === 'undefined') {
+    return '';
+  }
+  const origin = window.location?.origin;
+  if (!origin || origin === 'null') {
+    return '';
+  }
+  return normalizeBaseUrl(origin);
+}
+
 export function resolveDefaultApiBaseUrl(
   rawUrl: string | undefined,
   appEnv: AppEnvironment,
+  options?: { platformOS?: string; webOrigin?: string },
 ): string {
   const trimmed = (rawUrl ?? '').trim();
   if (trimmed) {
     return normalizeBaseUrl(trimmed);
   }
-  return appEnv === 'development' ? DEFAULT_DEV_BASE_URL : DEFAULT_ONLINE_API_BASE_URL;
+  if (appEnv === 'development') {
+    return DEFAULT_DEV_BASE_URL;
+  }
+  const platformOS = options?.platformOS ?? Platform.OS;
+  if (platformOS === 'web') {
+    const origin = normalizeBaseUrl(options?.webOrigin ?? readWebOrigin());
+    if (origin) {
+      return origin;
+    }
+  }
+  return DEFAULT_ONLINE_API_BASE_URL;
+}
+
+export function canConfigureServerUrlFor(
+  appEnv: AppEnvironment,
+  platformOS: string = Platform.OS,
+): boolean {
+  return platformOS !== 'web' || appEnv === 'development';
 }
 
 function readDefaultBaseUrl(appEnv: AppEnvironment): string {
@@ -119,6 +149,7 @@ export const env = {
   appEnv,
   appSlug,
   defaultApiBaseUrl: readDefaultBaseUrl(appEnv),
+  canConfigureServerUrl: canConfigureServerUrlFor(appEnv),
   appVersion: Constants.expoConfig?.version ?? '0.1.0',
   androidVersionCode: readAndroidVersionCode(),
   releaseBaseUrl,

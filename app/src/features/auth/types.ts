@@ -63,4 +63,5 @@ export interface AuthSessionSnapshot {
   tokenValue: string;
   expiresIn: number;
   expiresAt: number;
+  serverUrl?: string;
 }

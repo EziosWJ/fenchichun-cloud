@@ -53,6 +53,7 @@ pnpm dev
 | `VITE_BASE_PATH` | `/` | 部署基路径 |
 | `VITE_API_BASE_URL` | 空 | API 源地址，不含 `/api/v1`；留空表示同源 |
 | `VITE_API_PROXY_TARGET` | `http://127.0.0.1:8100` | 仅开发服务器代理目标 |
+| `VITE_MOBILE_WEB_URL` | 空 | 客户网页端入口地址（Expo Web），配置后在客户拦截页提供直达按钮 |
 | `VITE_ENABLE_MSW` | `false` | 仅测试/演示用途，真实系统不启用 |
 
 环境变量集中解析于 `src/config/env.ts`，业务代码不得直接读取 `import.meta.env`。

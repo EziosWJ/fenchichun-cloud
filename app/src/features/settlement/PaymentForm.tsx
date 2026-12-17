@@ -1,12 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, View } from 'react-native';
-import { File } from 'expo-file-system';
 import { CheckCircle2, ImagePlus, Trash2, ZoomIn } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
 import { Button, Input, Text } from '@/components/ui';
 import { toast } from '@/components/feedback';
-import { paymentBody, proofError } from './customer';
+import { paymentBody } from './customer';
 import { cents, money, proofUri } from './format';
+import { pickProofImage } from './proofPicker';
 import { ProofPreviewModal } from './ProofPreviewModal';
 import { SettlementBreakdown } from './SettlementBreakdown';
 import type { Ticket } from './types';
@@ -32,6 +32,9 @@ export function PaymentForm({
   const total = rows.reduce((n, t) => n + t.amount, 0);
   const initialValue = (total / 100).toFixed(2);
   const [picking, setPicking] = useState(false);
+  const pickLockRef = useRef(false);
+  const pickAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
   const [items, setItems] = useState([{ value: initialValue, proof: '' }]);
   const [preview, setPreview] = useState<{ uri: string; title: string; subtitle: string } | null>(
     null,
@@ -43,6 +46,14 @@ export function PaymentForm({
     items.some((item) => Boolean(item.proof));
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      pickAbortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
@@ -50,21 +61,32 @@ export function PaymentForm({
     setItems((prev) => prev.map((v, i) => (i === index ? { ...v, ...change } : v)));
   }
 
+  function cancelPick() {
+    pickAbortRef.current?.abort();
+  }
+
   async function pick(index: number) {
+    if (pickLockRef.current || picking) return;
+    pickLockRef.current = true;
+    const controller = new AbortController();
+    pickAbortRef.current = controller;
     setPicking(true);
     try {
-      const file = await File.pickFileAsync({ mimeTypes: ['image/jpeg', 'image/png'] });
-      if (file.canceled) return;
-      if (file.result.size > 8 * 1024 * 1024) throw new Error('单张截图不能超过 8 MiB');
-      const proof = await file.result.base64();
-      const error = proofError(proof);
-      if (error) throw new Error(error);
-      patch(index, { proof });
+      const res = await pickProofImage({ signal: controller.signal });
+      if (controller.signal.aborted || res.canceled) return;
+      patch(index, { proof: res.base64 });
     } catch (e) {
+      if (controller.signal.aborted) return;
       const message = e instanceof Error ? e.message : String(e);
       toast.error('选择截图失败', message);
     } finally {
-      setPicking(false);
+      if (pickAbortRef.current === controller) {
+        pickAbortRef.current = null;
+      }
+      pickLockRef.current = false;
+      if (mountedRef.current) {
+        setPicking(false);
+      }
     }
   }
 
@@ -160,23 +182,41 @@ export function PaymentForm({
                   label="更换截图"
                   onPress={() => void pick(i)}
                 />
+                {picking && !disabled && !submitting ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    label="取消选图"
+                    onPress={cancelPick}
+                  />
+                ) : null}
               </View>
             ) : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`选择转账 ${i + 1} 付款截图`}
-                disabled={formLocked}
-                onPress={() => void pick(i)}
-                className="items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-strong bg-surface-secondary py-5 active:opacity-75"
-              >
-                <ImagePlus size={22} color={c.brandText} />
-                <Text variant="body-sm" tone="brand" className="font-medium">
-                  选择付款截图
-                </Text>
-                <Text variant="caption" tone="secondary">
-                  PNG / JPEG，单张不超过 8 MiB
-                </Text>
-              </Pressable>
+              <View className="gap-2">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`选择转账 ${i + 1} 付款截图`}
+                  disabled={formLocked}
+                  onPress={() => void pick(i)}
+                  className="items-center justify-center gap-1.5 rounded-xl border border-dashed border-border-strong bg-surface-secondary py-5 active:opacity-75"
+                >
+                  <ImagePlus size={22} color={c.brandText} />
+                  <Text variant="body-sm" tone="brand" className="font-medium">
+                    {picking ? '正在选择截图…' : '选择付款截图'}
+                  </Text>
+                  <Text variant="caption" tone="secondary">
+                    PNG / JPEG，单张不超过 8 MiB
+                  </Text>
+                </Pressable>
+                {picking && !disabled && !submitting ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    label="取消选图"
+                    onPress={cancelPick}
+                  />
+                ) : null}
+              </View>
             )}
           </View>
         );

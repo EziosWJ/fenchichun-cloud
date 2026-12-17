@@ -13,6 +13,7 @@
     "test": "node ../branding/sync.cjs app && vitest run",
     "test:watch": "node ../branding/sync.cjs app && vitest",
     "export:android": "expo export --platform android",
+    "export:web": "node ../branding/sync.cjs app && expo export --platform web --output-dir web-build",
     "check": "npm run lint && npm run typecheck && npm run test"
   },
   "dependencies": {
