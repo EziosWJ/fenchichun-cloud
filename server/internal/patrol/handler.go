@@ -112,7 +112,7 @@ func (h *Handler) sites(c *gin.Context) {
 }
 
 func (h *Handler) dashboard(c *gin.Context) {
-	if _, ok := h.requirePermission(c, "需要巡更看板权限", "patrol:dashboard"); !ok {
+	if _, ok := h.requirePermission(c, "需要巡更看板权限", "patrol:dashboard", "patrol:punch"); !ok {
 		return
 	}
 	points, err := h.repo.ListDashboard(c.Request.Context(), c.Query("siteCode"), time.Now())
