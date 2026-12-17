@@ -385,6 +385,7 @@ tasks:
     dir: app
     env:
       FCC_APK_VARIANT: '{{.APK_VARIANT}}'
+      FCC_CLEAN_PREBUILD: '{{default "false" .CLEAN}}'
       EXPO_NO_DOTENV: '1'
       EXPO_PUBLIC_APP_ENV: '{{default "staging" .EXPO_PUBLIC_APP_ENV}}'
       EXPO_PUBLIC_API_BASE_URL: '{{default "" .EXPO_PUBLIC_API_BASE_URL}}'
@@ -393,10 +394,27 @@ tasks:
         bash -euo pipefail <<'BASH'
         die() { printf '%s\n' "$*" >&2; exit 1; }
 
-        # 环境变量优先，本机构建缓存可直接复用。
-        export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/tmp/fcc-android-sdk}}"
+        # 环境变量优先，其次使用本机持久化安装路径。
+        if [[ -z "${ANDROID_HOME:-}" ]]; then
+          if [[ -n "${ANDROID_SDK_ROOT:-}" ]]; then
+            export ANDROID_HOME="$ANDROID_SDK_ROOT"
+          elif [[ -d "$HOME/Android/Sdk" ]]; then
+            export ANDROID_HOME="$HOME/Android/Sdk"
+          else
+            export ANDROID_HOME=/tmp/fcc-android-sdk
+          fi
+        else
+          export ANDROID_HOME
+        fi
         export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk-amd64}"
-        jdk17="${FCC_JDK17:-/tmp/fcc-jdk17}"
+        jdk17="${FCC_JDK17:-}"
+        if [[ -z "$jdk17" ]]; then
+          if [[ -x "$HOME/.local/share/jdks/jdk-17/bin/javac" ]]; then
+            jdk17="$HOME/.local/share/jdks/jdk-17"
+          else
+            jdk17=/tmp/fcc-jdk17
+          fi
+        fi
         tools="$ANDROID_HOME/build-tools/${FCC_ANDROID_BUILD_TOOLS:-37.0.0}"
         if [[ -z "${GRADLE_USER_HOME:-}" && -d /tmp/fcc-android-gradle ]]; then
           export GRADLE_USER_HOME=/tmp/fcc-android-gradle
@@ -431,7 +449,11 @@ tasks:
         work_dir="$(mktemp -d dist/.android-apk.XXXXXX)"
         trap 'rm -rf -- "$work_dir"' EXIT
 
-        node_modules/.bin/expo prebuild --platform android --no-install
+        prebuild_args=(--platform android --no-install)
+        if [[ "${FCC_CLEAN_PREBUILD:-false}" == "true" ]]; then
+          prebuild_args+=(--clean)
+        fi
+        node_modules/.bin/expo prebuild "${prebuild_args[@]}"
         if [[ "$FCC_APK_VARIANT" == release ]]; then
           # Expo 模板默认用 Debug 密钥签 Release。只移除 Release 块里的该配置。
           awk '
@@ -639,6 +661,66 @@ tasks:
         {{.ROOT_DIR}}/ {{.BUILDER_HOST}}:{{.BUILDER_DIR}}/apps/{{.APP}}/repo/
       - 'ssh {{.BUILDER_HOST}} {{.REMOTE | shellQuote}}'
       - task: mobile:print-release-urls
+        vars:
+          APP: '{{.APP}}'
+
+  mobile:pull-dev-apk:
+    internal: true
+    silent: true
+    dir: app
+    vars:
+      REMOTE_DIR: '{{.BUILDER_DIR}}/publish/dev-releases/{{.APP}}'
+    cmds:
+      - |
+        set -eu
+        mkdir -p dist
+        latest_json="$(ssh {{.BUILDER_HOST}} "cat {{.REMOTE_DIR | shellQuote}}/latest.json")"
+        filename="$(printf '%s' "$latest_json" | python3 -c 'import json, sys; data = json.load(sys.stdin); name = str(data.get("filename", "")).strip(); assert name and "/" not in name and ".." not in name, f"invalid filename: {name!r}"; print(name)')"
+        test -n "$filename"
+        rsync -azL "{{.BUILDER_HOST}}:{{.REMOTE_DIR}}/$filename" "dist/$filename"
+        bytes="$(wc -c < "dist/$filename")"
+        size_mib="$(python3 -c 'import sys; print(f"{int(sys.argv[1]) / 1048576:.2f}")' "$bytes")"
+        echo "已拉取调试 APK：app/dist/$filename ($size_mib MiB)"
+
+  mobile:dev-apk:
+    desc: 在打包机从 GitHub 分支构建调试 APK 并拉回本机 app/dist/（不推 R2、不动发布目录；CLEAN=true 全量 prebuild）
+    vars:
+      BRANCH: '{{.BRANCH | default "main"}}'
+      CLEAN: '{{.CLEAN | default "false"}}'
+      REMOTE: 'cd {{.BUILDER_DIR | shellQuote}} && ./build-ctl.sh dev-apk {{.APP}} --branch {{.BRANCH | shellQuote}} {{if eq .CLEAN "true"}}--clean{{end}}'
+    preconditions:
+      - sh: ssh -o BatchMode=yes -o ConnectTimeout=5 {{.BUILDER_HOST}} true 2>/dev/null
+        msg: '无法免密登录打包机 {{.BUILDER_HOST}}，请先配置 SSH 公钥（见 README「APP 发版」）。'
+    cmds:
+      - 'ssh {{.BUILDER_HOST}} {{.REMOTE | shellQuote}}'
+      - task: mobile:pull-dev-apk
+        vars:
+          APP: '{{.APP}}'
+
+  mobile:sync-dev-apk:
+    desc: 同步本地代码到打包机构建调试 APK 并拉回本机 app/dist/（不推 R2、不动发布目录；CLEAN=true 全量 prebuild）
+    vars:
+      CLEAN: '{{.CLEAN | default "false"}}'
+      REMOTE: 'cd {{.BUILDER_DIR | shellQuote}} && ./build-ctl.sh dev-apk {{.APP}} --no-sync {{if eq .CLEAN "true"}}--clean{{end}}'
+    preconditions:
+      - sh: ssh -o BatchMode=yes -o ConnectTimeout=5 {{.BUILDER_HOST}} true 2>/dev/null
+        msg: '无法免密登录打包机 {{.BUILDER_HOST}}，请先配置 SSH 公钥（见 README「APP 发版」）。'
+    cmds:
+      - >-
+        rsync -az --delete
+        --exclude '.git'
+        --exclude 'node_modules/'
+        --exclude 'android/'
+        --exclude '.expo/'
+        --exclude '.task/'
+        --exclude 'dist/'
+        --exclude '.env*'
+        --exclude '.deploy.env'
+        --exclude '*.jks'
+        --exclude '*.keystore'
+        {{.ROOT_DIR}}/ {{.BUILDER_HOST}}:{{.BUILDER_DIR}}/apps/{{.APP}}/repo/
+      - 'ssh {{.BUILDER_HOST}} {{.REMOTE | shellQuote}}'
+      - task: mobile:pull-dev-apk
         vars:
           APP: '{{.APP}}'
 
