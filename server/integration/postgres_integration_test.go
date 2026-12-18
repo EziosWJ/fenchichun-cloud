@@ -36,6 +36,19 @@ import (
 	"fenchichun.local/server/internal/usermgmt"
 )
 
+func integrationEnvelopePassword(t *testing.T, body []byte) string {
+	t.Helper()
+	var envelope struct {
+		Data struct {
+			Password string `json:"password"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		t.Fatalf("decode reset password response: %v body=%s", err, body)
+	}
+	return envelope.Data.Password
+}
+
 func integrationUserID(t *testing.T, router http.Handler, token string) int64 {
 	t.Helper()
 	response := serveJSON(router, "GET", "/api/v1/auth/me", "", token)
@@ -404,15 +417,24 @@ func TestDepartmentAndUserContractRevokesSessions(t *testing.T) {
 	enabled := serveJSON(router, http.MethodPatch, fmt.Sprintf("/api/v1/system/user/%d/status", createdID), `{"status":1}`, adminToken)
 	assertEnvelopeCode(t, enabled, http.StatusOK, 200, "success")
 	userToken = loginUser(t, router, "developer", "admin123")
-	reset := serveJSON(router, http.MethodPut, fmt.Sprintf("/api/v1/system/user/%d/reset-password", createdID), "", adminToken)
-	assertEnvelopeCode(t, reset, http.StatusOK, 200, "success")
-	if !strings.Contains(reset.Body.String(), `"password":"admin123"`) {
-		t.Fatalf("reset password response = %s", reset.Body.String())
+	customReset := serveJSON(router, http.MethodPut, fmt.Sprintf("/api/v1/system/user/%d/reset-password", createdID), `{"password":"custom-pass"}`, adminToken)
+	assertEnvelopeCode(t, customReset, http.StatusOK, 200, "success")
+	if !strings.Contains(customReset.Body.String(), `"password":"custom-pass"`) {
+		t.Fatalf("custom reset password response = %s", customReset.Body.String())
 	}
 	assertUnauthenticated(t, serveJSON(router, http.MethodGet, "/api/v1/auth/me", "", userToken))
+	userToken = loginUser(t, router, "developer", "custom-pass")
 
-	userToken = loginUser(t, router, "developer", "admin123")
-	changed := serveJSON(router, http.MethodPut, "/api/v1/system/user/me/password", `{"oldPassword":"admin123","newPassword":"new-password"}`, userToken)
+	randomReset := serveJSON(router, http.MethodPut, fmt.Sprintf("/api/v1/system/user/%d/reset-password", createdID), "", adminToken)
+	assertEnvelopeCode(t, randomReset, http.StatusOK, 200, "success")
+	randomPassword := integrationEnvelopePassword(t, randomReset.Body.Bytes())
+	if randomPassword == "" || randomPassword == "custom-pass" || randomPassword == "admin123" || len(randomPassword) != 12 {
+		t.Fatalf("random reset password = %q", randomPassword)
+	}
+	assertUnauthenticated(t, serveJSON(router, http.MethodGet, "/api/v1/auth/me", "", userToken))
+	userToken = loginUser(t, router, "developer", randomPassword)
+
+	changed := serveJSON(router, http.MethodPut, "/api/v1/system/user/me/password", fmt.Sprintf(`{"oldPassword":%q,"newPassword":"new-password"}`, randomPassword), userToken)
 	assertEnvelopeCode(t, changed, http.StatusOK, 200, "success")
 	assertUnauthenticated(t, serveJSON(router, http.MethodGet, "/api/v1/auth/me", "", userToken))
 	_ = loginUser(t, router, "developer", "new-password")
@@ -424,8 +446,8 @@ func TestDepartmentAndUserContractRevokesSessions(t *testing.T) {
 	if err := database.GORM.Table("sys_oper_log").Where("request_id <> ''").Count(&auditCount).Error; err != nil {
 		t.Fatalf("count operation audit logs: %v", err)
 	}
-	if auditCount != 7 {
-		t.Fatalf("operation audit count = %d, want 7 successful mutations", auditCount)
+	if auditCount != 8 {
+		t.Fatalf("operation audit count = %d, want 8 successful mutations", auditCount)
 	}
 }
 

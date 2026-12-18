@@ -2218,6 +2218,11 @@ definitions:
       oldPassword:
         type: string
     type: object
+  usermgmt.resetPasswordRequest:
+    properties:
+      password:
+        type: string
+    type: object
   usermgmt.rolesRequest:
     properties:
       roleIds:
@@ -7671,12 +7676,18 @@ paths:
       - 用户管理
   /api/v1/system/user/{id}/reset-password:
     put:
+      description: 传入 password 时设置为指定密码；不传时随机生成密码。返回实际生效的新密码。
       parameters:
       - description: 用户 ID
         in: path
         name: id
         required: true
         type: integer
+      - description: 新密码；留空则随机生成
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/usermgmt.resetPasswordRequest'
       responses:
         "200":
           description: OK

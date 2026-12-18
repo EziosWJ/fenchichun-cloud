@@ -3,6 +3,7 @@ package usermgmt
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/mail"
 	"strconv"
@@ -27,7 +28,7 @@ type HandlerService interface {
 	DeleteUsers(context.Context, AuditMetadata, []int64) error
 	SetUserStatus(context.Context, AuditMetadata, int64, int) error
 	AssignUserRoles(context.Context, AuditMetadata, int64, []int64) error
-	ResetUserPassword(context.Context, AuditMetadata, int64) (ResetPasswordResult, error)
+	ResetUserPassword(context.Context, AuditMetadata, int64, string) (ResetPasswordResult, error)
 	ChangeCurrentPassword(context.Context, AuditMetadata, int64, ChangePasswordInput) error
 	UpdateCurrentAvatar(context.Context, AuditMetadata, int64, *string) error
 }
@@ -109,6 +110,10 @@ type rolesRequest struct {
 type passwordRequest struct {
 	OldPassword string `json:"oldPassword"`
 	NewPassword string `json:"newPassword"`
+}
+
+type resetPasswordRequest struct {
+	Password string `json:"password"`
 }
 
 type avatarRequest struct {
@@ -322,9 +327,11 @@ func (h *Handler) userRoles(c *gin.Context) {
 
 // resetUserPassword godoc
 // @Summary 重置用户密码
+// @Description 传入 password 时设置为指定密码；不传时随机生成密码。返回实际生效的新密码。
 // @Tags 用户管理
 // @Security BearerAuth
 // @Param id path int true "用户 ID"
+// @Param request body resetPasswordRequest false "新密码；留空则随机生成"
 // @Success 200 {object} ApiEnvelope
 // @Failure 400 {object} ApiEnvelope
 // @Failure 401 {object} ApiEnvelope
@@ -334,7 +341,21 @@ func (h *Handler) resetUserPassword(c *gin.Context) {
 	if !ok {
 		return
 	}
-	result, err := h.service.ResetUserPassword(c.Request.Context(), auditMetadata(c), id)
+	var request resetPasswordRequest
+	if c.Request.Body != nil && c.Request.ContentLength != 0 {
+		if err := c.ShouldBindJSON(&request); err != nil && !errors.Is(err, io.EOF) {
+			writeFields(c, map[string]string{"body": "参数错误"})
+			return
+		}
+	}
+	password := strings.TrimSpace(request.Password)
+	if password != "" {
+		if size := utf8.RuneCountInString(password); size < 6 || size > 50 {
+			writeFields(c, map[string]string{"password": "密码长度必须在 6 到 50 之间"})
+			return
+		}
+	}
+	result, err := h.service.ResetUserPassword(c.Request.Context(), auditMetadata(c), id, password)
 	writeResult(c, result, err)
 }
 

@@ -6350,6 +6350,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "传入 password 时设置为指定密码；不传时随机生成密码。返回实际生效的新密码。",
                 "tags": [
                     "用户管理"
                 ],
@@ -6361,6 +6362,14 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "description": "新密码；留空则随机生成",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/usermgmt.resetPasswordRequest"
+                        }
                     }
                 ],
                 "responses": {
@@ -11501,6 +11510,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "oldPassword": {
+                    "type": "string"
+                }
+            }
+        },
+        "usermgmt.resetPasswordRequest": {
+            "type": "object",
+            "properties": {
+                "password": {
                     "type": "string"
                 }
             }

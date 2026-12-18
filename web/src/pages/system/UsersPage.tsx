@@ -6,6 +6,7 @@ import {
   Checkbox,
   Col,
   Drawer,
+  Dropdown,
   Form,
   Input,
   Modal,
@@ -17,7 +18,7 @@ import {
   TreeSelect,
   Typography,
 } from 'antd';
-import { KeyRound, Plus, ShieldCheck } from 'lucide-react';
+import { ChevronDown, KeyRound, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '../../components/PageHeader';
 import { FilterField, SearchFilterBar } from '../../components/SearchFilterBar';
@@ -74,9 +75,12 @@ export default function UsersPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [roleUser, setRoleUser] = useState<UserRecord | null>(null);
   const [selectedRoleIds, setSelectedRoleIds] = useState<number[]>([]);
-  const [passwordResult, setPasswordResult] = useState<string | null>(null);
+  const [passwordUser, setPasswordUser] = useState<UserRecord | null>(null);
+  const [randomPasswordUser, setRandomPasswordUser] = useState<UserRecord | null>(null);
+  const [passwordResult, setPasswordResult] = useState<{ username: string; password: string } | null>(null);
   const [selectedRows, setSelectedRows] = useState<UserRecord[]>([]);
   const [form] = Form.useForm<UserFormValues>();
+  const [passwordForm] = Form.useForm<{ password: string; confirmPassword: string }>();
 
   const query = useMemo(
     () => ({
@@ -160,10 +164,25 @@ export default function UsersPage() {
   });
 
   const resetMutation = useMutation({
-    mutationFn: (id: number) => resetUserPassword(id),
-    onSuccess: (result) => {
-      setPasswordResult(result.password);
+    mutationFn: ({
+      id,
+      password,
+    }: {
+      id: number;
+      username: string;
+      password?: string;
+      mode: 'custom' | 'random';
+    }) => resetUserPassword(id, password),
+    onSuccess: (result, variables) => {
       invalidate();
+      if (variables.mode === 'random') {
+        setRandomPasswordUser(null);
+        setPasswordResult({ username: variables.username, password: result.password });
+        return;
+      }
+      setPasswordUser(null);
+      passwordForm.resetFields();
+      message.success('密码已更新');
     },
     onError: (error) => message.error(getApiErrorMessage(error)),
   });
@@ -262,22 +281,27 @@ export default function UsersPage() {
           <Button type="link" size="small" icon={<ShieldCheck size={14} />} onClick={() => openRoles(record)}>
             角色
           </Button>
-          <Button
-            type="link"
-            size="small"
-            icon={<KeyRound size={14} />}
-            onClick={() =>
-              modal.confirm({
-                title: `重置“${record.username}”的密码`,
-                content: '重置后该账号需使用新密码登录，当前登录会话不会自动撤销。',
-                okText: '重置',
-                cancelText: '取消',
-                onOk: () => resetMutation.mutateAsync(record.id),
-              })
-            }
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              items: [
+                { key: 'custom', icon: <KeyRound size={14} />, label: '自定义设置密码' },
+                { key: 'random', icon: <RefreshCw size={14} />, label: '随机生成密码' },
+              ],
+              onClick: ({ key }) => {
+                if (key === 'custom') {
+                  passwordForm.resetFields();
+                  setPasswordUser(record);
+                  return;
+                }
+                setRandomPasswordUser(record);
+              },
+            }}
           >
-            重置密码
-          </Button>
+            <Button type="link" size="small" icon={<KeyRound size={14} />}>
+              重置密码 <ChevronDown size={13} />
+            </Button>
+          </Dropdown>
           <Button type="link" size="small" danger onClick={() => confirmDelete(record)}>
             删除
           </Button>
@@ -506,15 +530,110 @@ export default function UsersPage() {
       </Modal>
 
       <Modal
-        title="密码已重置"
+        title={`设置“${passwordUser?.username ?? ''}”的密码`}
+        open={Boolean(passwordUser)}
+        onCancel={() => {
+          setPasswordUser(null);
+          passwordForm.resetFields();
+        }}
+        onOk={() => void passwordForm.submit()}
+        okText="确认设置"
+        cancelText="取消"
+        confirmLoading={resetMutation.isPending}
+        destroyOnHidden
+      >
+        <Space orientation="vertical" style={{ width: '100%' }}>
+          <Alert type="warning" showIcon title="设置后该账号需使用新密码重新登录。" />
+          <Form
+            form={passwordForm}
+            layout="vertical"
+            onFinish={(values) =>
+              passwordUser &&
+              resetMutation.mutate({
+                id: passwordUser.id,
+                username: passwordUser.username,
+                password: values.password,
+                mode: 'custom',
+              })
+            }
+          >
+            <Form.Item
+              name="password"
+              label="新密码"
+              rules={[
+                { required: true, message: '请输入新密码' },
+                {
+                  validator: (_, value?: string) => {
+                    const length = [...(value ?? '')].length;
+                    if (length < 6 || length > 50) {
+                      return Promise.reject(new Error('密码长度必须在 6 到 50 之间'));
+                    }
+                    return Promise.resolve();
+                  },
+                },
+              ]}
+            >
+              <Input.Password maxLength={50} autoComplete="new-password" />
+            </Form.Item>
+            <Form.Item
+              name="confirmPassword"
+              label="确认密码"
+              dependencies={['password']}
+              rules={[
+                { required: true, message: '请再次输入新密码' },
+                ({ getFieldValue }) => ({
+                  validator(_, value?: string) {
+                    if (!value || getFieldValue('password') === value) {
+                      return Promise.resolve();
+                    }
+                    return Promise.reject(new Error('两次输入的密码不一致'));
+                  },
+                }),
+              ]}
+            >
+              <Input.Password maxLength={50} autoComplete="new-password" />
+            </Form.Item>
+          </Form>
+        </Space>
+      </Modal>
+
+      <Modal
+        title={`随机生成“${randomPasswordUser?.username ?? ''}”的密码`}
+        open={Boolean(randomPasswordUser)}
+        onCancel={() => setRandomPasswordUser(null)}
+        onOk={() =>
+          randomPasswordUser &&
+          resetMutation.mutate({
+            id: randomPasswordUser.id,
+            username: randomPasswordUser.username,
+            mode: 'random',
+          })
+        }
+        okText="生成并设置"
+        cancelText="取消"
+        confirmLoading={resetMutation.isPending}
+      >
+        <Alert
+          type="warning"
+          showIcon
+          title="将生成一个随机密码并覆盖原密码，该账号需使用新密码重新登录。"
+        />
+      </Modal>
+
+      <Modal
+        title="随机密码已生成"
         open={passwordResult !== null}
         onCancel={() => setPasswordResult(null)}
         footer={<Button type="primary" onClick={() => setPasswordResult(null)}>我已记录</Button>}
       >
         <Space orientation="vertical" style={{ width: '100%' }}>
-          <Alert type="warning" showIcon title="请通过安全渠道告知用户，并提醒登录后修改密码。" />
-          <Typography.Paragraph copyable={{ text: passwordResult ?? '' }} style={{ margin: 0, fontSize: 16 }}>
-            {passwordResult}
+          <Alert
+            type="warning"
+            showIcon
+            title={`请复制并通过安全渠道告知“${passwordResult?.username ?? ''}”，关闭后密码不会再次显示。`}
+          />
+          <Typography.Paragraph copyable={{ text: passwordResult?.password ?? '' }} style={{ margin: 0, fontSize: 16 }}>
+            {passwordResult?.password}
           </Typography.Paragraph>
         </Space>
       </Modal>

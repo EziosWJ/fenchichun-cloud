@@ -41,8 +41,8 @@ export function assignUserRoles(id: number, roleIds: number[]): Promise<void> {
   return put<void>(`${BASE}/${id}/roles`, { roleIds });
 }
 
-export function resetUserPassword(id: number): Promise<{ password: string }> {
-  return put<{ password: string }>(`${BASE}/${id}/reset-password`);
+export function resetUserPassword(id: number, password?: string): Promise<{ password: string }> {
+  return put<{ password: string }>(`${BASE}/${id}/reset-password`, password ? { password } : {});
 }
 
 export function getRoleOptions(): Promise<RoleBrief[]> {

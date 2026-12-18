@@ -2,11 +2,62 @@ package usermgmt
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
+	"math/big"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
+
+const (
+	passwordMinLength  = 6
+	passwordMaxLength  = 50
+	randomPasswordSize = 12
+)
+
+const (
+	randomPasswordUpper   = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+	randomPasswordLower   = "abcdefghijkmnpqrstuvwxyz"
+	randomPasswordDigits  = "23456789"
+	randomPasswordCharset = randomPasswordUpper + randomPasswordLower + randomPasswordDigits
+)
+
+func generateRandomPassword() (string, error) {
+	chars := make([]byte, 0, randomPasswordSize)
+	for _, set := range []string{randomPasswordUpper, randomPasswordLower, randomPasswordDigits} {
+		ch, err := randomChar(set)
+		if err != nil {
+			return "", err
+		}
+		chars = append(chars, ch)
+	}
+	for len(chars) < randomPasswordSize {
+		ch, err := randomChar(randomPasswordCharset)
+		if err != nil {
+			return "", err
+		}
+		chars = append(chars, ch)
+	}
+	for i := len(chars) - 1; i > 0; i-- {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
+		if err != nil {
+			return "", err
+		}
+		j := int(n.Int64())
+		chars[i], chars[j] = chars[j], chars[i]
+	}
+	return string(chars), nil
+}
+
+func randomChar(set string) (byte, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(len(set))))
+	if err != nil {
+		return 0, err
+	}
+	return set[n.Int64()], nil
+}
 
 type Service struct {
 	store           Store
@@ -191,21 +242,31 @@ func checkConflictingRoles(codes []string) error {
 	}
 	return nil
 }
-func (s *Service) ResetUserPassword(ctx context.Context, m AuditMetadata, id int64) (ResetPasswordResult, error) {
+func (s *Service) ResetUserPassword(ctx context.Context, m AuditMetadata, id int64, password string) (ResetPasswordResult, error) {
 	if _, e := s.store.Find(ctx, id); e != nil {
 		return ResetPasswordResult{}, e
 	}
 	if _, e := s.ensureCanManageTargetUser(ctx, m, id); e != nil {
 		return ResetPasswordResult{}, e
 	}
-	h, e := bcrypt.GenerateFromPassword([]byte(s.defaultPassword), bcrypt.DefaultCost)
+	password = strings.TrimSpace(password)
+	if password == "" {
+		generated, e := generateRandomPassword()
+		if e != nil {
+			return ResetPasswordResult{}, e
+		}
+		password = generated
+	} else if size := utf8.RuneCountInString(password); size < passwordMinLength || size > passwordMaxLength {
+		return ResetPasswordResult{}, ErrInvalid
+	}
+	h, e := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if e != nil {
 		return ResetPasswordResult{}, e
 	}
 	if e = s.store.ResetPassword(ctx, id, string(h), event(m, "user.reset_password", "user", id, "重置用户密码")); e != nil {
 		return ResetPasswordResult{}, e
 	}
-	return ResetPasswordResult{s.defaultPassword}, nil
+	return ResetPasswordResult{password}, nil
 }
 
 func (s *Service) adminGuardState(ctx context.Context, m AuditMetadata, targetUserID int64) (targetIsAdmin, actorIsAdmin, hasGuard bool, err error) {

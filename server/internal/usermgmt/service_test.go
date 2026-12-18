@@ -3,6 +3,7 @@ package usermgmt
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
@@ -168,15 +169,35 @@ func TestDisableAndPasswordChangeRevokeAndAudit(t *testing.T) {
 	}
 }
 
-func TestResetPasswordEventCarriesNoPassword(t *testing.T) {
+func TestResetPasswordSupportsCustomAndRandom(t *testing.T) {
 	f := &fake{u: User{ID: 1, Username: "u", Nickname: "u", Status: 1}}
 	s, _ := NewService(f, "default123")
-	result, e := s.ResetUserPassword(context.Background(), AuditMetadata{ActorID: 1}, 1)
-	if e != nil || result.Password != "default123" || !f.revoked {
-		t.Fatalf("reset e=%v result=%+v revoked=%v", e, result, f.revoked)
+	result, e := s.ResetUserPassword(context.Background(), AuditMetadata{ActorID: 1}, 1, "custom-pass")
+	if e != nil || result.Password != "custom-pass" || !f.revoked {
+		t.Fatalf("custom reset e=%v result=%+v revoked=%v", e, result, f.revoked)
+	}
+	if bcrypt.CompareHashAndPassword([]byte(f.u.Password), []byte("custom-pass")) != nil {
+		t.Fatal("custom password hash mismatch")
 	}
 	if f.lastEvent.Summary != "重置用户密码" {
 		t.Fatalf("summary=%q", f.lastEvent.Summary)
+	}
+	if strings.Contains(f.lastEvent.Summary, "custom-pass") {
+		t.Fatal("audit summary must not contain password")
+	}
+	f.revoked = false
+	randomResult, e := s.ResetUserPassword(context.Background(), AuditMetadata{ActorID: 1}, 1, "")
+	if e != nil || !f.revoked {
+		t.Fatalf("random reset e=%v revoked=%v", e, f.revoked)
+	}
+	if randomResult.Password == "default123" || randomResult.Password == "custom-pass" || len(randomResult.Password) != randomPasswordSize {
+		t.Fatalf("random password = %q", randomResult.Password)
+	}
+	if bcrypt.CompareHashAndPassword([]byte(f.u.Password), []byte(randomResult.Password)) != nil {
+		t.Fatal("random password hash mismatch")
+	}
+	if _, e = s.ResetUserPassword(context.Background(), AuditMetadata{ActorID: 1}, 1, "12345"); !errors.Is(e, ErrInvalid) {
+		t.Fatalf("short password err=%v, want ErrInvalid", e)
 	}
 }
 
@@ -229,7 +250,7 @@ func TestWriteRollsBackWhenAuditFails(t *testing.T) {
 	t.Run("reset password", func(t *testing.T) {
 		f := &fake{u: base, auditErr: errors.New("audit write failed")}
 		s, _ := NewService(f, "default123")
-		if _, e := s.ResetUserPassword(ctx, meta, 1); e == nil {
+		if _, e := s.ResetUserPassword(ctx, meta, 1, ""); e == nil {
 			t.Fatal("reset must fail when audit fails")
 		}
 		if f.u.Password != string(h) || f.revoked {
@@ -331,7 +352,7 @@ func TestAdminDelegationAndLastAdminGuard(t *testing.T) {
 		if err := s.DeleteUsers(ctx, nonAdmin, []int64{3, 2}); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("DeleteUsers including admin err=%v, want ErrForbidden", err)
 		}
-		if _, err := s.ResetUserPassword(ctx, nonAdmin, 1); !errors.Is(err, ErrForbidden) {
+		if _, err := s.ResetUserPassword(ctx, nonAdmin, 1, ""); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("ResetUserPassword admin err=%v, want ErrForbidden", err)
 		}
 		if err := s.AssignUserRoles(ctx, nonAdmin, 1, []int64{2}); !errors.Is(err, ErrForbidden) {
