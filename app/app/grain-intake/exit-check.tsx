@@ -12,6 +12,7 @@ import {
   SearchBar,
   StatusBadge,
 } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import {
   ConfirmDialog,
   EmptyState,
@@ -133,7 +134,7 @@ export default function GuardExitCheckScreen() {
     >
       <PageHeader
         title="出厂核验"
-        onBack={() => router.back()}
+        onBack={() => safeBack(router)}
       />
 
       <SearchBar

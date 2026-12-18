@@ -68,10 +68,20 @@ func (u *CurrentUser) applyCapabilities(identity AppIdentity, permissions []stri
 	add("grain-intake-lab", trips && has("laboratory:inspections") && has("laboratory:inspect"))
 	add("grain-intake-guard", has("grain-intake:permits") && has("grain-intake:release"))
 	add("weighbridge-records", has("weighbridge:tickets"))
-	settlementAccess := has("grain-settlement")
+	settlementAccess := has(
+		"grain-settlement",
+		"grain-settlement:summary",
+		"grain-settlement:tickets",
+		"grain-settlement:payments",
+		"grain-settlement:receipts",
+		"grain-settlement:prices",
+		"grain-settlement:accounts",
+		"grain-settlement:opening",
+	)
 	add("grain-settlement", settlementAccess)
 	add("grain-settlement-form", settlementAccess)
 	add("grain-settlement-records", settlementAccess)
+	add("grain-settlement-confirm", has("grain-settlement:confirm"))
 	add("grain-settlement-pricing", has("grain-settlement:price"))
 	add("material-stats-other", has("material-stats:other"))
 	add("material-stats-wood-chips", has("material-stats:wood-chips"))

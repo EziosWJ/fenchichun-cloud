@@ -1369,7 +1369,7 @@ const docTemplate = `{
                 "tags": [
                     "酒糟结算"
                 ],
-                "summary": "酒糟结算操作（绑定、启用、定价、申报、审核、下账）",
+                "summary": "酒糟结算操作（绑定、启用、调整启用日与期初、账期配置、定价、申报、撤回、收款确认、退回）",
                 "parameters": [
                     {
                         "type": "string",
@@ -1413,6 +1413,264 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/grain-settlement/customer-accounts": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "酒糟结算"
+                ],
+                "summary": "一步新建酒糟客户账号并绑定正式客户与收款账户（管理员专用）",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "请求 UUID",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "建号与绑定信息",
+                        "name": "input",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/settlement.CreateCustomerAccountInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/settlement.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/settlement.CreateCustomerAccountResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/grain-settlement/exports/receipts": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "酒糟结算"
+                ],
+                "summary": "导出酒糟实收银行流水 Excel（财务专用）",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "到账起始日",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "到账截止日",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "正式客户编码",
+                        "name": "party",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "收款账户标识",
+                        "name": "account",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "银行流水号关键字",
+                        "name": "serial",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/grain-settlement/exports/statement": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "酒糟结算"
+                ],
+                "summary": "导出单客户酒糟对账单 Excel",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "正式客户编码",
+                        "name": "party",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "起始日",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "截止日",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "指定待付款磅单 ID 逗号分隔（为空时导出全部待付款磅单）",
+                        "name": "ticketIds",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/grain-settlement/exports/summary": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "酒糟结算"
+                ],
+                "summary": "导出酒糟客户账务汇总 Excel",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "正式客户编码",
+                        "name": "party",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "起始日",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "截止日",
+                        "name": "to",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/grain-settlement/exports/tickets": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "酒糟结算"
+                ],
+                "summary": "导出酒糟结算磅单明细 Excel",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "正式客户编码",
+                        "name": "party",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "起始日",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "截止日",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "结算状态(unpriced/open/pending/paid)",
+                        "name": "state",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "仅导出逾期",
+                        "name": "overdue",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "厂区编码",
+                        "name": "site",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "车牌或磅单号关键字",
+                        "name": "keyword",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/grain-settlement/ledger": {
             "get": {
                 "security": [
@@ -1445,8 +1703,14 @@ const docTemplate = `{
                     },
                     {
                         "type": "boolean",
-                        "description": "启用前历史磅单",
+                        "description": "期初候选历史磅单",
                         "name": "history",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "启用时补入的期初磅单",
+                        "name": "opening",
                         "in": "query"
                     }
                 ],
@@ -1650,6 +1914,122 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/grain-settlement/payments/{id}/events": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "酒糟结算"
+                ],
+                "summary": "查询付款凭证操作时间线",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "付款凭证 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/settlement.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/settlement.PaymentEvent"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/grain-settlement/price-history": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "酒糟结算"
+                ],
+                "summary": "分页查询历史调价记录",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "正式客户编码",
+                        "name": "party",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "范围：all 全部、uniform 仅统一价、exclusive 仅专属价",
+                        "name": "scope",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "生效起始日",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "生效截止日",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "页码，默认 1",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "每页条数，1-100，默认 20",
+                        "name": "pageSize",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/settlement.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/settlement.PriceHistoryPage"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/grain-settlement/proofs/{id}": {
             "get": {
                 "security": [
@@ -1660,11 +2040,11 @@ const docTemplate = `{
                 "tags": [
                     "酒糟结算"
                 ],
-                "summary": "查看本人或财务核对的付款截图",
+                "summary": "查看本人或审批/财务核对的付款凭证图片",
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "转账记录 ID",
+                        "description": "凭证图片 ID",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -1683,6 +2063,71 @@ const docTemplate = `{
                                     "properties": {
                                         "data": {
                                             "$ref": "#/definitions/settlement.Transfer"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/grain-settlement/receipts": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "酒糟结算"
+                ],
+                "summary": "查询已确认到账的银行实收流水（财务专用）",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "到账起始日",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "到账截止日",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "正式客户编码",
+                        "name": "party",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "收款账户标识",
+                        "name": "account",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "银行流水号关键字",
+                        "name": "serial",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/settlement.response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/settlement.ReceiptsResponse"
                                         }
                                     }
                                 }
@@ -10252,6 +10697,9 @@ const docTemplate = `{
                 "admin": {
                     "type": "boolean"
                 },
+                "confirm": {
+                    "type": "boolean"
+                },
                 "customer": {
                     "type": "boolean"
                 },
@@ -10263,9 +10711,20 @@ const docTemplate = `{
                 },
                 "party": {
                     "type": "string"
+                }
+            }
+        },
+        "settlement.AccountReceiptSummary": {
+            "type": "object",
+            "properties": {
+                "account": {
+                    "type": "string"
                 },
-                "view": {
-                    "type": "boolean"
+                "count": {
+                    "type": "integer"
+                },
+                "totalAmount": {
+                    "type": "integer"
                 }
             }
         },
@@ -10275,8 +10734,20 @@ const docTemplate = `{
                 "account": {
                     "type": "string"
                 },
+                "lastLoginTime": {
+                    "type": "string"
+                },
+                "nickname": {
+                    "type": "string"
+                },
                 "party": {
                     "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "integer"
                 },
                 "userId": {
                     "type": "integer"
@@ -10301,6 +10772,9 @@ const docTemplate = `{
                 "day": {
                     "type": "string"
                 },
+                "days": {
+                    "type": "integer"
+                },
                 "party": {
                     "type": "string"
                 },
@@ -10313,7 +10787,19 @@ const docTemplate = `{
                         "type": "integer"
                     }
                 },
+                "proofs": {
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer"
+                        }
+                    }
+                },
                 "reason": {
+                    "type": "string"
+                },
+                "remark": {
                     "type": "string"
                 },
                 "tickets": {
@@ -10333,11 +10819,63 @@ const docTemplate = `{
                 }
             }
         },
+        "settlement.CreateCustomerAccountInput": {
+            "type": "object",
+            "properties": {
+                "account": {
+                    "type": "string"
+                },
+                "nickname": {
+                    "type": "string"
+                },
+                "party": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "settlement.CreateCustomerAccountResult": {
+            "type": "object",
+            "properties": {
+                "account": {
+                    "type": "string"
+                },
+                "nickname": {
+                    "type": "string"
+                },
+                "party": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "integer"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
         "settlement.Ledger": {
             "type": "object",
             "properties": {
                 "access": {
                     "$ref": "#/definitions/settlement.Access"
+                },
+                "accounts": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "bindings": {
                     "type": "array",
@@ -10360,6 +10898,12 @@ const docTemplate = `{
                         "$ref": "#/definitions/settlement.Payment"
                     }
                 },
+                "priceHistory": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/settlement.PriceRecord"
+                    }
+                },
                 "prices": {
                     "type": "array",
                     "items": {
@@ -10368,6 +10912,9 @@ const docTemplate = `{
                 },
                 "start": {
                     "type": "string"
+                },
+                "startInfo": {
+                    "$ref": "#/definitions/settlement.StartInfo"
                 },
                 "summary": {
                     "type": "array",
@@ -10381,8 +10928,23 @@ const docTemplate = `{
                         "$ref": "#/definitions/settlement.Ticket"
                     }
                 },
+                "todoPaymentsCount": {
+                    "type": "integer"
+                },
                 "total": {
                     "$ref": "#/definitions/settlement.Summary"
+                },
+                "unboundActiveParties": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/settlement.UnboundParty"
+                    }
+                },
+                "unmergedTickets": {
+                    "type": "integer"
+                },
+                "unpricedCount": {
+                    "type": "integer"
                 }
             }
         },
@@ -10458,6 +11020,12 @@ const docTemplate = `{
                 "changed": {
                     "type": "boolean"
                 },
+                "confirmedAt": {
+                    "type": "string"
+                },
+                "confirmedByName": {
+                    "type": "string"
+                },
                 "createdAt": {
                     "type": "string"
                 },
@@ -10476,10 +11044,22 @@ const docTemplate = `{
                 "party": {
                     "type": "string"
                 },
+                "proofs": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/settlement.ProofMeta"
+                    }
+                },
                 "reason": {
                     "type": "string"
                 },
+                "remark": {
+                    "type": "string"
+                },
                 "state": {
+                    "type": "string"
+                },
+                "submittedByName": {
                     "type": "string"
                 },
                 "transfers": {
@@ -10487,6 +11067,23 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/settlement.Transfer"
                     }
+                }
+            }
+        },
+        "settlement.PaymentEvent": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "actorName": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
                 }
             }
         },
@@ -10500,6 +11097,159 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "party": {
+                    "type": "string"
+                }
+            }
+        },
+        "settlement.PriceHistoryPage": {
+            "type": "object",
+            "properties": {
+                "page": {
+                    "type": "integer"
+                },
+                "pageSize": {
+                    "type": "integer"
+                },
+                "records": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/settlement.PriceRecord"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "settlement.PriceRecord": {
+            "type": "object",
+            "properties": {
+                "cents": {
+                    "type": "integer"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "createdBy": {
+                    "type": "string"
+                },
+                "day": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "party": {
+                    "type": "string"
+                }
+            }
+        },
+        "settlement.ProofMeta": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "sortOrder": {
+                    "type": "integer"
+                }
+            }
+        },
+        "settlement.ReceiptItem": {
+            "type": "object",
+            "properties": {
+                "account": {
+                    "type": "string"
+                },
+                "amount": {
+                    "type": "integer"
+                },
+                "confirmedAt": {
+                    "type": "string"
+                },
+                "confirmedBy": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "party": {
+                    "type": "string"
+                },
+                "paymentId": {
+                    "type": "integer"
+                },
+                "received": {
+                    "type": "string"
+                },
+                "serial": {
+                    "type": "string"
+                },
+                "ticketCount": {
+                    "type": "integer"
+                },
+                "totalKg": {
+                    "type": "integer"
+                },
+                "transferId": {
+                    "type": "integer"
+                }
+            }
+        },
+        "settlement.ReceiptsResponse": {
+            "type": "object",
+            "properties": {
+                "accounts": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "byAccount": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/settlement.AccountReceiptSummary"
+                    }
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/settlement.ReceiptItem"
+                    }
+                },
+                "totalAmount": {
+                    "type": "integer"
+                },
+                "totalCount": {
+                    "type": "integer"
+                }
+            }
+        },
+        "settlement.StartInfo": {
+            "type": "object",
+            "properties": {
+                "day": {
+                    "type": "string"
+                },
+                "maxDay": {
+                    "type": "string"
+                },
+                "openingCount": {
+                    "type": "integer"
+                },
+                "openingKg": {
+                    "type": "integer"
+                },
+                "startedAt": {
+                    "type": "string"
+                },
+                "startedBy": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "updatedBy": {
                     "type": "string"
                 }
             }
@@ -10557,6 +11307,9 @@ const docTemplate = `{
                 "amount": {
                     "type": "integer"
                 },
+                "booked": {
+                    "type": "boolean"
+                },
                 "cents": {
                     "type": "integer"
                 },
@@ -10583,6 +11336,9 @@ const docTemplate = `{
                 },
                 "paymentId": {
                     "type": "integer"
+                },
+                "paymentState": {
+                    "type": "string"
                 },
                 "plate": {
                     "type": "string"
@@ -10618,6 +11374,23 @@ const docTemplate = `{
                 },
                 "serial": {
                     "type": "string"
+                }
+            }
+        },
+        "settlement.UnboundParty": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "lastDay": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "ticketCount": {
+                    "type": "integer"
                 }
             }
         },

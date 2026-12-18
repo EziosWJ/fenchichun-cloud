@@ -20,14 +20,15 @@ import { generateIdempotencyKey, isConflictError, normalizeApiError } from '@/se
 import { useAuthStore } from '@/stores/auth';
 import { useBeijingDayKey } from '@/features/weighbridge/time';
 import { executeWithKey } from './api';
-import { selectionValid } from './customer';
+import { MAX_REMARK_LENGTH, selectionValid, settlementSubmitBody } from './customer';
 import { groupTicketsByDay, money, tons } from './format';
-import { PaymentForm, type Run } from './PaymentForm';
+import { PaymentForm } from './PaymentForm';
 import {
   SettlementFilterBar,
   SettlementFilterSheet,
   type SettlementFilters,
 } from './SettlementFilterSheet';
+import { StepProgressBar } from './StepProgressBar';
 import type { Ticket } from './types';
 import { useLedger } from './useLedger';
 
@@ -48,7 +49,8 @@ export default function CustomerSettleScreen() {
   const [limit, setLimit] = useState(20);
   const [chosen, setChosen] = useState<Ticket[]>([]);
   const [paying, setPaying] = useState(false);
-  const [paymentFormDirty, setPaymentFormDirty] = useState(false);
+  const [proofs, setProofs] = useState<string[]>([]);
+  const [remark, setRemark] = useState('');
   const [conflict, setConflict] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [request, setRequest] = useState<Command>();
@@ -62,11 +64,14 @@ export default function CustomerSettleScreen() {
   if (syncedVisit !== visitKey) {
     setSyncedVisit(visitKey);
     setPaying(false);
-    setPaymentFormDirty(false);
+    setProofs([]);
+    setRemark('');
     setDiscard(false);
     setChosen([]);
     setLimit(20);
   }
+
+  const paymentFormDirty = proofs.length > 0 || remark.trim().length > 0;
 
   const screenOptions = useMemo(
     () => ({ tabBarStyle: paying ? { display: 'none' as const } : tabBar.tabBarStyle }),
@@ -83,7 +88,8 @@ export default function CustomerSettleScreen() {
   if (!valid && !busy) {
     setChosen([]);
     setPaying(false);
-    setPaymentFormDirty(false);
+    setProofs([]);
+    setRemark('');
     setRequest(undefined);
     setConflict(true);
   }
@@ -110,7 +116,8 @@ export default function CustomerSettleScreen() {
       setDiscard(true);
     } else {
       setPaying(false);
-      setPaymentFormDirty(false);
+      setProofs([]);
+      setRemark('');
     }
   };
 
@@ -123,7 +130,8 @@ export default function CustomerSettleScreen() {
           setDiscard(true);
         } else {
           setPaying(false);
-          setPaymentFormDirty(false);
+          setProofs([]);
+          setRemark('');
         }
       }
       return true;
@@ -137,11 +145,19 @@ export default function CustomerSettleScreen() {
     setChosen([]);
     setLimit(20);
     setPaying(false);
-    setPaymentFormDirty(false);
+    setProofs([]);
+    setRemark('');
   };
 
-  const run: Run = (title, body) => {
-    if (!disabled && !pending.current) setRequest({ title, body, key: generateIdempotencyKey() });
+  const submitBody = useMemo(
+    () => (paying ? settlementSubmitBody(chosen, proofs, remark) : null),
+    [paying, chosen, proofs, remark],
+  );
+  const remarkTooLong = Array.from(remark.trim()).length > MAX_REMARK_LENGTH;
+  const oversizeError = paying && proofs.length > 0 && !remarkTooLong && !submitBody;
+
+  const run = (title: string, body: Record<string, unknown>) => {
+    if (!disabled) setRequest({ title, body, key: generateIdempotencyKey() });
   };
 
   async function send(cmd: Command) {
@@ -158,11 +174,12 @@ export default function CustomerSettleScreen() {
       disableRemovePrevention();
       setChosen([]);
       setPaying(false);
-      setPaymentFormDirty(false);
+      setProofs([]);
+      setRemark('');
       setFrom('');
       setTo('');
       setLimit(20);
-      toast.success('已提交，等待财务确认');
+      toast.success('已提交，等待收款确认');
       router.navigate({
         pathname: '/(customer)/records',
         params: { visit: String(Date.now()) },
@@ -174,7 +191,8 @@ export default function CustomerSettleScreen() {
         setUncertain(undefined);
         setChosen([]);
         setPaying(false);
-        setPaymentFormDirty(false);
+        setProofs([]);
+        setRemark('');
         toast.warning('状态已变化，刷新后请重新选择');
       } else if (['network', 'timeout', 'server'].includes(err.kind)) {
         setUncertain(cmd);
@@ -210,6 +228,7 @@ export default function CustomerSettleScreen() {
   );
   const chosenIds = useMemo(() => new Set(chosen.map((t) => t.id)), [chosen]);
   const canSelect = Boolean(data?.start) && !paying;
+  const canSubmit = Boolean(data?.start) && paying;
 
   const allSelected = selectable.length > 0 && selectable.every((t) => chosenIds.has(t.id));
   const allOverdueSelected =
@@ -256,31 +275,62 @@ export default function CustomerSettleScreen() {
                 </>
               ) : (
                 <Text variant="body-sm" tone="secondary">
-                  勾选待付款磅单后上传凭证
+                  勾选待付款磅单
                 </Text>
               )}
             </View>
             <Button
+              size="lg"
+              className="min-w-[144px]"
               disabled={disabled || !chosen.length || Boolean(uncertain)}
               label={chosen.length ? '去上传凭证' : '去结算'}
               onPress={() => {
                 setConflict(false);
-                setPaymentFormDirty(false);
+                setProofs([]);
+                setRemark('');
                 setPaying(true);
               }}
+            />
+          </View>
+        ) : canSubmit ? (
+          <View className="gap-2">
+            <View className="flex-row items-center justify-between gap-2">
+              <Text variant="caption" tone="secondary" tabular>
+                {chosen.length} 车 · {proofs.length} 张凭证
+              </Text>
+              <Text variant="body-strong" tabular>
+                {money(sum)}
+              </Text>
+            </View>
+            <Button
+              size="lg"
+              loading={busy}
+              disabled={disabled || Boolean(uncertain) || !submitBody}
+              label="提交结算申请"
+              onPress={() =>
+                submitBody &&
+                run(
+                  `确认提交 ${chosen.length} 车 · ${proofs.length} 张凭证 · ${money(sum)}？`,
+                  submitBody,
+                )
+              }
             />
           </View>
         ) : undefined
       }
     >
       <PageHeader
-        title={paying ? '提交付款凭证' : '结算单'}
+        title={paying ? '上传付款凭证' : '结算单'}
         onBack={paying ? handleExitPaying : undefined}
       />
       <Tabs.Screen options={screenOptions} />
 
+      {data?.start ? (
+        <StepProgressBar steps={['选择磅单', '上传凭证']} currentStep={paying ? 1 : 0} />
+      ) : null}
+
       {conflict && !chosen.length ? (
-        <View className="rounded-xl border border-warning-border bg-warning-subtle px-3.5 py-2.5">
+        <View className="border-y border-warning-border bg-warning-subtle px-4 py-3">
           <Text variant="body-sm" tone="warning">
             磅单已变化，请重新选择
           </Text>
@@ -292,7 +342,7 @@ export default function CustomerSettleScreen() {
       {q.isLoading ? <LoadingState /> : null}
 
       {uncertain ? (
-        <View className="gap-2 rounded-xl border border-warning-border bg-warning-subtle p-3.5">
+        <View className="gap-2 border-y border-warning-border bg-warning-subtle px-4 py-3.5">
           <Text variant="body-sm" tone="warning">
             上次提交结果未确认，请先核对结算记录
           </Text>
@@ -304,7 +354,8 @@ export default function CustomerSettleScreen() {
               className="flex-1"
               onPress={() => {
                 setPaying(false);
-                setPaymentFormDirty(false);
+                setProofs([]);
+                setRemark('');
                 router.navigate({
                   pathname: '/(customer)/records',
                   params: { visit: String(Date.now()) },
@@ -328,7 +379,8 @@ export default function CustomerSettleScreen() {
               setUncertain(undefined);
               setChosen([]);
               setPaying(false);
-              setPaymentFormDirty(false);
+              setProofs([]);
+              setRemark('');
             }}
           />
         </View>
@@ -337,10 +389,13 @@ export default function CustomerSettleScreen() {
       {paying ? (
         <PaymentForm
           rows={chosen}
-          run={run}
+          proofs={proofs}
+          remark={remark}
+          onProofsChange={setProofs}
+          onRemarkChange={setRemark}
           disabled={disabled || Boolean(uncertain)}
           submitting={busy}
-          onDirtyChange={setPaymentFormDirty}
+          oversizeError={oversizeError}
         />
       ) : (
         <>
@@ -352,7 +407,7 @@ export default function CustomerSettleScreen() {
           />
 
           {data && !data.start ? (
-            <View className="rounded-xl border border-warning-border bg-warning-subtle px-3.5 py-2.5">
+            <View className="border-y border-warning-border bg-warning-subtle px-4 py-3">
               <Text variant="body-sm" tone="warning">
                 尚未启用结算
               </Text>
@@ -393,12 +448,14 @@ export default function CustomerSettleScreen() {
                 </View>
               ) : null}
 
-              <View className="overflow-hidden rounded-2xl border border-border bg-surface px-4">
+              <View className="border-y border-border bg-surface px-4">
                 {dayGroups.length === 0 ? (
                   <EmptyState
                     title="暂无待付款磅单"
                     actionLabel={from || to ? '显示全部日期' : undefined}
-                    onAction={from || to ? () => applyDateFilters({ party: '', from: '', to: '' }) : undefined}
+                    onAction={
+                      from || to ? () => applyDateFilters({ party: '', from: '', to: '' }) : undefined
+                    }
                   />
                 ) : (
                   dayGroups.map((group, groupIndex) => {
@@ -419,7 +476,7 @@ export default function CustomerSettleScreen() {
                               setConflict(false);
                               toggleGroupSelection(group.openTickets);
                             }}
-                            className="py-0.5 active:opacity-60"
+                            className="min-h-[36px] justify-center px-1 active:opacity-60"
                           >
                             <Text variant="caption" tone="brand" className="font-semibold">
                               {groupSelected ? '取消当日' : '全选当日'}
@@ -434,7 +491,7 @@ export default function CustomerSettleScreen() {
                             <React.Fragment key={t.id}>
                               {rowIndex > 0 ? <Separator /> : null}
                               <Pressable
-                                className="gap-1.5 py-3.5 active:bg-surface-secondary"
+                                className="min-h-[56px] justify-center py-3.5 active:bg-surface-secondary"
                                 accessibilityRole="checkbox"
                                 accessibilityState={{ checked: selected }}
                                 disabled={busy}
@@ -445,23 +502,45 @@ export default function CustomerSettleScreen() {
                                   );
                                 }}
                               >
-                                <View className="flex-row items-center justify-between gap-2">
-                                  <View className="flex-1 flex-row flex-wrap items-center gap-2">
-                                    <Icon size={20} color={c.brandText} />
-                                    <Text variant="body-strong" tabular>
-                                      {t.plate}
-                                    </Text>
-                                    {t.overdue ? (
-                                      <StatusBadge label="已逾期" tone="danger" />
-                                    ) : null}
+                                <View className="flex-row items-center gap-2.5">
+                                  <Icon size={22} color={c.brandText} />
+                                  <View className="min-w-0 flex-1 gap-1">
+                                    <View className="flex-row items-center justify-between gap-2">
+                                      <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-2">
+                                        <Text variant="body-strong" tabular>
+                                          {t.plate}
+                                        </Text>
+                                        {t.overdue ? (
+                                          <StatusBadge label="已逾期" tone="danger" />
+                                        ) : null}
+                                      </View>
+                                      <Text variant="body-strong" tabular>
+                                        {money(t.amount)}
+                                      </Text>
+                                    </View>
+                                    <View className="flex-row items-center justify-between gap-2">
+                                      <Text
+                                        variant="caption"
+                                        tone="secondary"
+                                        tabular
+                                        numberOfLines={1}
+                                        className="flex-1"
+                                      >
+                                        {t.number}
+                                      </Text>
+                                      <Text
+                                        variant="caption"
+                                        tone="secondary"
+                                        tabular
+                                        numberOfLines={1}
+                                        className="flex-none"
+                                      >
+                                        {tons(t.kg)}
+                                        {t.cents > 0 ? ` × ${money(t.cents)}/吨` : ''}
+                                      </Text>
+                                    </View>
                                   </View>
-                                  <Text variant="body-strong" tabular>
-                                    {money(t.amount)}
-                                  </Text>
                                 </View>
-                                <Text variant="caption" tone="secondary" tabular>
-                                  {t.number} · {tons(t.kg)} × {money(t.cents)}/吨
-                                </Text>
                               </Pressable>
                             </React.Fragment>
                           );
@@ -496,7 +575,7 @@ export default function CustomerSettleScreen() {
       <ConfirmDialog
         visible={Boolean(request)}
         title={request?.title ?? ''}
-        description="提交后等待财务确认"
+        description="提交后等待收款确认"
         loading={busy}
         onCancel={() => setRequest(undefined)}
         onConfirm={() => {
@@ -507,7 +586,7 @@ export default function CustomerSettleScreen() {
       <ConfirmDialog
         visible={discard}
         title="放弃填写？"
-        description="已添加的转账截图将被清除"
+        description="已添加的付款凭证和备注将被清除"
         destructive
         onCancel={() => {
           pendingRepeatRef.current = null;
@@ -518,7 +597,8 @@ export default function CustomerSettleScreen() {
           pendingRepeatRef.current = null;
           setDiscard(false);
           setPaying(false);
-          setPaymentFormDirty(false);
+          setProofs([]);
+          setRemark('');
           if (repeat) {
             repeat();
           }

@@ -2,7 +2,7 @@ import React, { useCallback } from 'react';
 import { Pressable, View } from 'react-native';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ClipboardCheck, Truck, Wallet, ReceiptText } from 'lucide-react-native';
+import { BadgeCheck, ClipboardCheck, Truck, Wallet, ReceiptText } from 'lucide-react-native';
 import { ScreenScaffold } from '@/components/shared';
 import { BrandHeader, LeadAction } from '@/components/shared/BrandHeader';
 import { ActionRow } from '@/components/shared/ActionRow';
@@ -32,6 +32,7 @@ import { brand } from '@/generated/branding/brand';
 const labels: Partial<Record<ModuleId, string>> = {
   'finance-approvals': '待我审批',
   'finance-cashier': '待付款',
+  'grain-settlement-confirm': '待确认收款',
   'grain-settlement': '待确认收款',
   'finance-requests': '我的申请',
   'grain-intake-store': '待卸粮确认',
@@ -41,13 +42,14 @@ const labels: Partial<Record<ModuleId, string>> = {
 const actions: Partial<Record<ModuleId, string>> = {
   'finance-approvals': '去审批',
   'finance-cashier': '去付款',
+  'grain-settlement-confirm': '去确认',
   'grain-settlement': '去确认',
   'finance-requests': '查看申请',
   'grain-intake-store': '原粮入厂',
   'grain-intake-guard': '出厂核验',
   'grain-intake-lab': '原粮化验',
 };
-function target(id: ModuleId, item?: WorkspaceQueue['items'][number]) {
+function target(id: ModuleId, canConfirm: boolean, item?: WorkspaceQueue['items'][number]) {
   if (id.startsWith('grain-intake-')) {
     const queue = id.slice('grain-intake-'.length);
     if (!item) return '/queue?queue=' + queue;
@@ -58,6 +60,9 @@ function target(id: ModuleId, item?: WorkspaceQueue['items'][number]) {
         (item.subtitle.includes('拒收退厂') ? '&rejected=1' : '')
       );
     return '/grain-intake/trips/' + item.id;
+  }
+  if (id === 'grain-settlement-confirm' || (id === 'grain-settlement' && canConfirm)) {
+    return item ? `/finance/grain-settlement-confirm/${item.id}` : '/finance/grain-settlement-confirm';
   }
   if (id === 'grain-settlement')
     return '/finance/grain-settlement-records?pending=1' + (item ? '&payment=' + item.id : '');
@@ -74,6 +79,7 @@ export default function WorkspaceScreen() {
   const c = useThemeColors();
   const { user, sessionVersion, permissions } = useAuthStore();
   const ids = user?.moduleIds ?? [];
+  const canConfirmSettlement = ids.includes('grain-settlement-confirm');
   const { isOffline } = useNetworkStatus();
   const prefs = usePreferences();
   const key = workspaceKey(sessionVersion);
@@ -88,6 +94,7 @@ export default function WorkspaceScreen() {
     queryFn: ({ signal }) => fetchQueues(signal),
     enabled:
       ids.some((id) => id.startsWith('grain-intake-')) ||
+      ids.includes('grain-settlement-confirm') ||
       ids.includes('grain-settlement') ||
       ids.includes('grain-settlement-records'),
     retry: false,
@@ -167,16 +174,24 @@ export default function WorkspaceScreen() {
       });
   };
   const extra = field.error ? [] : (field.data?.queues ?? []);
-  queues.push(...extra.filter((q) => q.moduleId === 'grain-settlement'));
+  queues.push(
+    ...extra.filter((q) => q.moduleId === 'grain-settlement-confirm' || q.moduleId === 'grain-settlement'),
+  );
   if (permissions.includes('finance:cashier') || primary?.id === 'finance-cashier')
     add(cash, 'finance-cashier');
-  queues.push(...extra.filter((q) => q.moduleId !== 'grain-settlement'));
+  queues.push(
+    ...extra.filter((q) => q.moduleId !== 'grain-settlement-confirm' && q.moduleId !== 'grain-settlement'),
+  );
   add(mine, 'finance-requests');
   const first = queues.find((q) => q.moduleId === primary?.id);
   const lead = primary
     ? first
     : (queues.find((q) => q.available && q.total > 0 && q.moduleId !== 'finance-requests') ??
-      queues.find((q) => q.available && q.moduleId === 'grain-settlement') ??
+      queues.find(
+        (q) =>
+          q.available &&
+          (q.moduleId === 'grain-settlement-confirm' || q.moduleId === 'grain-settlement'),
+      ) ??
       queues.find((q) => q.available));
   const mod =
     primary ??
@@ -276,7 +291,7 @@ export default function WorkspaceScreen() {
                     ? '/grain-intake/register'
                     : mod.id.startsWith('grain-intake-') || !lead
                       ? mod.route
-                      : target(mod.id),
+                      : target(mod.id, canConfirmSettlement),
               )
             }
           />
@@ -307,7 +322,13 @@ export default function WorkspaceScreen() {
               <WorkspaceGroup
                 key={id}
                 title={labels[id] + ' · ' + q.total}
-                action={<Button variant="ghost" label="全部" onPress={() => go(target(id))} />}
+                action={
+                  <Button
+                    variant="ghost"
+                    label="全部"
+                    onPress={() => go(target(id, canConfirmSettlement))}
+                  />
+                }
               >
                 {q.items.map((item) => (
                   <ActionRow
@@ -315,23 +336,25 @@ export default function WorkspaceScreen() {
                     icon={
                       id.startsWith('grain-intake')
                         ? Truck
-                        : id === 'grain-settlement'
-                          ? ReceiptText
-                          : id === 'finance-approvals'
-                            ? ClipboardCheck
-                            : Wallet
+                        : id === 'grain-settlement-confirm'
+                          ? BadgeCheck
+                          : id === 'grain-settlement'
+                            ? ReceiptText
+                            : id === 'finance-approvals'
+                              ? ClipboardCheck
+                              : Wallet
                     }
                     color={
                       id.startsWith('grain-intake')
                         ? c.moduleSite
-                        : id === 'grain-settlement'
+                        : id === 'grain-settlement-confirm' || id === 'grain-settlement'
                           ? c.moduleSettlement
                           : c.moduleFinance
                     }
                     title={item.title}
                     subtitle={item.subtitle}
                     value={item.amountFen != null ? '¥' + fmtMoney(item.amountFen / 100) : undefined}
-                    onPress={() => go(target(id, item))}
+                    onPress={() => go(target(id, canConfirmSettlement, item))}
                   />
                 ))}
                 {!q.total ? (

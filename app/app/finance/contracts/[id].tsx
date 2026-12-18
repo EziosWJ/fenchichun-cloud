@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Separator, Text } from '@/components/ui';
 import { PageHeader, ScreenScaffold, SectionHeader, StatusBadge } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
 import { fetchContractDetail } from '@/features/finance/api';
 import { CONTRACT_STATUS_META, fmtMoney } from '@/features/finance/format';
@@ -40,7 +41,7 @@ export default function ContractDetailScreen() {
       <PageHeader
         title="合同详情"
         subtitle={c ? c.contractNo : '合同执行进度与分期付款计划'}
-        onBack={() => router.back()}
+        onBack={() => safeBack(router, '/finance/requests')}
       />
 
       {query.isLoading ? (

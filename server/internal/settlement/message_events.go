@@ -15,18 +15,16 @@ func recordPaymentMessage(tx *gorm.DB, actor int64, key string, in Command) erro
 	var title string
 	switch in.Action {
 	case "confirm":
-		title = "付款已确认"
+		title = "收款已确认"
 	case "return":
 		title = "付款凭证已退回"
-	case "reverse":
-		title = "财务撤销确认"
 	default:
 		return nil
 	}
 	return tx.Exec(`INSERT INTO dg_message(user_id,party,kind,object_id,version,title,content)
         SELECT c.user_id,c.party,?,b.id,concat(?::bigint,':',?::text),?,
-        concat('付款记录 #',b.id,' · ¥',(SELECT sum(amount)/100::numeric(20,2) FROM dg_transfer WHERE payment_id=b.id)::numeric(20,2),
-               CASE WHEN b.state='returned' THEN ' · ' || b.reason WHEN b.state='review' THEN ' · 审核中' ELSE '' END)
+        concat('付款记录 #',b.id,' · ¥',(SELECT coalesce(sum(amount),0)/100::numeric(20,2) FROM dg_line WHERE payment_id=b.id)::numeric(20,2),
+               CASE WHEN b.state='returned' THEN ' · ' || b.reason ELSE '' END)
         FROM dg_payment b JOIN dg_customer c ON c.party=b.party WHERE b.id=?
         ON CONFLICT DO NOTHING`, in.Action, actor, key, title, in.PaymentID).Error
 }

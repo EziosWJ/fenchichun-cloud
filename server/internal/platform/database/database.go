@@ -6,12 +6,17 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 
 	"fenchichun.local/server/internal/config"
 )
@@ -38,7 +43,7 @@ func Open(ctx context.Context, cfg config.DatabaseConfig) (*Database, error) {
 		ctx = context.Background()
 	}
 
-	gormDB, err := gorm.Open(dialector, &gorm.Config{TranslateError: true})
+	gormDB, err := gorm.Open(dialector, newGormConfig(os.Stdout))
 	if err != nil {
 		return nil, fmt.Errorf("open GORM database: %w", err)
 	}
@@ -55,6 +60,25 @@ func Open(ctx context.Context, cfg config.DatabaseConfig) (*Database, error) {
 	}
 
 	return &Database{GORM: gormDB, SQL: sqlDB}, nil
+}
+
+func newGormLogger(out io.Writer) gormlogger.Interface {
+	return gormlogger.New(
+		log.New(out, "\r\n", log.LstdFlags),
+		gormlogger.Config{
+			SlowThreshold:        200 * time.Millisecond,
+			LogLevel:             gormlogger.Warn,
+			Colorful:             false,
+			ParameterizedQueries: true,
+		},
+	)
+}
+
+func newGormConfig(out io.Writer) *gorm.Config {
+	return &gorm.Config{
+		TranslateError: true,
+		Logger:         newGormLogger(out),
+	}
 }
 
 // Ready satisfies the HTTP readiness-check contract without exposing a driver

@@ -15,6 +15,7 @@ export function useLedger(from = '', to = '') {
       if (
         !data.access.customer ||
         data.access.party !== user?.customerParty ||
+        data.access.confirm ||
         data.access.finance ||
         data.access.owner ||
         data.access.admin

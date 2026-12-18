@@ -13,6 +13,7 @@ import {
   SectionHeader,
   StatusBadge,
 } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner, toast } from '@/components/feedback';
 import { fmtDateTime } from '@/features/finance/format';
 import { DeductionPreview } from '@/features/grain-intake/DeductionPreview';
@@ -250,7 +251,7 @@ export default function GrainLabWorkbenchScreen() {
     >
       <PageHeader
         title="原粮化验"
-        onBack={() => router.back()}
+        onBack={() => safeBack(router)}
         rightSlot={
           <Button size="sm" variant="primary" disabled={isOffline} onPress={openStandalone}>
             <View className="flex-row items-center gap-1">

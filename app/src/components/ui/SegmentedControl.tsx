@@ -17,7 +17,7 @@ export interface SegmentedControlProps<T extends string = string> {
   onChange: (value: T) => void;
   variant?: 'surface' | 'brand';
   scrollable?: boolean;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
   className?: string;
 }
 
@@ -30,7 +30,8 @@ export function SegmentedControl<T extends string = string>({
   size = 'md',
   className,
 }: SegmentedControlProps<T>) {
-  const heightClass = size === 'sm' ? 'min-h-[40px]' : 'min-h-[44px]';
+  const heightClass =
+    size === 'sm' ? 'min-h-[40px]' : size === 'lg' ? 'min-h-[48px]' : 'min-h-[44px]';
 
   const items = options.map((opt) => {
     const selected = opt.value === value;

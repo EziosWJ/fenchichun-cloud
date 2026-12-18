@@ -1,22 +1,45 @@
-import { paymentBody, proofError, selectionValid } from '../src/features/settlement/customer';
-import { describe, expect, it } from 'vitest';
+import {
+  MAX_COMMAND_JSON_BYTES,
+  MAX_PROOF_COUNT,
+  MAX_REMARK_LENGTH,
+  paymentBody,
+  proofError,
+  selectionValid,
+  settlementSubmitBody,
+} from '../src/features/settlement/customer';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildDailyPriceSchedule,
   cents,
   filterPayments,
+  datePresetOptions,
   formatSettlementShareText,
+  groupCustomerTicketsByDate,
   groupLinesByDayAndPrice,
-  groups,
+  groupPaymentsByDay,
   groupTicketsByDay,
+  groupTicketsByMonth,
   matchDatePreset,
+  monthDateRange,
+  monthDayLabel,
   paymentBreakdownSummary,
+  paymentDayLabel,
+  paymentProofIds,
+  paymentRecordView,
+  paymentStatusLabel,
   paymentTotal,
   paymentWeightKg,
-  presetDateRange,
   resolveEffectivePrices,
+  settlementDateRangeLabel,
   statusTone,
 } from '../src/features/settlement/format';
 import type { Party, Payment, Price, Ticket } from '../src/features/settlement/types';
+
+vi.mock('react-native', () => ({
+  AppState: {
+    addEventListener: () => ({ remove: () => {} }),
+  },
+}));
 
 describe('酒糟结算', () => {
   it('按分转换金额，拒绝隐式舍入和负数', () => {
@@ -24,17 +47,54 @@ describe('酒糟结算', () => {
     expect(cents('1.01')).toBe(101);
     for (const text of ['-25', '0.001', '1e2', '']) expect(cents(text)).toBe(0);
   });
-  it('按客户、业务日、单价分组，跨车牌合并', () => {
-    const t = { party: '甲', day: '2026-12-12', cents: 9900 } as Ticket;
+  it('按月份、客户、业务日和单价分组并汇总', () => {
+    const base = {
+      party: '甲',
+      name: '甲客户',
+      day: '2026-12-15',
+      cents: 9900,
+      kg: 1000,
+      amount: 9900,
+    };
+    const rows = [
+      { ...base, id: 1, plate: '晋A1' },
+      { ...base, id: 2, plate: '晋A2' },
+      { ...base, id: 3, plate: '晋B1', party: '乙', name: '乙客户', day: '2026-12-16' },
+      { ...base, id: 4, plate: '晋A3', day: '2026-12-14', cents: 10000, amount: 10000 },
+      { ...base, id: 5, plate: '晋A4', day: '2026-11-30' },
+      { ...base, id: 6, plate: '晋B2', party: '乙', name: '乙客户', day: '2026-11-30' },
+    ] as Ticket[];
+    const months = groupTicketsByMonth(rows);
+    expect(months.map((m) => `${m.month}:${m.label}:${m.count}:${m.totalKg}`)).toEqual([
+      '2026-12:2026年12月:4:4000',
+      '2026-11:2026年11月:2:2000',
+    ]);
+    expect(months[0]?.parties.map((c) => `${c.party}:${c.count}`)).toEqual(['乙:1', '甲:3']);
     expect(
-      groups([
-        t,
-        { ...t, plate: '晋A' },
-        { ...t, day: '2026-12-13' },
-        { ...t, party: '乙' },
-        { ...t, cents: 10000 },
-      ]).map((g) => g.length),
-    ).toEqual([2, 1, 1, 1]);
+      months[0]?.parties[1]?.batches.map(
+        (b) => `${b.day}:${b.cents}:${b.tickets.length}:${b.totalAmount}`,
+      ),
+    ).toEqual(['2026-12-15:9900:2:19800', '2026-12-14:10000:1:10000']);
+  });
+
+  it('单客户详情按日期合并同一天多张磅单', () => {
+    const base = { party: '甲', name: '甲客户', day: '2026-12-15', cents: 9900, kg: 1000, amount: 9900 };
+    const rows = [
+      { ...base, id: 1, plate: '晋A1' },
+      { ...base, id: 2, plate: '晋A2', cents: 10000, amount: 10000 },
+      { ...base, id: 3, plate: '晋A3', day: '2026-12-14' },
+      { ...base, id: 4, plate: '晋A4', day: '2026-11-30' },
+    ] as Ticket[];
+    const months = groupCustomerTicketsByDate(rows);
+    expect(months.map((m) => `${m.month}:${m.count}:${m.days.length}`)).toEqual([
+      '2026-12:3:2',
+      '2026-11:1:1',
+    ]);
+    expect(months[0]?.days.map((d) => `${d.day}:${d.count}:${d.totalKg}`)).toEqual([
+      '2026-12-15:2:2000',
+      '2026-12-14:1:1000',
+    ]);
+    expect(monthDayLabel('2026-12-15')).toBe('12月15日');
   });
 });
 
@@ -69,6 +129,35 @@ describe('客户整车结算', () => {
     expect(proofError(proof)).toBe('');
     expect(paymentBody([ticket], Array(4).fill({ amount: 3000, proof }))).toBeNull();
   });
+  it('支持简化多图凭证和可选备注提交并校验上限', () => {
+    const validProofs = ['iVBORw0KGgo=', '/9j/', 'iVBORw0KGgo='];
+    expect(settlementSubmitBody(rows, validProofs, '  微信转账已付款  ')).toEqual({
+      action: 'submit',
+      tickets: [5, 2],
+      prices: [12000, 11000],
+      proofs: validProofs,
+      remark: '微信转账已付款',
+    });
+    expect(settlementSubmitBody(rows, validProofs, '   ')).toEqual({
+      action: 'submit',
+      tickets: [5, 2],
+      prices: [12000, 11000],
+      proofs: validProofs,
+    });
+    expect(settlementSubmitBody(rows, [])).toBeNull();
+    expect(settlementSubmitBody(rows, Array(MAX_PROOF_COUNT + 1).fill('/9j/'))).toBeNull();
+    expect(settlementSubmitBody(rows, ['data:bad'])).toBeNull();
+    expect(
+      settlementSubmitBody(rows, ['/9j/'], '字'.repeat(MAX_REMARK_LENGTH + 1)),
+    ).toBeNull();
+    const nineProofs = Array(MAX_PROOF_COUNT).fill('/9j/');
+    expect(settlementSubmitBody(rows, nineProofs)).not.toBeNull();
+
+    const oversizedSingle = '/9j/' + 'A'.repeat(10 * 1024 * 1024 - 4);
+    expect(proofError(oversizedSingle)).toBe('');
+    expect(settlementSubmitBody([ticket], Array(9).fill(oversizedSingle))).toBeNull();
+    expect(MAX_COMMAND_JSON_BYTES).toBe(80 * 1024 * 1024);
+  });
   it('已付款、换户、重量和单价改变或票据消失必须重选', () => {
     expect(selectionValid([ticket], rows)).toBe(true);
     for (const patch of [{ state: 'paid' }, { party: '乙' }, { kg: 2 }, { cents: 1 }, { id: 9 }]) {
@@ -78,19 +167,25 @@ describe('客户整车结算', () => {
 });
 
 describe('结算状态、筛选与定价辅助', () => {
-  it('按状态与逾期映射徽标语义色', () => {
+  it('按状态与逾期映射徽标语义色及中文标签', () => {
     expect(statusTone('open', true)).toBe('danger');
     expect(statusTone('open', false)).toBe('warning');
     expect(statusTone('pending')).toBe('info');
     expect(statusTone('submitted')).toBe('info');
-    expect(statusTone('review')).toBe('brand');
+    expect(statusTone('confirmed')).toBe('success');
     expect(statusTone('paid')).toBe('success');
     expect(statusTone('returned')).toBe('danger');
     expect(statusTone('unpriced')).toBe('neutral');
     expect(statusTone('withdrawn')).toBe('neutral');
+
+    expect(paymentStatusLabel({ state: 'submitted' })).toBe('待确认');
+    expect(paymentStatusLabel({ state: 'confirmed' })).toBe('已收款');
+    expect(paymentStatusLabel({ state: 'paid' })).toBe('已结清');
+    expect(paymentStatusLabel({ state: 'returned' })).toBe('已退回');
+    expect(paymentStatusLabel({ state: 'withdrawn' })).toBe('已撤回');
   });
 
-  it('汇总付款凭证金额与关联磅单重量', () => {
+  it('汇总付款凭证金额、关联磅单重量及凭证图片 ID', () => {
     const p = {
       id: 1,
       lines: [
@@ -104,35 +199,158 @@ describe('结算状态、筛选与定价辅助', () => {
     } as unknown as Payment;
     expect(paymentTotal(p)).toBe(20000);
     expect(paymentWeightKg(p)).toBe(4000);
+    expect(paymentProofIds(p)).toEqual([100, 101]);
+
+    const v2 = {
+      id: 2,
+      lines: [
+        { id: 12, kg: 1000, amount: 15000 },
+        { id: 13, kg: 2000, amount: 30000 },
+      ],
+      proofs: [
+        { id: 9, sortOrder: 1 },
+        { id: 7, sortOrder: 0 },
+      ],
+      transfers: [],
+    } as unknown as Payment;
+    expect(paymentTotal(v2)).toBe(45000);
+    expect(paymentProofIds(v2)).toEqual([7, 9]);
   });
 
-  it('计算并匹配快捷日期范围（含跨月跨年边界）', () => {
+  it('按自然月生成快捷日期选项并匹配完整月份', () => {
     const today = '2026-01-03';
-    expect(presetDateRange('all', today)).toEqual({ from: '', to: '' });
-    expect(presetDateRange('7d', today)).toEqual({ from: '2025-12-28', to: '2026-01-03' });
-    expect(presetDateRange('30d', today)).toEqual({ from: '2025-12-05', to: '2026-01-03' });
-    expect(presetDateRange('month', today)).toEqual({ from: '2026-01-01', to: '2026-01-03' });
+    expect(monthDateRange('2026-01')).toEqual({ from: '2026-01-01', to: '2026-01-31' });
+    expect(monthDateRange('2024-02')).toEqual({ from: '2024-02-01', to: '2024-02-29' });
+
+    const options = datePresetOptions(today);
+    expect(options).toHaveLength(13);
+    expect(options[0]).toEqual({ key: 'all', label: '全部', from: '', to: '' });
+    expect(options[1]).toEqual({
+      key: '2026-01',
+      label: '1月',
+      from: '2026-01-01',
+      to: '2026-01-31',
+    });
+    expect(options[2]).toEqual({
+      key: '2025-12',
+      label: '2025年12月',
+      from: '2025-12-01',
+      to: '2025-12-31',
+    });
 
     expect(matchDatePreset('', '', today)).toBe('all');
-    expect(matchDatePreset('2025-12-28', '2026-01-03', today)).toBe('7d');
-    expect(matchDatePreset('2025-12-05', '2026-01-03', today)).toBe('30d');
-    expect(matchDatePreset('2026-01-01', '2026-01-03', today)).toBe('month');
-    expect(matchDatePreset('2025-12-01', '2026-01-03', today)).toBe('custom');
+    expect(matchDatePreset('2025-12-01', '2025-12-31', today)).toBe('2025-12');
+    expect(matchDatePreset('2026-01-01', '2026-01-31', today)).toBe('2026-01');
+    expect(matchDatePreset('2025-12-28', '2026-01-03', today)).toBe('custom');
+
+    expect(settlementDateRangeLabel('', '', today)).toBe('全部');
+    expect(settlementDateRangeLabel('2025-12-01', '2025-12-31', today)).toBe('2025年12月');
+    expect(settlementDateRangeLabel('2025-12-28', '2026-01-03', today)).toBe('12-28 ~ 01-03');
+    expect(settlementDateRangeLabel('2026-01-02', '', today)).toBe('01-02 起');
+  });
+
+  it('按磅单结算日期分组付款记录并汇总金额', () => {
+    const line = { day: '2026-12-01', kg: 1000, cents: 10000, amount: 10000 };
+    const base = {
+      name: '甲客户',
+      state: 'submitted',
+      remark: '',
+      reason: '',
+      changed: false,
+      proofs: [],
+      transfers: [],
+    };
+    const rows = [
+      {
+        ...base,
+        id: 1,
+        createdAt: '2026-12-17T02:00:00Z',
+        lines: [{ ...line, day: '2026-12-01' }],
+      },
+      {
+        ...base,
+        id: 2,
+        createdAt: '2026-12-16T02:00:00Z',
+        lines: [{ ...line, day: '2026-12-01' }],
+      },
+      {
+        ...base,
+        id: 3,
+        createdAt: '2026-12-17T02:00:00Z',
+        lines: [{ ...line, day: '2026-12-03', amount: 15000 }],
+      },
+      {
+        ...base,
+        id: 4,
+        createdAt: '2026-12-17T02:00:00Z',
+        lines: [
+          { ...line, day: '2026-12-01', amount: 5000 },
+          { ...line, day: '2026-12-03', amount: 5000 },
+        ],
+      },
+      {
+        ...base,
+        id: 5,
+        createdAt: '2026-12-02T02:00:00Z',
+        lines: [],
+      },
+    ] as unknown as Payment[];
+    const grouped = groupPaymentsByDay(rows);
+    expect(
+      grouped.map(
+        (g) => `${g.label}:${g.payments.map((p) => p.id).join(',')}:${g.totalAmount}`,
+      ),
+    ).toEqual([
+      '12月3日 周四:3:15000',
+      '12月1日 ~ 12月3日:4:10000',
+      '12月2日 周三:5:0',
+      '12月1日 周二:1,2:20000',
+    ]);
+    expect(paymentDayLabel('')).toBe('日期未知');
+  });
+
+  it('提取付款记录行展示字段', () => {
+    const payment = {
+      id: 8,
+      name: '甲客户',
+      state: 'submitted',
+      remark: '  已转账  ',
+      reason: '',
+      changed: false,
+      createdAt: '2026-12-17T02:00:00Z',
+      proofs: [{ id: 7, sortOrder: 0 }],
+      transfers: [],
+      lines: [
+        { day: '2026-12-15', kg: 1000, cents: 10000, amount: 10000 },
+        { day: '2026-12-16', kg: 2000, cents: 10000, amount: 20000 },
+      ],
+    } as unknown as Payment;
+    expect(paymentRecordView(payment)).toEqual({
+      totalAmount: 30000,
+      totalKg: 3000,
+      proofCount: 1,
+      createdDate: '2026-12-17',
+      dateLabel: '12-15 ~ 12-16',
+      priceLabel: '¥100.00/吨',
+      remarkText: '已转账',
+    });
   });
 
   it('按处理状态与定点凭证筛选付款记录', () => {
     const list = [
       { id: 1, state: 'submitted' },
-      { id: 2, state: 'review' },
+      { id: 2, state: 'confirmed' },
       { id: 3, state: 'paid' },
       { id: 4, state: 'returned' },
       { id: 5, state: 'withdrawn' },
     ] as Payment[];
     expect(filterPayments(list, 'all').map((p) => p.id)).toEqual([1, 2, 3, 4, 5]);
-    expect(filterPayments(list, 'todo').map((p) => p.id)).toEqual([1, 2]);
+    expect(filterPayments(list, 'todo').map((p) => p.id)).toEqual([1]);
     expect(filterPayments(list, 'submitted').map((p) => p.id)).toEqual([1]);
-    expect(filterPayments(list, 'review').map((p) => p.id)).toEqual([2]);
+    expect(filterPayments(list, 'confirmed').map((p) => p.id)).toEqual([2]);
+    expect(filterPayments(list, 'received').map((p) => p.id)).toEqual([2, 3]);
     expect(filterPayments(list, 'paid').map((p) => p.id)).toEqual([3]);
+    expect(filterPayments(list, 'returned').map((p) => p.id)).toEqual([4]);
     expect(filterPayments(list, 'closed').map((p) => p.id)).toEqual([4, 5]);
     expect(filterPayments(list, 'todo', 4).map((p) => p.id)).toEqual([4]);
   });

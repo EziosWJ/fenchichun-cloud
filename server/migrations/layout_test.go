@@ -79,6 +79,11 @@ func TestSchemaAndSeedResponsibilitiesStaySeparate(t *testing.T) {
 			if filepath.Base(name) == "00051_menu_button_type.sql" {
 				continue
 			}
+			// Grain settlement v2 backfills dg_proof, dg_payment state/confirm audit
+			// and dg_line booked flags from existing business rows; no seed data.
+			if filepath.Base(name) == "00053_grain_settlement_v2.sql" {
+				continue
+			}
 			if schemaDML.Match(contents) {
 				t.Errorf("schema migration %s contains seed-data DML", name)
 			}

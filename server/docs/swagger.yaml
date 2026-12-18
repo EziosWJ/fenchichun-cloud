@@ -1689,6 +1689,8 @@ definitions:
     properties:
       admin:
         type: boolean
+      confirm:
+        type: boolean
       customer:
         type: boolean
       finance:
@@ -1697,15 +1699,30 @@ definitions:
         type: boolean
       party:
         type: string
-      view:
-        type: boolean
+    type: object
+  settlement.AccountReceiptSummary:
+    properties:
+      account:
+        type: string
+      count:
+        type: integer
+      totalAmount:
+        type: integer
     type: object
   settlement.Binding:
     properties:
       account:
         type: string
+      lastLoginTime:
+        type: string
+      nickname:
+        type: string
       party:
         type: string
+      phone:
+        type: string
+      status:
+        type: integer
       userId:
         type: integer
       username:
@@ -1721,6 +1738,8 @@ definitions:
         type: integer
       day:
         type: string
+      days:
+        type: integer
       party:
         type: string
       paymentId:
@@ -1729,7 +1748,15 @@ definitions:
         items:
           type: integer
         type: array
+      proofs:
+        items:
+          items:
+            type: integer
+          type: array
+        type: array
       reason:
+        type: string
+      remark:
         type: string
       tickets:
         items:
@@ -1742,10 +1769,44 @@ definitions:
       userId:
         type: integer
     type: object
+  settlement.CreateCustomerAccountInput:
+    properties:
+      account:
+        type: string
+      nickname:
+        type: string
+      party:
+        type: string
+      password:
+        type: string
+      phone:
+        type: string
+      username:
+        type: string
+    type: object
+  settlement.CreateCustomerAccountResult:
+    properties:
+      account:
+        type: string
+      nickname:
+        type: string
+      party:
+        type: string
+      phone:
+        type: string
+      userId:
+        type: integer
+      username:
+        type: string
+    type: object
   settlement.Ledger:
     properties:
       access:
         $ref: '#/definitions/settlement.Access'
+      accounts:
+        items:
+          type: string
+        type: array
       bindings:
         items:
           $ref: '#/definitions/settlement.Binding'
@@ -1760,12 +1821,18 @@ definitions:
         items:
           $ref: '#/definitions/settlement.Payment'
         type: array
+      priceHistory:
+        items:
+          $ref: '#/definitions/settlement.PriceRecord'
+        type: array
       prices:
         items:
           $ref: '#/definitions/settlement.Price'
         type: array
       start:
         type: string
+      startInfo:
+        $ref: '#/definitions/settlement.StartInfo'
       summary:
         items:
           $ref: '#/definitions/settlement.Summary'
@@ -1774,8 +1841,18 @@ definitions:
         items:
           $ref: '#/definitions/settlement.Ticket'
         type: array
+      todoPaymentsCount:
+        type: integer
       total:
         $ref: '#/definitions/settlement.Summary'
+      unboundActiveParties:
+        items:
+          $ref: '#/definitions/settlement.UnboundParty'
+        type: array
+      unmergedTickets:
+        type: integer
+      unpricedCount:
+        type: integer
     type: object
   settlement.Message:
     properties:
@@ -1824,6 +1901,10 @@ definitions:
         type: string
       changed:
         type: boolean
+      confirmedAt:
+        type: string
+      confirmedByName:
+        type: string
       createdAt:
         type: string
       id:
@@ -1836,14 +1917,33 @@ definitions:
         type: string
       party:
         type: string
+      proofs:
+        items:
+          $ref: '#/definitions/settlement.ProofMeta'
+        type: array
       reason:
         type: string
+      remark:
+        type: string
       state:
+        type: string
+      submittedByName:
         type: string
       transfers:
         items:
           $ref: '#/definitions/settlement.Transfer'
         type: array
+    type: object
+  settlement.PaymentEvent:
+    properties:
+      action:
+        type: string
+      actorName:
+        type: string
+      createdAt:
+        type: string
+      reason:
+        type: string
     type: object
   settlement.Price:
     properties:
@@ -1852,6 +1952,106 @@ definitions:
       day:
         type: string
       party:
+        type: string
+    type: object
+  settlement.PriceHistoryPage:
+    properties:
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      records:
+        items:
+          $ref: '#/definitions/settlement.PriceRecord'
+        type: array
+      total:
+        type: integer
+    type: object
+  settlement.PriceRecord:
+    properties:
+      cents:
+        type: integer
+      createdAt:
+        type: string
+      createdBy:
+        type: string
+      day:
+        type: string
+      id:
+        type: integer
+      party:
+        type: string
+    type: object
+  settlement.ProofMeta:
+    properties:
+      id:
+        type: integer
+      sortOrder:
+        type: integer
+    type: object
+  settlement.ReceiptItem:
+    properties:
+      account:
+        type: string
+      amount:
+        type: integer
+      confirmedAt:
+        type: string
+      confirmedBy:
+        type: string
+      name:
+        type: string
+      party:
+        type: string
+      paymentId:
+        type: integer
+      received:
+        type: string
+      serial:
+        type: string
+      ticketCount:
+        type: integer
+      totalKg:
+        type: integer
+      transferId:
+        type: integer
+    type: object
+  settlement.ReceiptsResponse:
+    properties:
+      accounts:
+        items:
+          type: string
+        type: array
+      byAccount:
+        items:
+          $ref: '#/definitions/settlement.AccountReceiptSummary'
+        type: array
+      items:
+        items:
+          $ref: '#/definitions/settlement.ReceiptItem'
+        type: array
+      totalAmount:
+        type: integer
+      totalCount:
+        type: integer
+    type: object
+  settlement.StartInfo:
+    properties:
+      day:
+        type: string
+      maxDay:
+        type: string
+      openingCount:
+        type: integer
+      openingKg:
+        type: integer
+      startedAt:
+        type: string
+      startedBy:
+        type: string
+      updatedAt:
+        type: string
+      updatedBy:
         type: string
     type: object
   settlement.Summary:
@@ -1889,6 +2089,8 @@ definitions:
     properties:
       amount:
         type: integer
+      booked:
+        type: boolean
       cents:
         type: integer
       day:
@@ -1907,6 +2109,8 @@ definitions:
         type: string
       paymentId:
         type: integer
+      paymentState:
+        type: string
       plate:
         type: string
       site:
@@ -1930,6 +2134,17 @@ definitions:
         type: string
       serial:
         type: string
+    type: object
+  settlement.UnboundParty:
+    properties:
+      code:
+        type: string
+      lastDay:
+        type: string
+      name:
+        type: string
+      ticketCount:
+        type: integer
     type: object
   settlement.response:
     properties:
@@ -4552,7 +4767,165 @@ paths:
               type: object
       security:
       - BearerAuth: []
-      summary: 酒糟结算操作（绑定、启用、定价、申报、审核、下账）
+      summary: 酒糟结算操作（绑定、启用、调整启用日与期初、账期配置、定价、申报、撤回、收款确认、退回）
+      tags:
+      - 酒糟结算
+  /api/v1/grain-settlement/customer-accounts:
+    post:
+      parameters:
+      - description: 请求 UUID
+        in: header
+        name: Idempotency-Key
+        required: true
+        type: string
+      - description: 建号与绑定信息
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/settlement.CreateCustomerAccountInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/settlement.response'
+            - properties:
+                data:
+                  $ref: '#/definitions/settlement.CreateCustomerAccountResult'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 一步新建酒糟客户账号并绑定正式客户与收款账户（管理员专用）
+      tags:
+      - 酒糟结算
+  /api/v1/grain-settlement/exports/receipts:
+    get:
+      parameters:
+      - description: 到账起始日
+        in: query
+        name: from
+        type: string
+      - description: 到账截止日
+        in: query
+        name: to
+        type: string
+      - description: 正式客户编码
+        in: query
+        name: party
+        type: string
+      - description: 收款账户标识
+        in: query
+        name: account
+        type: string
+      - description: 银行流水号关键字
+        in: query
+        name: serial
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+      security:
+      - BearerAuth: []
+      summary: 导出酒糟实收银行流水 Excel（财务专用）
+      tags:
+      - 酒糟结算
+  /api/v1/grain-settlement/exports/statement:
+    get:
+      parameters:
+      - description: 正式客户编码
+        in: query
+        name: party
+        required: true
+        type: string
+      - description: 起始日
+        in: query
+        name: from
+        type: string
+      - description: 截止日
+        in: query
+        name: to
+        type: string
+      - description: 指定待付款磅单 ID 逗号分隔（为空时导出全部待付款磅单）
+        in: query
+        name: ticketIds
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+      security:
+      - BearerAuth: []
+      summary: 导出单客户酒糟对账单 Excel
+      tags:
+      - 酒糟结算
+  /api/v1/grain-settlement/exports/summary:
+    get:
+      parameters:
+      - description: 正式客户编码
+        in: query
+        name: party
+        type: string
+      - description: 起始日
+        in: query
+        name: from
+        type: string
+      - description: 截止日
+        in: query
+        name: to
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+      security:
+      - BearerAuth: []
+      summary: 导出酒糟客户账务汇总 Excel
+      tags:
+      - 酒糟结算
+  /api/v1/grain-settlement/exports/tickets:
+    get:
+      parameters:
+      - description: 正式客户编码
+        in: query
+        name: party
+        type: string
+      - description: 起始日
+        in: query
+        name: from
+        type: string
+      - description: 截止日
+        in: query
+        name: to
+        type: string
+      - description: 结算状态(unpriced/open/pending/paid)
+        in: query
+        name: state
+        type: string
+      - description: 仅导出逾期
+        in: query
+        name: overdue
+        type: boolean
+      - description: 厂区编码
+        in: query
+        name: site
+        type: string
+      - description: 车牌或磅单号关键字
+        in: query
+        name: keyword
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+      security:
+      - BearerAuth: []
+      summary: 导出酒糟结算磅单明细 Excel
       tags:
       - 酒糟结算
   /api/v1/grain-settlement/ledger:
@@ -4570,9 +4943,13 @@ paths:
         in: query
         name: party
         type: string
-      - description: 启用前历史磅单
+      - description: 期初候选历史磅单
         in: query
         name: history
+        type: boolean
+      - description: 启用时补入的期初磅单
+        in: query
+        name: opening
         type: boolean
       responses:
         "200":
@@ -4692,10 +5069,77 @@ paths:
       summary: 将当前身份全部分类可见消息标记为已读
       tags:
       - APP 消息
+  /api/v1/grain-settlement/payments/{id}/events:
+    get:
+      parameters:
+      - description: 付款凭证 ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/settlement.response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/settlement.PaymentEvent'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 查询付款凭证操作时间线
+      tags:
+      - 酒糟结算
+  /api/v1/grain-settlement/price-history:
+    get:
+      parameters:
+      - description: 正式客户编码
+        in: query
+        name: party
+        type: string
+      - description: 范围：all 全部、uniform 仅统一价、exclusive 仅专属价
+        in: query
+        name: scope
+        type: string
+      - description: 生效起始日
+        in: query
+        name: from
+        type: string
+      - description: 生效截止日
+        in: query
+        name: to
+        type: string
+      - description: 页码，默认 1
+        in: query
+        name: page
+        type: integer
+      - description: 每页条数，1-100，默认 20
+        in: query
+        name: pageSize
+        type: integer
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/settlement.response'
+            - properties:
+                data:
+                  $ref: '#/definitions/settlement.PriceHistoryPage'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 分页查询历史调价记录
+      tags:
+      - 酒糟结算
   /api/v1/grain-settlement/proofs/{id}:
     get:
       parameters:
-      - description: 转账记录 ID
+      - description: 凭证图片 ID
         in: path
         name: id
         required: true
@@ -4712,7 +5156,45 @@ paths:
               type: object
       security:
       - BearerAuth: []
-      summary: 查看本人或财务核对的付款截图
+      summary: 查看本人或审批/财务核对的付款凭证图片
+      tags:
+      - 酒糟结算
+  /api/v1/grain-settlement/receipts:
+    get:
+      parameters:
+      - description: 到账起始日
+        in: query
+        name: from
+        type: string
+      - description: 到账截止日
+        in: query
+        name: to
+        type: string
+      - description: 正式客户编码
+        in: query
+        name: party
+        type: string
+      - description: 收款账户标识
+        in: query
+        name: account
+        type: string
+      - description: 银行流水号关键字
+        in: query
+        name: serial
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/settlement.response'
+            - properties:
+                data:
+                  $ref: '#/definitions/settlement.ReceiptsResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 查询已确认到账的银行实收流水（财务专用）
       tags:
       - 酒糟结算
   /api/v1/granaries:

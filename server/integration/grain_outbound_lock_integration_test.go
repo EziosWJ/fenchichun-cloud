@@ -19,10 +19,6 @@ func TestPostgresGrainOutboundKeepsQRGenerationLockedWeights(t *testing.T) {
 	temporary := startMigratedPostgres(t)
 	database := openTemporaryDatabase(t, temporary.dsn)
 	defer database.Close()
-	var userID int64
-	if err := database.GORM.Raw(`SELECT id FROM sys_user ORDER BY id LIMIT 1`).Scan(&userID).Error; err != nil || userID == 0 {
-		t.Fatalf("seed user: %d %v", userID, err)
-	}
 	if err := database.GORM.Exec(`INSERT INTO wb_cloud_site (code,name,enabled) VALUES ('S1','测试厂',true) ON CONFLICT (code) DO NOTHING`).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -31,21 +27,12 @@ func TestPostgresGrainOutboundKeepsQRGenerationLockedWeights(t *testing.T) {
 	}
 	repo := grainoutbound.NewRepository(database.GORM)
 	ctx := context.Background()
-	account := grainoutbound.Account{UserID: userID, PartyCode: "P1", PartyName: "测试客户", Plate: "晋A12345", SiteCode: "S1", SiteName: "测试厂", ScaleCode: "WB01"}
-	if err := database.GORM.Exec(`INSERT INTO grain_outbound_account (user_id,party_code,plate,site_code,scale_code,enabled)
-		VALUES (?,?,?,?,?,true) ON CONFLICT (user_id) DO UPDATE SET plate=EXCLUDED.plate`,
-		account.UserID, account.PartyCode, account.Plate, account.SiteCode, account.ScaleCode).Error; err != nil {
-		t.Fatal(err)
-	}
-	admission, err := repo.Admission(ctx, account)
+	session, err := repo.CreateWebSession(ctx, "S1", "WB01", time.Hour, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.ClaimAdmission(ctx, admission.QRValue, "S1", "WB01"); err != nil {
-		t.Fatal(err)
-	}
 	firstAt := time.Now().UTC().Add(-2 * time.Minute).Truncate(time.Second)
-	weighing, err := repo.CreateFirstQR(ctx, account, "", 10000, firstAt)
+	weighing, err := repo.CreateWebFirstQR(ctx, session, "晋A12345", "P1", 10000, firstAt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,10 +59,7 @@ func TestPostgresGrainOutboundKeepsQRGenerationLockedWeights(t *testing.T) {
 	}
 
 	secondAt := firstAt.Add(time.Minute)
-	if _, err := repo.ClaimAdmission(ctx, admission.QRValue, "S1", "WB01"); err != nil {
-		t.Fatal(err)
-	}
-	secondWeighing, err := repo.CreateSecondQR(ctx, account, 32000, secondAt)
+	secondWeighing, err := repo.CreateWebSecondQR(ctx, session, "晋A12345", 32000, secondAt)
 	if err != nil {
 		t.Fatal(err)
 	}

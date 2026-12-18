@@ -18,10 +18,6 @@ func TestPostgresGrainOutboundExpiredFirstExposesPreviousFactoryTask(t *testing.
 	temporary := startMigratedPostgres(t)
 	database := openTemporaryDatabase(t, temporary.dsn)
 	defer database.Close()
-	var userID int64
-	if err := database.GORM.Raw(`SELECT id FROM sys_user ORDER BY id LIMIT 1`).Scan(&userID).Error; err != nil || userID == 0 {
-		t.Fatalf("seed user: %d %v", userID, err)
-	}
 	if err := database.GORM.Exec(`INSERT INTO wb_cloud_site (code,name,enabled) VALUES ('S1','测试厂',true) ON CONFLICT (code) DO NOTHING`).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -30,21 +26,12 @@ func TestPostgresGrainOutboundExpiredFirstExposesPreviousFactoryTask(t *testing.
 	}
 	repo := grainoutbound.NewRepository(database.GORM)
 	ctx := context.Background()
-	account := grainoutbound.Account{UserID: userID, PartyCode: "P1", PartyName: "测试客户", Plate: "晋A12345", SiteCode: "S1", SiteName: "测试厂", ScaleCode: "WB01"}
-	if err := database.GORM.Exec(`INSERT INTO grain_outbound_account (user_id,party_code,plate,site_code,scale_code,enabled)
-		VALUES (?,?,?,?,?,true) ON CONFLICT (user_id) DO UPDATE SET plate=EXCLUDED.plate`,
-		account.UserID, account.PartyCode, account.Plate, account.SiteCode, account.ScaleCode).Error; err != nil {
-		t.Fatal(err)
-	}
-	admission, err := repo.Admission(ctx, account)
+	session, err := repo.CreateWebSession(ctx, "S1", "WB01", time.Hour, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repo.ClaimAdmission(ctx, admission.QRValue, "S1", "WB01"); err != nil {
-		t.Fatal(err)
-	}
 	firstAt := time.Now().UTC().Truncate(time.Second)
-	first, err := repo.CreateFirstQR(ctx, account, "", 10000, firstAt)
+	first, err := repo.CreateWebFirstQR(ctx, session, "晋A12345", "P1", 10000, firstAt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,18 +49,22 @@ func TestPostgresGrainOutboundExpiredFirstExposesPreviousFactoryTask(t *testing.
 		time.Now().UTC().Add(-time.Hour), first.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	current, err := repo.Current(ctx, account)
+	active, err := repo.ActiveWebByPlate(ctx, "S1", "WB01", "晋A12345")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if current == nil || current.Status != "expired" || !strings.Contains(current.Message, "回磅有效期") {
-		t.Fatalf("expired current = %+v", current)
+	if active != nil {
+		t.Fatalf("expired weighing should no longer be active: %+v", active)
 	}
-
-	if _, err := repo.ClaimAdmission(ctx, admission.QRValue, "S1", "WB01"); err != nil {
+	expired, err := repo.WebWeighingByID(ctx, session.ID, "S1", "WB01", first.ID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := repo.CreateFirstQR(ctx, account, "", 13600, time.Now().UTC().Truncate(time.Second))
+	if expired == nil || expired.Status != "expired" || !strings.Contains(expired.Message, "回磅有效期") {
+		t.Fatalf("expired current = %+v", expired)
+	}
+
+	second, err := repo.CreateWebFirstQR(ctx, session, "晋A12345", "P1", 13600, time.Now().UTC().Truncate(time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}

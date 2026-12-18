@@ -158,7 +158,7 @@ func main() {
 		Granary:      granary.NewHandler(granary.NewService(granary.NewRepository(database.GORM))),
 		Laboratory:   laboratory.NewHandler(laboratory.NewService(laboratory.NewRepository(database.GORM))),
 		Weighbridge:  weighbridge.NewHandler(weighService),
-		Settlement:   settlement.New(database.GORM),
+		Settlement:   settlement.New(database.GORM).WithFingerprintKey(cfg.JWT.Secret),
 		Mobile:       mobile.New(database.GORM),
 		Outbound:     grainoutbound.NewHandler(database.GORM),
 		Patrol:       patrol.NewHandler(database.GORM).WithFileService(fileService),

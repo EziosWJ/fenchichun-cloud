@@ -112,7 +112,7 @@ export default function CustomerHome() {
             title="结算记录"
             icon={ReceiptText}
             color={c.moduleSite}
-            value={pendingPaymentCount > 0 ? `${pendingPaymentCount} 笔审核中` : undefined}
+            value={pendingPaymentCount > 0 ? `${pendingPaymentCount} 笔待确认` : undefined}
             onPress={openRecords}
           />
           <ActionRow title="我的磅单" icon={Scale} onPress={() => openBills('tickets', 'all')} />

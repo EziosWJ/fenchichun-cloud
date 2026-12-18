@@ -15,6 +15,7 @@ import {
   type SelectOption,
   StatusBadge,
 } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import {
   ConfirmDialog,
   EmptyState,
@@ -259,7 +260,7 @@ export default function FinanceCashierScreen() {
       <PageHeader
         title="出纳与实付流水"
         subtitle="出纳登记实付、退回修改，财务确认记账与红冲"
-        onBack={() => router.back()}
+        onBack={() => safeBack(router)}
       />
 
       {!activeReq ? (

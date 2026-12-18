@@ -1,25 +1,21 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Button, SegmentedControl, Separator, Text } from '@/components/ui';
+import { Button, SegmentedControl, Text } from '@/components/ui';
 import { PageHeader, ScreenScaffold } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
 import { useBeijingDayKey } from '@/features/weighbridge/time';
 import { filterPayments, type PaymentStateFilter } from './format';
 import { PaymentDetailSheet } from './PaymentDetailSheet';
-import { PaymentRow } from './Receipt';
-import {
-  SettlementFilterBar,
-  SettlementFilterSheet,
-  type SettlementFilters,
-} from './SettlementFilterSheet';
+import { PaymentRecordsList } from './PaymentRecordsList';
+import { SettlementFilterCard } from './SettlementFilterCard';
+import type { SettlementFilters } from './SettlementFilterSheet';
 import { useEmployeeSettlement } from './useEmployeeSettlement';
 
 const PAYMENT_FILTER_OPTIONS: { value: PaymentStateFilter; label: string }[] = [
-  { value: 'todo', label: '待处理' },
-  { value: 'submitted', label: '待审核' },
-  { value: 'review', label: '审核中' },
-  { value: 'paid', label: '已结清' },
+  { value: 'todo', label: '待确认' },
+  { value: 'received', label: '已收款' },
   { value: 'closed', label: '已退回/撤回' },
   { value: 'all', label: '全部' },
 ];
@@ -34,7 +30,6 @@ export default function SettlementRecordsScreen() {
     from: '',
     to: '',
   });
-  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [paymentFilter, setPaymentFilter] = useState<PaymentStateFilter>(
     params.pending === '1' ? 'todo' : 'all',
   );
@@ -62,12 +57,19 @@ export default function SettlementRecordsScreen() {
     }
   }
 
-  const { q, data, mutation, runCommand, disabled, isOffline, paymentCounts } =
-    useEmployeeSettlement(filters, (action) => {
-      if (action === 'confirm' || action === 'return') {
-        setSelectedPaymentId(null);
-      }
-    });
+  const { q, data, isOffline, paymentCounts } = useEmployeeSettlement(filters);
+
+  const redirectedPaymentIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      data?.access.confirm &&
+      selectedPaymentId !== null &&
+      redirectedPaymentIdRef.current !== selectedPaymentId
+    ) {
+      redirectedPaymentIdRef.current = selectedPaymentId;
+      router.replace(`/finance/grain-settlement-confirm/${selectedPaymentId}`);
+    }
+  }, [data?.access.confirm, selectedPaymentId, router]);
 
   const filteredPayments = useMemo(
     () => filterPayments(data?.payments ?? [], paymentFilter, focusPaymentId),
@@ -94,29 +96,27 @@ export default function SettlementRecordsScreen() {
       onRefresh={() => void q.refetch()}
       contentClassName="gap-3"
     >
-      <PageHeader title="酒糟结算记录" onBack={() => router.back()} />
+      <PageHeader title="酒糟结算记录" onBack={() => safeBack(router)} />
 
-      {isOffline ? <OfflineBanner message="当前离线，联网后才能审核或下账" /> : null}
+      {isOffline ? <OfflineBanner message="当前离线，联网后才能刷新记录" /> : null}
       {q.error ? <ErrorState message={q.error.message} onRetry={() => void q.refetch()} /> : null}
       {q.isPending ? <LoadingState /> : null}
 
       {data ? (
         <>
           {!data.start ? (
-            <View className="rounded-xl border border-warning-border bg-warning-subtle px-3.5 py-2.5">
+            <View className="rounded-xl border border-warning-border bg-warning-subtle px-4 py-3">
               <Text variant="body-sm" tone="warning">
                 财务尚未启用结算
               </Text>
             </View>
           ) : null}
 
-          <SettlementFilterBar
+          <SettlementFilterCard
             filters={filters}
             parties={data.parties}
-            showPartyFilter
             today={businessToday}
             onChange={applyFilters}
-            onOpenSheet={() => setFilterSheetOpen(true)}
           />
 
           {focusPaymentId > 0 ? (
@@ -131,41 +131,34 @@ export default function SettlementRecordsScreen() {
           ) : (
             <SegmentedControl
               scrollable
-              size="sm"
+              variant="brand"
+              size="lg"
               value={paymentFilter}
               onChange={(v) => {
                 setPaymentFilter(v);
                 setPaymentLimit(20);
               }}
-              options={PAYMENT_FILTER_OPTIONS.map((opt) => {
-                const count = paymentCounts[opt.value];
-                return {
-                  ...opt,
-                  badge:
-                    ['todo', 'submitted', 'review'].includes(opt.value) && count > 0
-                      ? count
-                      : undefined,
-                };
-              })}
+              options={PAYMENT_FILTER_OPTIONS.map((opt) => ({
+                ...opt,
+                badge: paymentCounts[opt.value],
+              }))}
             />
           )}
 
-          <View className="rounded-2xl border border-border bg-surface px-4">
-            {filteredPayments.length === 0 ? (
-              <EmptyState title="暂无付款记录" />
-            ) : (
-              filteredPayments.slice(0, paymentLimit).map((p, index) => (
-                <React.Fragment key={p.id}>
-                  {index > 0 ? <Separator /> : null}
-                  <PaymentRow
-                    payment={p}
-                    showPartyName
-                    onPress={() => setSelectedPaymentId(p.id)}
-                  />
-                </React.Fragment>
-              ))
-            )}
-          </View>
+          {filteredPayments.length === 0 ? (
+            <EmptyState title="暂无付款记录" />
+          ) : (
+            <PaymentRecordsList
+              payments={filteredPayments.slice(0, paymentLimit)}
+              onPressPayment={(payment) => {
+                if (data.access.confirm) {
+                  router.push(`/finance/grain-settlement-confirm/${payment.id}`);
+                } else {
+                  setSelectedPaymentId(payment.id);
+                }
+              }}
+            />
+          )}
 
           {filteredPayments.length > paymentLimit ? (
             <Button
@@ -175,24 +168,11 @@ export default function SettlementRecordsScreen() {
             />
           ) : null}
 
-          <SettlementFilterSheet
-            visible={filterSheetOpen}
-            values={filters}
-            parties={data.parties}
-            showPartyFilter
-            today={businessToday}
-            onApply={applyFilters}
-            onClose={() => setFilterSheetOpen(false)}
-          />
-
           <PaymentDetailSheet
-            visible={Boolean(selectedPayment)}
+            visible={Boolean(selectedPayment) && !data.access.confirm}
             payment={selectedPayment}
             access={data.access}
-            disabled={disabled}
-            submitting={mutation.isPending}
             onClose={() => setSelectedPaymentId(null)}
-            onExecute={(body) => void runCommand(body)}
           />
         </>
       ) : null}

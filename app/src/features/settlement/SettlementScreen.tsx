@@ -5,9 +5,20 @@ import { ChevronRight } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
 import { Button, SegmentedControl, Separator, Text } from '@/components/ui';
 import { PageHeader, ScreenScaffold, SectionHeader, StatusBadge } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
 import { useBeijingDayKey } from '@/features/weighbridge/time';
-import { groups, money, status, statusTone, tons } from './format';
+import {
+  groupCustomerTicketsByDate,
+  groupTicketsByMonth,
+  money,
+  monthDayLabel,
+  shortMonthDay,
+  status,
+  statusTone,
+  tons,
+} from './format';
+import type { Ticket } from './types';
 import { PaymentDetailSheet } from './PaymentDetailSheet';
 import {
   SettlementFilterBar,
@@ -41,6 +52,7 @@ export default function SettlementScreen() {
   );
   const [ticketLimit, setTicketLimit] = useState(30);
   const [selectedPaymentId, setSelectedPaymentId] = useState<number | null>(null);
+  const [detailParty, setDetailParty] = useState<string | null>(null);
 
   const paramKey = `${params.tab ?? ''}|${params.state ?? ''}|${params.party ?? ''}`;
   const [syncedParamKey, setSyncedParamKey] = useState(paramKey);
@@ -55,12 +67,7 @@ export default function SettlementScreen() {
     }
   }
 
-  const { q, data, mutation, runCommand, disabled, isOffline, ticketCounts } =
-    useEmployeeSettlement(filters, (action) => {
-      if (action === 'confirm' || action === 'return') {
-        setSelectedPaymentId(null);
-      }
-    });
+  const { q, data, isOffline, ticketCounts } = useEmployeeSettlement(filters);
 
   const filteredTickets = useMemo(() => {
     const list = data?.tickets ?? [];
@@ -68,7 +75,16 @@ export default function SettlementScreen() {
     return list.filter((t) => t.state === ticketFilter);
   }, [data?.tickets, ticketFilter]);
 
-  const groupedTickets = useMemo(() => groups(filteredTickets), [filteredTickets]);
+  const singleCustomer = Boolean(filters.party);
+  const slicedTickets = useMemo(
+    () => filteredTickets.slice(0, ticketLimit),
+    [filteredTickets, ticketLimit],
+  );
+  const groupedTickets = useMemo(() => groupTicketsByMonth(slicedTickets), [slicedTickets]);
+  const customerMonths = useMemo(
+    () => groupCustomerTicketsByDate(slicedTickets),
+    [slicedTickets],
+  );
 
   const selectedPayment = useMemo(
     () =>
@@ -81,6 +97,76 @@ export default function SettlementScreen() {
   const applyFilters = (next: SettlementFilters) => {
     setFilters(next);
     setTicketLimit(30);
+    setDetailParty((current) => (current && next.party === current ? current : null));
+  };
+
+  const openCustomerDetail = (party: string) => {
+    setFilters((prev) => ({ ...prev, party }));
+    setDetailParty(party);
+    setTicketLimit(30);
+    setTab('tickets');
+  };
+
+  const changeTab = (next: 'total' | 'tickets') => {
+    if (next === 'total' && detailParty !== null) {
+      setFilters((prev) => (prev.party === detailParty ? { ...prev, party: '' } : prev));
+      setDetailParty(null);
+    }
+    setTab(next);
+  };
+
+  const renderTicket = (t: Ticket, rowIndex: number, showUnitPrice = false) => {
+    const canOpenPayment = t.paymentId > 0;
+    const rowInner = (
+      <>
+        <View className="flex-row items-center justify-between gap-2">
+          <View className="flex-1 flex-row flex-wrap items-center gap-2">
+            <Text variant="body-strong" tabular>
+              {t.plate}
+            </Text>
+            <StatusBadge
+              label={`${status[t.state] ?? t.state}${t.overdue ? ' · 已逾期' : ''}`}
+              tone={statusTone(t.state, t.overdue)}
+            />
+          </View>
+          <View className="flex-row items-center gap-1">
+            {t.cents ? (
+              <Text variant="body-strong" tabular>
+                {money(t.amount)}
+              </Text>
+            ) : null}
+            {canOpenPayment ? <ChevronRight size={16} color={c.foregroundTertiary} /> : null}
+          </View>
+        </View>
+        <Text variant="caption" tone="secondary" tabular>
+          {t.site} / {t.number} · {tons(t.kg)}
+          {showUnitPrice && t.cents ? ` · ${money(t.cents)}/吨` : ''}
+        </Text>
+      </>
+    );
+
+    return (
+      <React.Fragment key={t.id}>
+        {rowIndex > 0 ? <Separator /> : null}
+        {canOpenPayment ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              if (data?.access.confirm) {
+                router.push(`/finance/grain-settlement-confirm/${t.paymentId}`);
+              } else {
+                setSelectedPaymentId(t.paymentId);
+              }
+            }}
+            className="gap-1 py-3 active:bg-surface-secondary"
+          >
+            {rowInner}
+          </Pressable>
+        ) : (
+          <View className="gap-1 py-3">{rowInner}</View>
+        )}
+      </React.Fragment>
+    );
   };
 
   return (
@@ -90,7 +176,7 @@ export default function SettlementScreen() {
       onRefresh={() => void q.refetch()}
       contentClassName="gap-3"
     >
-      <PageHeader title="酒糟账务汇总" onBack={() => router.back()} />
+      <PageHeader title="酒糟账务汇总" onBack={() => safeBack(router)} />
 
       {isOffline ? <OfflineBanner message="当前离线，联网后才能刷新或核对" /> : null}
       {q.error ? <ErrorState message={q.error.message} onRetry={() => void q.refetch()} /> : null}
@@ -108,7 +194,7 @@ export default function SettlementScreen() {
                 badge: (ticketCounts.open ?? 0) > 0 ? ticketCounts.open : undefined,
               },
             ]}
-            onChange={setTab}
+            onChange={changeTab}
           />
 
           {!data.start ? (
@@ -155,10 +241,7 @@ export default function SettlementScreen() {
                         {index > 0 ? <Separator /> : null}
                         <CustomerSummaryRow
                           summary={s}
-                          onPress={() => {
-                            applyFilters({ ...filters, party: s.party });
-                            setTab('tickets');
-                          }}
+                          onPress={() => openCustomerDetail(s.party)}
                         />
                       </React.Fragment>
                     ))
@@ -186,83 +269,101 @@ export default function SettlementScreen() {
                 })}
               />
 
-              <View className="overflow-hidden rounded-2xl border border-border bg-surface px-4">
-                {groupedTickets.length === 0 ? (
+              {slicedTickets.length === 0 ? (
+                <View className="overflow-hidden rounded-2xl border border-border bg-surface px-4">
                   <EmptyState title="暂无磅单" />
-                ) : (
-                  groupedTickets.slice(0, ticketLimit).map((batch, batchIndex) => {
-                    const first = batch[0];
-                    if (!first) return null;
-                    const batchKg = batch.reduce((n, t) => n + t.kg, 0);
-                    const batchAmount = batch.reduce((n, t) => n + t.amount, 0);
-                    return (
-                      <View key={[first.party, first.day, first.cents].join('/')}>
-                        {batchIndex > 0 ? <Separator /> : null}
-                        <View className="-mx-4 flex-row flex-wrap items-center justify-between gap-2 bg-surface-secondary px-4 py-2.5">
-                          <Text variant="caption" tone="secondary" className="font-medium">
-                            {first.name} · {first.day} ·{' '}
-                            {first.cents ? `${money(first.cents)}/吨` : '待定价'}
-                          </Text>
-                          <Text variant="caption" tone="secondary" tabular>
-                            {batch.length} 车 · {tons(batchKg)}
-                            {first.cents ? ` · ${money(batchAmount)}` : ''}
-                          </Text>
-                        </View>
-                        {batch.map((t, rowIndex) => {
-                          const canOpenPayment = t.paymentId > 0;
-                          const rowInner = (
-                            <>
-                              <View className="flex-row items-center justify-between gap-2">
-                                <View className="flex-1 flex-row flex-wrap items-center gap-2">
-                                  <Text variant="body-strong" tabular>
-                                    {t.plate}
-                                  </Text>
-                                  <StatusBadge
-                                    label={`${status[t.state] ?? t.state}${t.overdue ? ' · 已逾期' : ''}`}
-                                    tone={statusTone(t.state, t.overdue)}
-                                  />
-                                </View>
-                                <View className="flex-row items-center gap-1">
-                                  {t.cents ? (
-                                    <Text variant="body-strong" tabular>
-                                      {money(t.amount)}
-                                    </Text>
-                                  ) : null}
-                                  {canOpenPayment ? (
-                                    <ChevronRight size={16} color={c.foregroundTertiary} />
-                                  ) : null}
-                                </View>
-                              </View>
-                              <Text variant="caption" tone="secondary" tabular>
-                                {t.site} / {t.number} · {tons(t.kg)}
-                              </Text>
-                            </>
-                          );
-
-                          return (
-                            <React.Fragment key={t.id}>
-                              {rowIndex > 0 ? <Separator /> : null}
-                              {canOpenPayment ? (
-                                <Pressable
-                                  accessibilityRole="button"
-                                  onPress={() => setSelectedPaymentId(t.paymentId)}
-                                  className="gap-1 py-3 active:bg-surface-secondary"
-                                >
-                                  {rowInner}
-                                </Pressable>
-                              ) : (
-                                <View className="gap-1 py-3">{rowInner}</View>
-                              )}
-                            </React.Fragment>
-                          );
-                        })}
+                </View>
+              ) : singleCustomer ? (
+                <View className="gap-3">
+                  {customerMonths.map((month) => (
+                    <View
+                      key={month.month}
+                      className="overflow-hidden rounded-2xl border border-border bg-surface"
+                    >
+                      <View className="flex-row flex-wrap items-center justify-between gap-2 bg-surface-secondary px-4 py-2.5">
+                        <Text variant="body-sm" className="font-semibold">
+                          {month.label}
+                        </Text>
+                        <Text variant="caption" tone="secondary" tabular>
+                          {month.count} 车 · {tons(month.totalKg)}
+                          {month.totalAmount > 0 ? ` · ${money(month.totalAmount)}` : ''}
+                        </Text>
                       </View>
-                    );
-                  })
-                )}
-              </View>
 
-              {groupedTickets.length > ticketLimit ? (
+                      {month.days.map((day, dayIndex) => (
+                        <React.Fragment key={day.day}>
+                          {dayIndex > 0 ? <Separator /> : null}
+                          <View className="px-4 pb-2">
+                            <View className="my-3 flex-row flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-subtle px-3 py-2.5">
+                              <Text variant="body-sm" tone="brand" tabular className="font-semibold">
+                                {monthDayLabel(day.day)}
+                              </Text>
+                              <Text variant="caption" tone="secondary" tabular>
+                                {day.count} 车 · {tons(day.totalKg)}
+                                {day.totalAmount > 0 ? ` · ${money(day.totalAmount)}` : ''}
+                              </Text>
+                            </View>
+                            {day.tickets.map((t, rowIndex) => renderTicket(t, rowIndex, true))}
+                          </View>
+                        </React.Fragment>
+                      ))}
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <View className="overflow-hidden rounded-2xl border border-border bg-surface px-4">
+                  {groupedTickets.map((month, monthIndex) => (
+                    <View key={month.month}>
+                      {monthIndex > 0 ? <Separator /> : null}
+                      <View className="-mx-4 flex-row flex-wrap items-center justify-between gap-2 bg-surface-secondary px-4 py-2.5">
+                        <Text variant="body-sm" className="font-semibold">
+                          {month.label}
+                        </Text>
+                        <Text variant="caption" tone="secondary" tabular>
+                          {month.count} 车 · {tons(month.totalKg)}
+                          {month.totalAmount > 0 ? ` · ${money(month.totalAmount)}` : ''}
+                        </Text>
+                      </View>
+
+                      {month.parties.map((customer, customerIndex) => (
+                        <View key={customer.party}>
+                          {customerIndex > 0 ? <Separator /> : null}
+                          <View className="flex-row flex-wrap items-center justify-between gap-2 py-3">
+                            <Text variant="body-strong" numberOfLines={1} className="flex-1">
+                              {customer.name}
+                            </Text>
+                            <Text variant="caption" tone="secondary" tabular>
+                              {customer.count} 车 · {tons(customer.totalKg)}
+                              {customer.totalAmount > 0
+                                ? ` · ${money(customer.totalAmount)}`
+                                : ''}
+                            </Text>
+                          </View>
+
+                          {customer.batches.map((batch, batchIndex) => (
+                            <View key={`${batch.day}/${batch.cents}`}>
+                              {batchIndex > 0 ? <Separator /> : null}
+                              <View className="flex-row flex-wrap items-center justify-between gap-2 py-2">
+                                <Text variant="caption" tone="secondary" className="font-medium">
+                                  {shortMonthDay(batch.day)} ·{' '}
+                                  {batch.cents ? `${money(batch.cents)}/吨` : '待定价'}
+                                </Text>
+                                <Text variant="caption" tone="secondary" tabular>
+                                  {batch.tickets.length} 车 · {tons(batch.totalKg)}
+                                  {batch.cents ? ` · ${money(batch.totalAmount)}` : ''}
+                                </Text>
+                              </View>
+                              {batch.tickets.map((t, rowIndex) => renderTicket(t, rowIndex))}
+                            </View>
+                          ))}
+                        </View>
+                      ))}
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {filteredTickets.length > ticketLimit ? (
                 <Button
                   label="加载更多"
                   variant="secondary"
@@ -286,10 +387,7 @@ export default function SettlementScreen() {
             visible={Boolean(selectedPayment)}
             payment={selectedPayment}
             access={data.access}
-            disabled={disabled}
-            submitting={mutation.isPending}
             onClose={() => setSelectedPaymentId(null)}
-            onExecute={(body) => void runCommand(body)}
           />
         </>
       ) : null}

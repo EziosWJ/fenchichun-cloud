@@ -200,7 +200,7 @@ pnpm dev   # 默认 http://localhost:5173
 
 - 菜单、角色与前后端权限统一规格见[菜单功能和角色权限重新梳理规格](docs/requirements/rbac-menus-roles-spec.md)。
 - 移动 APP 产品化 V1 已定稿，待实施。见[实施规格与验收矩阵](docs/requirements/app-productization-spec.md)、[交互原型](docs/requirements/app-prototype/index.html)和[开发提示词](docs/requirements/app-prototype/implementation-prompt.md)。
-- 酒糟客户通过移动 APP 或其网页端办理[酒糟结算](docs/requirements/grain-settlement.md)，司机使用独立手机过磅网页。
+- 酒糟客户通过移动 APP 或其网页端办理[酒糟结算](docs/requirements/grain-settlement.md)，PC 管理后台功能规格见[酒糟结算 PC Web 规格](docs/requirements/grain-settlement-pc-spec.md)，司机使用独立手机过磅网页。
 
 - 过磅统计见 [多端一致性审查](docs/requirements/weighbridge-stats-audit.md) 和 [修订规格](docs/requirements/weighbridge-stats-spec.md)（待评审）。
 - 三端品牌资源与 Logo 展示见 [品牌资源规格](docs/requirements/branding-spec.md) 与 [素材维护与发布](branding/README.md)。

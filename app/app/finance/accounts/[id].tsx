@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Separator, Text } from '@/components/ui';
 import { PageHeader, ScreenScaffold, SectionHeader, StatusBadge } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
 import { fetchAccountTxns } from '@/features/finance/api';
 import { ACCOUNT_TYPE_LABELS, fmtDateTime, fmtMoney, TXN_TYPE_META } from '@/features/finance/format';
@@ -40,7 +41,7 @@ export default function AccountTxnsScreen() {
       <PageHeader
         title={params.name || `资金账户 #${accountId}`}
         subtitle={params.type ? ACCOUNT_TYPE_LABELS[params.type] ?? params.type : '账户收支流水'}
-        onBack={() => router.back()}
+        onBack={() => safeBack(router, '/finance/accounts')}
       />
 
       {params.balance ? (

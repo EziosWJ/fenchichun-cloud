@@ -25,72 +25,48 @@ func TestPostgresGrainOutboundScaleHoldExclusivity(t *testing.T) {
 	if err := database.GORM.Exec(`INSERT INTO wb_cloud_party (code,name,nature,is_customer) VALUES ('P1','测试客户','enterprise',true) ON CONFLICT (code) DO NOTHING`).Error; err != nil {
 		t.Fatal(err)
 	}
-	var users []int64
-	if err := database.GORM.Raw(`SELECT id FROM sys_user WHERE deleted=0 ORDER BY id LIMIT 2`).Scan(&users).Error; err != nil {
-		t.Fatal(err)
-	}
-	if len(users) < 2 {
-		t.Skip("need two seeded users")
-	}
 	repo := grainoutbound.NewRepository(database.GORM)
 	ctx := context.Background()
-	first := grainoutbound.Account{UserID: users[0], PartyCode: "P1", Plate: "晋A11111", SiteCode: "S1", ScaleCode: "WB01"}
-	second := grainoutbound.Account{UserID: users[1], PartyCode: "P1", Plate: "晋A22222", SiteCode: "S1", ScaleCode: "WB01"}
-	for _, account := range []grainoutbound.Account{first, second} {
-		if err := database.GORM.Exec(`INSERT INTO grain_outbound_account (user_id,party_code,plate,site_code,scale_code,enabled)
-			VALUES (?,?,?,?,?,true) ON CONFLICT (user_id) DO UPDATE SET plate=EXCLUDED.plate`,
-			account.UserID, account.PartyCode, account.Plate, account.SiteCode, account.ScaleCode).Error; err != nil {
-			t.Fatal(err)
-		}
+	firstSession, err := repo.CreateWebSession(ctx, "S1", "WB01", time.Hour, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondSession, err := repo.CreateWebSession(ctx, "S1", "WB01", time.Hour, "", "")
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	firstAdmission, err := repo.Admission(ctx, first)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.ClaimAdmission(ctx, firstAdmission.QRValue, "S1", "WB01"); err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now().UTC().Truncate(time.Second)
-	weighing, err := repo.CreateFirstQR(ctx, first, "", 10000, now)
+	weighing, err := repo.CreateWebFirstQR(ctx, firstSession, "晋A11111", "P1", 10000, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	hold, err := repo.HoldStatus(ctx, "S1", "WB01", first.UserID)
+	hold, err := repo.HoldStatusWeb(ctx, "S1", "WB01", "晋A11111", firstSession.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if hold == nil || !hold.Active || !hold.Mine || hold.Action != "first" {
 		t.Fatalf("first hold = %+v", hold)
 	}
-	if admission, err := repo.Admission(ctx, first); err != nil || admission.Admitted {
-		t.Fatalf("admission should be consumed: %+v %v", admission, err)
-	}
 
-	secondAdmission, err := repo.Admission(ctx, second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.ClaimAdmission(ctx, secondAdmission.QRValue, "S1", "WB01"); err != nil {
-		t.Fatal(err)
-	}
-	_, err = repo.CreateFirstQR(ctx, second, "", 11000, now.Add(time.Second))
+	_, err = repo.CreateWebFirstQR(ctx, secondSession, "晋A22222", "P1", 11000, now.Add(time.Second))
 	var busy *grainoutbound.ScaleBusyError
 	if !errors.As(err, &busy) {
-		t.Fatalf("second account must be blocked by the scale hold, got %v", err)
+		t.Fatalf("second truck must be blocked by the scale hold, got %v", err)
 	}
 
-	// 原地修改车牌并刷新首磅码：必须复用同一条 scale_hold（不释锁、不延长到期时间）
-	refreshed, err := repo.CreateFirstQR(ctx, first, "晋A99999", 99000, now.Add(2*time.Second))
+	// 同车牌（或未离开本车的首磅待扫态）在有效期内更新重量：必须复用同一条 scale_hold（不释锁、不延长到期时间）
+	// 且通过同车牌刷新称重值时，旧 token 失效、新 token 拿到最新锁重。
+	refreshed, err := repo.CreateWebFirstQR(ctx, firstSession, "晋A11111", "P1", 99000, now.Add(2*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if refreshed.Plate != "晋A99999" {
-		t.Fatalf("refresh must update plate in-place, got %q", refreshed.Plate)
+	if refreshed.Plate != "晋A11111" {
+		t.Fatalf("refresh must keep plate, got %q", refreshed.Plate)
 	}
-	holdAfterRefresh, err := repo.HoldStatus(ctx, "S1", "WB01", first.UserID)
+	holdAfterRefresh, err := repo.HoldStatusWeb(ctx, "S1", "WB01", "晋A11111", firstSession.ID)
 	if err != nil || holdAfterRefresh == nil || holdAfterRefresh.ID != hold.ID || holdAfterRefresh.Status != "held" {
-		t.Fatalf("in-place plate update must keep the same active hold: before=%+v after=%+v err=%v", hold, holdAfterRefresh, err)
+		t.Fatalf("in-place refresh must keep the same active hold: before=%+v after=%+v err=%v", hold, holdAfterRefresh, err)
 	}
 	if refreshed.FirstWeightMilliTonne != 99000 {
 		t.Fatalf("refresh must re-lock the latest weight, got %d", refreshed.FirstWeightMilliTonne)
@@ -106,10 +82,10 @@ func TestPostgresGrainOutboundScaleHoldExclusivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claim.FirstWeightMilliTonne != 99000 || claim.Status != "claimed" || claim.Plate != "晋A99999" {
+	if claim.FirstWeightMilliTonne != 99000 || claim.Status != "claimed" || claim.Plate != "晋A11111" {
 		t.Fatalf("claim = %+v", claim)
 	}
-	hold, err = repo.HoldStatus(ctx, "S1", "WB01", first.UserID)
+	hold, err = repo.HoldStatusWeb(ctx, "S1", "WB01", "晋A11111", firstSession.ID)
 	if err != nil || hold == nil || hold.Status != "claimed" || hold.ClaimExpired {
 		t.Fatalf("claimed hold = %+v %v", hold, err)
 	}
@@ -129,33 +105,33 @@ func TestPostgresGrainOutboundScaleHoldExclusivity(t *testing.T) {
 	if err := repo.ForceReleaseHold(ctx, "S1", "WB01", "主管强制释放", "测试主管"); err != nil {
 		t.Fatal(err)
 	}
-	current, err := repo.Current(ctx, first)
+	current, err := repo.WebWeighingByID(ctx, firstSession.ID, "S1", "WB01", weighing.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if current == nil || current.Status != "expired" {
 		t.Fatalf("forced release must expire the unscanned first weighing: %+v", current)
 	}
-	if hold, err := repo.HoldStatus(ctx, "S1", "WB01", first.UserID); err != nil || hold != nil {
+	if hold, err := repo.HoldStatusWeb(ctx, "S1", "WB01", "晋A11111", firstSession.ID); err != nil || hold != nil {
 		t.Fatalf("forced release must clear the hold: %+v %v", hold, err)
 	}
 
-	blocked, err := repo.CreateFirstQR(ctx, second, "", 11000, now.Add(3*time.Second))
+	blocked, err := repo.CreateWebFirstQR(ctx, secondSession, "晋A22222", "P1", 11000, now.Add(3*time.Second))
 	if err != nil {
-		t.Fatalf("second account should use the scale after release: %v", err)
+		t.Fatalf("second truck should use the scale after release: %v", err)
 	}
 	if err := database.GORM.Exec(`UPDATE grain_outbound_scale_hold SET expires_at=? WHERE weighing_id=? AND status='held'`,
 		now.Add(-time.Minute), blocked.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	expired, err := repo.Current(ctx, second)
+	if hold, err := repo.HoldStatusWeb(ctx, "S1", "WB01", "晋A22222", secondSession.ID); err != nil || hold != nil {
+		t.Fatalf("expired hold must be released: %+v %v", hold, err)
+	}
+	expired, err := repo.WebWeighingByID(ctx, secondSession.ID, "S1", "WB01", blocked.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if expired == nil || expired.Status != "expired" {
 		t.Fatalf("unscanned hold must expire the first weighing: %+v", expired)
-	}
-	if hold, err := repo.HoldStatus(ctx, "S1", "WB01", second.UserID); err != nil || hold != nil {
-		t.Fatalf("expired hold must be released: %+v %v", hold, err)
 	}
 }

@@ -12,6 +12,7 @@ import {
   SectionHeader,
   StatusBadge,
 } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import {
   ConfirmDialog,
   EmptyState,
@@ -201,7 +202,7 @@ export default function PaymentRequestDetailScreen() {
       <PageHeader
         title="付款申请详情"
         subtitle={req ? req.requestNo : '查看审批轨迹、实付流水与发票核销明细'}
-        onBack={() => router.back()}
+        onBack={() => safeBack(router, '/finance/requests')}
       />
 
       {detailQuery.isLoading ? (

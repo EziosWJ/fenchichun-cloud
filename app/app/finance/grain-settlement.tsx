@@ -3,7 +3,9 @@ import SettlementScreen from '@/features/settlement/SettlementScreen';
 import { useAuthStore } from '@/stores/auth';
 
 export default function SettlementRoute() {
-  const identity = useAuthStore((state) => state.user?.appIdentity);
+  const user = useAuthStore((state) => state.user);
+  const identity = user?.appIdentity;
+  const canConfirm = Boolean(user?.moduleIds?.includes('grain-settlement-confirm'));
   const params = useLocalSearchParams<{
     pending?: string;
     payment?: string;
@@ -12,9 +14,17 @@ export default function SettlementRoute() {
 
   if (identity === 'customer') {
     if (params.payment) {
-      return <Redirect href={`/(customer)/records?payment=${params.payment}`} />;
+      return <Redirect href={`/customer-payment-detail?id=${params.payment}`} />;
     }
     return <Redirect href="/(customer)/settle" />;
+  }
+
+  if (canConfirm && params.payment) {
+    return <Redirect href={`/finance/grain-settlement-confirm/${params.payment}`} />;
+  }
+
+  if (canConfirm && params.pending === '1') {
+    return <Redirect href="/finance/grain-settlement-confirm" />;
   }
 
   if (params.pending === '1' || params.payment) {

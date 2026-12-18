@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { ScreenScaffold, PageHeader } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { ActionRow } from '@/components/shared/ActionRow';
 import { Button, Text } from '@/components/ui';
 import { ErrorState, LoadingState } from '@/components/feedback';
@@ -23,7 +24,7 @@ export default function Queue() {
     <ScreenScaffold scroll onRefresh={() => void q.refetch()} refreshing={q.isRefetching}>
       <PageHeader
         title={queue === 'guard' ? '待出厂核验' : queue === 'lab' ? '待化验' : '待卸粮确认'}
-        onBack={() => router.back()}
+        onBack={() => safeBack(router)}
       />
       {!allowed ? (
         <Text>无访问权限</Text>

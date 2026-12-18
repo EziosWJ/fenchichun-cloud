@@ -16,6 +16,7 @@ import {
   SectionHeader,
   type SelectOption,
 } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner, toast } from '@/components/feedback';
 import { TriStateBadges } from '@/components/business';
 import {
@@ -148,7 +149,7 @@ export default function FinanceRequestsScreen() {
               ? '我的申请'
               : '付款申请'
         }
-        onBack={() => router.back()}
+        onBack={() => safeBack(router)}
         rightSlot={
           <Button
             size="sm"

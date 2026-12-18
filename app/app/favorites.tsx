@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, Text } from '@/components/ui';
 import { ScreenScaffold, PageHeader, SearchableSelect } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { LoadingState, ErrorState } from '@/components/feedback';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { useAuthStore } from '@/stores/auth';
@@ -25,7 +26,7 @@ export default function Favorites() {
         <Editor initial={q.data} />
       ) : (
         <>
-          <PageHeader title="管理常用应用" onBack={() => router.back()} />
+          <PageHeader title="管理常用应用" onBack={() => safeBack(router)} />
           {q.error ? (
             <ErrorState message={q.error.message} onRetry={() => void q.refetch()} />
           ) : (
@@ -54,14 +55,14 @@ function Editor({ initial }: { initial: Preferences }) {
     onSuccess: (data) => {
       if (useAuthStore.getState().sessionVersion !== version) return;
       client.setQueryData(preferencesKey(version), data);
-      router.back();
+      safeBack(router);
     },
   });
   return (
     <>
       <PageHeader
         title="管理常用应用"
-        onBack={() => router.back()}
+        onBack={() => safeBack(router)}
         rightSlot={
           <Button
             label="保存"

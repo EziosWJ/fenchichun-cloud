@@ -96,12 +96,12 @@ export function PricingView({
   }, [data.prices, party, day]);
 
   const handleConfirmSave = async () => {
-    setConfirmOpen(false);
     const ok = await onSavePrice({ party, day, cents: parsedCents });
     if (ok) {
       setSheetOpen(false);
       setPriceText('');
     }
+    setConfirmOpen(false);
   };
 
   return (
@@ -119,9 +119,29 @@ export function PricingView({
       ) : null}
 
       <View>
-        <SectionHeader
-          title="统一价"
-          action={
+        <SectionHeader title="统一价" />
+        <View className="rounded-2xl border border-border bg-surface p-4">
+          <View className="flex-row items-center justify-between gap-3">
+            <View className="min-w-0 flex-1 gap-1">
+              <Text variant="title-sm" tabular>
+                {effective.uniformCurrent
+                  ? `${money(effective.uniformCurrent.cents)}/吨`
+                  : '未设置'}
+              </Text>
+              <View className="flex-row flex-wrap items-center gap-2">
+                {effective.uniformCurrent ? (
+                  <Text variant="caption" tone="secondary" tabular>
+                    {effective.uniformCurrent.day} 起生效
+                  </Text>
+                ) : null}
+                {effective.uniformUpcoming ? (
+                  <StatusBadge
+                    label={`${effective.uniformUpcoming.day} 起 ${money(effective.uniformUpcoming.cents)}/吨`}
+                    tone="info"
+                  />
+                ) : null}
+              </View>
+            </View>
             <Button
               size="sm"
               variant="secondary"
@@ -129,27 +149,7 @@ export function PricingView({
               disabled={disabled}
               onPress={() => openEditor('')}
             />
-          }
-        />
-        <View className="gap-1.5 rounded-2xl border border-border bg-surface p-4">
-          <View className="flex-row flex-wrap items-center justify-between gap-2">
-            <Text variant="title-sm" tabular>
-              {effective.uniformCurrent
-                ? `${money(effective.uniformCurrent.cents)}/吨`
-                : '未设置'}
-            </Text>
-            {effective.uniformUpcoming ? (
-              <StatusBadge
-                label={`${effective.uniformUpcoming.day} 起 ${money(effective.uniformUpcoming.cents)}/吨`}
-                tone="info"
-              />
-            ) : null}
           </View>
-          {effective.uniformCurrent ? (
-            <Text variant="caption" tone="secondary" tabular>
-              {effective.uniformCurrent.day} 起生效
-            </Text>
-          ) : null}
         </View>
       </View>
 

@@ -149,8 +149,8 @@ func TestPostgresRBACRedesignMigrationAndUpgrade(t *testing.T) {
 	for _, row := range typeCounts {
 		counts[row.MenuType] = row.Total
 	}
-	if counts["DIR"] != 7 || counts["MENU"] != 50 || counts["BUTTON"] != 14 {
-		t.Fatalf("menu counts = %+v, want DIR=7 MENU=50 BUTTON=14", counts)
+	if counts["DIR"] != 8 || counts["MENU"] != 56 || counts["BUTTON"] != 15 {
+		t.Fatalf("menu counts = %+v, want DIR=8 MENU=56 BUTTON=15", counts)
 	}
 
 	var topDirs []string
@@ -160,7 +160,7 @@ func TestPostgresRBACRedesignMigrationAndUpgrade(t *testing.T) {
 		Pluck("permission_code", &topDirs).Error; err != nil {
 		t.Fatal(err)
 	}
-	wantTopDirs := []string{"system", "ops", "grain-intake", "weighbridge", "finance", "patrol", "weighbridge:analytics"}
+	wantTopDirs := []string{"system", "ops", "grain-intake", "weighbridge", "finance", "grain-settlement", "patrol", "weighbridge:analytics"}
 	if strings.Join(topDirs, ",") != strings.Join(wantTopDirs, ",") {
 		t.Fatalf("top DIR order = %v, want %v", topDirs, wantTopDirs)
 	}
@@ -405,5 +405,125 @@ func TestPostgresRBACRedesignAuthorizationContract(t *testing.T) {
 	}
 	if res := serveJSON(router, http.MethodGet, fmt.Sprintf("/api/v1/system/file/%d/view", uploadedPatrol.ID), "", adminToken); res.Code != http.StatusOK || res.Body.String() != "patrol" {
 		t.Fatalf("ADMIN GET patrol file view = %d %q", res.Code, res.Body.String())
+	}
+
+	// 11. Grain settlement 7-menu split for GM and FINANCE
+	rolePerms := func(code string) []string {
+		var perms []string
+		if err := db.GORM.Table("sys_role_menu rm").
+			Joins("JOIN sys_role r ON r.id = rm.role_id AND r.deleted = 0").
+			Joins("JOIN sys_menu m ON m.id = rm.menu_id AND m.deleted = 0 AND m.status = 1").
+			Where("r.role_code = ? AND m.permission_code LIKE 'grain-settlement%'", code).
+			Order("m.permission_code ASC").
+			Pluck("m.permission_code", &perms).Error; err != nil {
+			t.Fatal(err)
+		}
+		return perms
+	}
+	wantGM := []string{
+		"grain-settlement",
+		"grain-settlement:confirm",
+		"grain-settlement:payments",
+		"grain-settlement:price",
+		"grain-settlement:prices",
+		"grain-settlement:summary",
+		"grain-settlement:tickets",
+	}
+	if got := rolePerms("GM"); strings.Join(got, ",") != strings.Join(wantGM, ",") {
+		t.Fatalf("GM settlement perms = %v, want %v", got, wantGM)
+	}
+	wantFinance := []string{
+		"grain-settlement",
+		"grain-settlement:audit",
+		"grain-settlement:opening",
+		"grain-settlement:payments",
+		"grain-settlement:prices",
+		"grain-settlement:receipts",
+		"grain-settlement:summary",
+		"grain-settlement:tickets",
+	}
+	if got := rolePerms("FINANCE"); strings.Join(got, ",") != strings.Join(wantFinance, ",") {
+		t.Fatalf("FINANCE settlement perms = %v, want %v", got, wantFinance)
+	}
+}
+
+func TestPostgresGrainSettlement00045DisabledAndDown(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("Docker is required for PostgreSQL integration tests")
+	}
+
+	temporary := startPostgres(t)
+	db := openTemporaryDatabase(t, temporary.dsn)
+	defer func() { _ = db.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	migrations := filepath.Join(projectRoot(t), "migrations")
+	if err := goose.SetDialect("postgres"); err != nil {
+		t.Fatal(err)
+	}
+
+	goose.SetTableName("goose_schema_db_version")
+	if err := goose.UpToContext(ctx, db.SQL, filepath.Join(migrations, "schema"), 51); err != nil {
+		t.Fatal(err)
+	}
+	goose.SetTableName("goose_seed_db_version")
+	if err := goose.UpToContext(ctx, db.SQL, filepath.Join(migrations, "seed"), 44); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate admin having disabled audit & bind buttons before 00045 runs.
+	for _, code := range []string{"grain-settlement:audit", "grain-settlement:bind"} {
+		if err := db.GORM.Table("sys_menu").Where("permission_code = ?", code).Update("status", 0).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := goose.UpToContext(ctx, db.SQL, filepath.Join(migrations, "seed"), 45); err != nil {
+		t.Fatal(err)
+	}
+
+	var derivedDisabledCount int64
+	if err := db.GORM.Table("sys_role_menu rm").
+		Joins("JOIN sys_role r ON r.id = rm.role_id AND r.deleted = 0").
+		Joins("JOIN sys_menu m ON m.id = rm.menu_id AND m.deleted = 0").
+		Where("r.role_code = 'FINANCE' AND m.permission_code IN ?", []string{"grain-settlement:receipts", "grain-settlement:opening"}).
+		Count(&derivedDisabledCount).Error; err != nil || derivedDisabledCount != 0 {
+		t.Fatalf("disabled audit derived receipts/opening = %d err=%v", derivedDisabledCount, err)
+	}
+
+	// Re-enable buttons, create a child-only custom role, test Down backfill + idempotent Up.
+	for _, code := range []string{"grain-settlement:audit", "grain-settlement:bind"} {
+		if err := db.GORM.Table("sys_menu").Where("permission_code = ?", code).Update("status", 1).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.SQL.ExecContext(ctx, `
+		INSERT INTO sys_role(id, role_name, role_code, status, sort_order, is_builtin, deleted)
+		VALUES (9305, '仅看价格', 'CHILD_PRICES_ONLY', 1, 99, 0, 0);
+		INSERT INTO sys_role_menu(role_id, menu_id)
+		SELECT 9305, id FROM sys_menu WHERE permission_code = 'grain-settlement:prices' AND deleted = 0;
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	goose.SetTableName("goose_seed_db_version")
+	if err := goose.DownToContext(ctx, db.SQL, filepath.Join(migrations, "seed"), 44); err != nil {
+		t.Fatal(err)
+	}
+
+	var backfilled int64
+	if err := db.GORM.Table("sys_role_menu rm").
+		Joins("JOIN sys_menu m ON m.id = rm.menu_id AND m.deleted = 0").
+		Where("rm.role_id = 9305 AND m.permission_code = 'grain-settlement'").
+		Count(&backfilled).Error; err != nil || backfilled != 1 {
+		t.Fatalf("expected CHILD_PRICES_ONLY backfilled to grain-settlement on Down, got %d err=%v", backfilled, err)
+	}
+
+	if err := goose.UpToContext(ctx, db.SQL, filepath.Join(migrations, "seed"), 45); err != nil {
+		t.Fatal(err)
+	}
+	if err := goose.UpToContext(ctx, db.SQL, filepath.Join(migrations, "seed"), 45); err != nil {
+		t.Fatal(err)
 	}
 }

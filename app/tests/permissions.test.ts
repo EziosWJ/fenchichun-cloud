@@ -56,6 +56,7 @@ describe('services/permissions & workspace modules', () => {
 
     const gmUser = makeUser(['GM']);
     expect(defaultFavorites(gmUser).map((m) => m.id)).toContain('finance-approvals');
+    expect(defaultFavorites(gmUser).map((m) => m.id)).toContain('grain-settlement-confirm');
     expect(
       resolvePreferences(gmUser, {
         moduleIds: ['grain-settlement-pricing'],
@@ -74,12 +75,19 @@ describe('services/permissions & workspace modules', () => {
 
   it('uses one catalog for search, routes, and saved or default favorites', () => {
     const admin = makeUser(['ADMIN']);
-    expect(APP_MODULES).toHaveLength(17);
+    expect(APP_MODULES).toHaveLength(18);
     for (const mod of APP_MODULES) {
       expect(canOpenPath(mod.route.slice(1), [mod.id])).toBe(true);
       expect(canOpenPath(mod.route.slice(1), [])).toBe(false);
       expect(getGroupedAccessibleModules(admin, mod.subtitle)[0]?.modules).toContain(mod);
     }
+    expect(canOpenPath('finance/grain-settlement-confirm/123', ['grain-settlement-confirm'])).toBe(
+      true,
+    );
+    expect(canOpenPath('finance/grain-settlement-confirm/123', ['grain-settlement'])).toBe(false);
+    expect(getGroupedAccessibleModules(admin, '收款确认')[0]?.modules[0]?.id).toBe(
+      'grain-settlement-confirm',
+    );
     expect(getGroupedAccessibleModules(admin, '酒糟结算单')[0]?.modules[0]?.id).toBe(
       'grain-settlement-form',
     );

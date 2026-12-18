@@ -11,6 +11,7 @@ import {
   ScreenScaffold,
   SearchBar,
 } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { EmptyState, ErrorState, OfflineBanner } from '@/components/feedback';
 import {
   fetchWeighbridgeMaterials,
@@ -548,7 +549,7 @@ export default function WeighbridgeRecordsScreen() {
       onRefresh={() => void refetchTickets()}
       banner={isOffline ? <OfflineBanner /> : null}
     >
-      <PageHeader title="过磅单查询" onBack={() => router.back()} />
+      <PageHeader title="过磅单查询" onBack={() => safeBack(router)} />
 
       <SegmentedControl
         options={PERIOD_MODES}

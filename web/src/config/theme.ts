@@ -31,6 +31,16 @@ export interface AppPalette {
   colorFillQuaternary: string;
   colorPrimaryBg: string;
   colorPrimaryBorder: string;
+  colorSuccess: string;
+  colorSuccessBg: string;
+  colorSuccessBgHover: string;
+  colorSuccessBorder: string;
+  colorSuccessBorderHover: string;
+  colorSuccessHover: string;
+  colorSuccessActive: string;
+  colorSuccessText: string;
+  colorSuccessTextHover: string;
+  colorSuccessTextActive: string;
   brandText: string;
   brandTextHover: string;
   surfaceMuted: string;
@@ -74,6 +84,16 @@ export const appPalette: Record<ThemeMode, AppPalette> = Object.freeze({
     colorFillQuaternary: '#f3eee8',
     colorPrimaryBg: '#faf0ed',
     colorPrimaryBorder: '#e4bfb7',
+    colorSuccess: '#1d784a',
+    colorSuccessBg: '#eaf6ef',
+    colorSuccessBgHover: '#dff1e7',
+    colorSuccessBorder: '#b7e0c9',
+    colorSuccessBorderHover: '#86c7a4',
+    colorSuccessHover: '#2b8f5c',
+    colorSuccessActive: '#165e39',
+    colorSuccessText: '#1d784a',
+    colorSuccessTextHover: '#2b8f5c',
+    colorSuccessTextActive: '#165e39',
     brandText: '#8b2e20',
     brandTextHover: '#742418',
     surfaceMuted: '#faf8f5',
@@ -110,6 +130,16 @@ export const appPalette: Record<ThemeMode, AppPalette> = Object.freeze({
     colorFillQuaternary: '#241f1b',
     colorPrimaryBg: '#331c18',
     colorPrimaryBorder: '#69342b',
+    colorSuccess: '#60cc99',
+    colorSuccessBg: '#182b22',
+    colorSuccessBgHover: '#20392d',
+    colorSuccessBorder: '#2e5744',
+    colorSuccessBorderHover: '#3f765c',
+    colorSuccessHover: '#6dc79c',
+    colorSuccessActive: '#3d996e',
+    colorSuccessText: '#55b085',
+    colorSuccessTextHover: '#6dc79c',
+    colorSuccessTextActive: '#3d996e',
     brandText: '#f0a193',
     brandTextHover: '#f7beb3',
     surfaceMuted: '#211c18',
@@ -188,7 +218,16 @@ export function createAppTheme(mode: ThemeMode, reducedMotion = false): ThemeCon
       colorFillQuaternary: palette.colorFillQuaternary,
       colorPrimaryBg: palette.colorPrimaryBg,
       colorPrimaryBorder: palette.colorPrimaryBorder,
-      colorSuccess: dark ? '#49a078' : '#2a7b56',
+      colorSuccess: palette.colorSuccess,
+      colorSuccessBg: palette.colorSuccessBg,
+      colorSuccessBgHover: palette.colorSuccessBgHover,
+      colorSuccessBorder: palette.colorSuccessBorder,
+      colorSuccessBorderHover: palette.colorSuccessBorderHover,
+      colorSuccessHover: palette.colorSuccessHover,
+      colorSuccessActive: palette.colorSuccessActive,
+      colorSuccessText: palette.colorSuccessText,
+      colorSuccessTextHover: palette.colorSuccessTextHover,
+      colorSuccessTextActive: palette.colorSuccessTextActive,
       colorWarning: dark ? '#e09a3c' : '#c97a16',
       colorError: dark ? '#e05d53' : '#b8372e',
       borderRadius: 10,

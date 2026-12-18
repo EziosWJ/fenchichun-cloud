@@ -6,6 +6,7 @@ import { ChevronRight } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
 import { Separator, Text } from '@/components/ui';
 import { PageHeader, ScreenScaffold, SectionHeader, StatusBadge } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
 import { fetchUnbilledReport } from '@/features/finance/api';
 import { fmtMoney } from '@/features/finance/format';
@@ -36,7 +37,7 @@ export default function FinanceUnbilledScreen() {
       <PageHeader
         title="往来欠票明细"
         subtitle="按往来方统计已实付但尚未回票的金额"
-        onBack={() => router.back()}
+        onBack={() => safeBack(router, '/finance/dashboard')}
       />
 
       {query.isLoading ? (

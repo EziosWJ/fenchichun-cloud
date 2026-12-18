@@ -47,20 +47,15 @@ export function useEmployeeSettlement(
       await Promise.all([
         q.refetch(),
         queryClient.invalidateQueries({ queryKey: ['messages'] }),
+        queryClient.invalidateQueries({ queryKey: ['workspace'] }),
       ]);
       if (!current()) return false;
 
       const action = typeof body.action === 'string' ? body.action : '';
       onSuccess?.(action);
       switch (action) {
-        case 'review':
-          toast.success('已进入审核');
-          break;
-        case 'reverse':
-          toast.success('已撤销下账，恢复审核中');
-          break;
         case 'confirm':
-          toast.success('已确认到账并下账');
+          toast.success('已确认收款');
           break;
         case 'return':
           toast.success('已退回付款凭证');
@@ -103,18 +98,31 @@ export function useEmployeeSettlement(
   }, [data?.tickets]);
 
   const paymentCounts = useMemo(() => {
-    const counts = { all: 0, todo: 0, submitted: 0, review: 0, paid: 0, closed: 0 };
+    const counts = {
+      all: 0,
+      todo: 0,
+      submitted: 0,
+      confirmed: 0,
+      received: 0,
+      paid: 0,
+      closed: 0,
+      returned: 0,
+    };
     for (const p of data?.payments ?? []) {
       counts.all += 1;
       if (p.state === 'submitted') {
         counts.submitted += 1;
         counts.todo += 1;
-      } else if (p.state === 'review') {
-        counts.review += 1;
-        counts.todo += 1;
+      } else if (p.state === 'confirmed') {
+        counts.confirmed += 1;
+        counts.received += 1;
       } else if (p.state === 'paid') {
         counts.paid += 1;
-      } else if (p.state === 'returned' || p.state === 'withdrawn') {
+        counts.received += 1;
+      } else if (p.state === 'returned') {
+        counts.returned += 1;
+        counts.closed += 1;
+      } else if (p.state === 'withdrawn') {
         counts.closed += 1;
       }
     }

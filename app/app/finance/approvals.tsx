@@ -6,6 +6,7 @@ import { ChevronRight } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
 import { Button, Input, SegmentedControl, type SegmentedOption, Separator, Text } from '@/components/ui';
 import { PageHeader, ScreenScaffold, StatusBadge } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner, toast } from '@/components/feedback';
 import { ApprovalRiskCard } from '@/components/business';
 import {
@@ -91,7 +92,7 @@ export default function FinanceApprovalsScreen() {
       <PageHeader
         title="审批中心"
         subtitle="支持快捷风控审批，点击任意单据可下钻查看完整详情"
-        onBack={() => router.back()}
+        onBack={() => safeBack(router)}
       />
 
       <SegmentedControl

@@ -128,7 +128,7 @@ export default function CustomerBills() {
   const total = data?.total;
 
   if (Number(params.payment) > 0) {
-    return <Redirect href={`/(customer)/records?payment=${params.payment}`} />;
+    return <Redirect href={`/customer-payment-detail?id=${Number(params.payment)}`} />;
   }
   if (params.view === 'payments') {
     return <Redirect href="/(customer)/records" />;
@@ -268,11 +268,10 @@ export default function CustomerBills() {
                                 params: { visit: String(Date.now()) },
                               });
                             } else if (t.paymentId > 0) {
-                              router.navigate({
-                                pathname: '/(customer)/records',
+                              router.push({
+                                pathname: '/customer-payment-detail',
                                 params: {
-                                  payment: String(t.paymentId),
-                                  visit: String(Date.now()),
+                                  id: String(t.paymentId),
                                 },
                               });
                             }

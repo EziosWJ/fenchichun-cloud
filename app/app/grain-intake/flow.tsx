@@ -12,6 +12,7 @@ import {
   SectionHeader,
   StatusBadge,
 } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
 import { fmtDateTime } from '@/features/finance/format';
 import {
@@ -119,7 +120,7 @@ export default function GrainIntakeFlowScreen() {
     >
       <PageHeader
         title="原粮入厂流转"
-        onBack={() => router.back()}
+        onBack={() => safeBack(router)}
         rightSlot={
           canCreateTrip ? (
             <Button

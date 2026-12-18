@@ -5,6 +5,7 @@ import { Bell, Mail, ShieldCheck, ReceiptText } from 'lucide-react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Text, SegmentedControl } from '@/components/ui';
 import { ScreenScaffold, PageHeader, BottomSheetModal } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { ActionRow } from '@/components/shared/ActionRow';
 import { ErrorState, LoadingState, OfflineBanner, toast } from '@/components/feedback';
 import { useThemeColors } from '@/design-system';
@@ -157,7 +158,9 @@ export function Messages() {
           (match[1] === 'ticket' ? data.tickets : data.payments)?.some((t) => t.id === Number(match[2]))
         )
           return (
-            (match[1] === 'payment' ? '/(customer)/records?payment=' : '/customer-bills?ticket=') +
+            (match[1] === 'payment'
+              ? '/customer-payment-detail?id='
+              : '/customer-bills?ticket=') +
             match[2] +
             '&visit=' +
             Date.now()
@@ -199,7 +202,7 @@ export function Messages() {
     >
       <PageHeader
         title="消息中心"
-        onBack={() => router.back()}
+        onBack={() => safeBack(router)}
         rightSlot={
           <Button
             variant="ghost"

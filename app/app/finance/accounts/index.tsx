@@ -6,6 +6,7 @@ import { ChevronRight } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
 import { SegmentedControl, type SegmentedOption, Separator, Text } from '@/components/ui';
 import { PageHeader, ScreenScaffold, StatusBadge } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
 import { fetchBankAccounts } from '@/features/finance/api';
 import { ACCOUNT_TYPE_LABELS, fmtMoney } from '@/features/finance/format';
@@ -43,7 +44,7 @@ export default function FinanceAccountsScreen() {
       <PageHeader
         title="资金账户"
         subtitle="点击任意账户查看收支明细流水"
-        onBack={() => router.back()}
+        onBack={() => safeBack(router, '/finance/dashboard')}
       />
 
       <SegmentedControl

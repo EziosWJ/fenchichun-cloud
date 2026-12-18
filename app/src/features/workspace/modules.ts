@@ -81,6 +81,14 @@ export const APP_MODULES = [
     route: '/weighbridge/records',
   },
   {
+    id: 'grain-settlement-confirm',
+    domain: 'business',
+    title: '收款确认',
+    subtitle: '核对客户付款凭证并确认收款或退回',
+    iconName: 'BadgeCheck',
+    route: '/finance/grain-settlement-confirm',
+  },
+  {
     id: 'grain-settlement-form',
     domain: 'business',
     title: '酒糟结算单',
@@ -92,7 +100,7 @@ export const APP_MODULES = [
     id: 'grain-settlement-records',
     domain: 'business',
     title: '酒糟结算记录',
-    subtitle: '查看酒糟付款凭证列表、审核到账流水与退回撤销',
+    subtitle: '查看酒糟付款凭证列表与收款状态',
     iconName: 'ReceiptText',
     route: '/finance/grain-settlement-records',
   },
@@ -173,9 +181,10 @@ const priorities: Record<string, ModuleId[]> = {
   ADMIN: ['finance-approvals', 'finance-requests', 'grain-intake-store', 'weighbridge-records'],
   GM: [
     'finance-approvals',
+    'grain-settlement-confirm',
     'finance-dashboard',
-    'finance-requests',
     'grain-settlement-pricing',
+    'finance-requests',
     'weighbridge-records',
   ],
   FINANCE: [
@@ -238,6 +247,7 @@ export function moduleForPath(path: string, moduleIds: string[]): ModuleId | und
     'finance/accounts/index': ['finance-dashboard'],
     'finance/accounts/[id]': ['finance-dashboard'],
     'finance/unbilled': ['finance-dashboard'],
+    'finance/grain-settlement-confirm/[id]': ['grain-settlement-confirm'],
     'grain-intake/register': ['grain-intake-store'],
     'grain-intake/trips/[id]': ['grain-intake-store', 'grain-intake-lab'],
   };

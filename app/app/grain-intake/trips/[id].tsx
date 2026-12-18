@@ -12,6 +12,7 @@ import {
   SectionHeader,
   StatusBadge,
 } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import {
   ConfirmDialog,
   EmptyState,
@@ -219,7 +220,7 @@ export default function GrainTripDetailScreen() {
       <PageHeader
         title="流转单详情"
         subtitle={trip ? trip.number : '化验、磅单、出门证与操作时间线'}
-        onBack={() => router.back()}
+        onBack={() => safeBack(router, '/grain-intake/flow')}
       />
 
       {query.isLoading ? (

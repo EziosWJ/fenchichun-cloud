@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { theme as antdTheme } from 'antd';
 import { appConfig } from '../../src/config/app.config';
 import tokensCss from '../../src/styles/tokens.css?raw';
 import {
@@ -127,6 +128,22 @@ describe('theme contrast', () => {
       }
       expect(contrastRatio(palette.brandText, palette.colorPrimaryBg)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(palette.tableHeaderColor, palette.tableHeaderBg)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('resolves explicit success background and border tokens with AA contrast in Ant Design', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const palette = appPalette[mode];
+      const resolved = antdTheme.getDesignToken(createAppTheme(mode));
+      expect(resolved.colorSuccessBg).toBe(palette.colorSuccessBg);
+      expect(resolved.colorSuccessBgHover).toBe(palette.colorSuccessBgHover);
+      expect(resolved.colorSuccessBorder).toBe(palette.colorSuccessBorder);
+      expect(resolved.colorSuccessBorderHover).toBe(palette.colorSuccessBorderHover);
+      expect(resolved.colorSuccessText).toBe(palette.colorSuccessText);
+      expect(contrastRatio(resolved.colorSuccess, palette.colorBgContainer)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(resolved.colorSuccess, resolved.colorSuccessBg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(resolved.colorSuccess, resolved.colorSuccessBgHover)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(palette.colorText, resolved.colorSuccessBg)).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

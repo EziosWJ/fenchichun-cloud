@@ -12,6 +12,7 @@ import {
   SectionHeader,
   type SelectOption,
 } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
 import { fetchCompanies, fetchFinanceDashboard } from '@/features/finance/api';
 import { ACCOUNT_TYPE_LABELS, fmtMoney } from '@/features/finance/format';
@@ -59,7 +60,7 @@ export default function FinanceDashboardScreen() {
       <PageHeader
         title="资金与欠票概览"
 
-        onBack={() => router.back()}
+        onBack={() => safeBack(router)}
       />
 
       {(companiesQuery.data ?? []).length > 1 ? (

@@ -1,9 +1,12 @@
 package database
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"fenchichun.local/server/internal/config"
 )
@@ -79,5 +82,33 @@ func TestReadyRejectsUninitializedPoolWithoutConnecting(t *testing.T) {
 	}
 	if err := database.Close(); err != nil {
 		t.Fatalf("Close() error = %v", err)
+	}
+}
+
+func TestGormConfigRedactsParameterizedQueryValues(t *testing.T) {
+	var buf bytes.Buffer
+	cfg := newGormConfig(&buf)
+	if !cfg.TranslateError {
+		t.Fatal("expected TranslateError to be enabled")
+	}
+
+	sqlQuery := "INSERT INTO sys_user(username, password) VALUES ($1, $2)"
+	if pf, ok := cfg.Logger.(interface {
+		ParamsFilter(context.Context, string, ...any) (string, []any)
+	}); ok {
+		gotSQL, gotParams := pf.ParamsFilter(context.Background(), sqlQuery, "cust_1", "$2a$10$secretBcryptHash")
+		if gotSQL != sqlQuery || gotParams != nil {
+			t.Fatalf("ParamsFilter = (%q, %v), want (%q, nil)", gotSQL, gotParams, sqlQuery)
+		}
+	}
+
+	cfg.Logger.Trace(
+		context.Background(),
+		time.Now().Add(-time.Second),
+		func() (string, int64) { return sqlQuery, 1 },
+		errors.New("duplicate key"),
+	)
+	if strings.Contains(buf.String(), "$2a$10$secretBcryptHash") {
+		t.Fatalf("logged SQL leaked secret param: %s", buf.String())
 	}
 }

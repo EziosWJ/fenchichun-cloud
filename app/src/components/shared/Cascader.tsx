@@ -160,52 +160,59 @@ export function Cascader<T extends string | number = string>({
 
   return (
     <>
-      <Pressable
-        disabled={disabled}
-        onPress={handleOpen}
-        accessibilityRole="button"
-        accessibilityLabel={title}
-        accessibilityState={{ disabled }}
+      <View
         className={cn(
-          'min-h-[50px] flex-row items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5',
+          'min-h-[50px] flex-row items-center gap-1.5 rounded-xl border px-3.5 py-2.5',
           disabled
             ? 'border-disabled-border bg-disabled'
             : error
               ? 'border-danger bg-surface'
-              : 'border-border bg-surface active:bg-surface-secondary',
+              : 'border-border bg-surface',
           className,
         )}
       >
-        <Text
-          variant="body"
-          tone={disabled ? 'tertiary' : hasValue ? 'default' : 'tertiary'}
-          numberOfLines={1}
-          className="flex-1"
+        <Pressable
+          disabled={disabled}
+          onPress={handleOpen}
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          accessibilityState={{ disabled }}
+          className="min-w-0 flex-1 flex-row items-center self-stretch active:opacity-60"
         >
-          {hasValue ? displayValue : placeholder}
-        </Text>
+          <Text
+            variant="body"
+            tone={disabled ? 'tertiary' : hasValue ? 'default' : 'tertiary'}
+            numberOfLines={1}
+            className="flex-1"
+          >
+            {hasValue ? displayValue : placeholder}
+          </Text>
+        </Pressable>
 
-        <View className="flex-row items-center gap-1.5">
-          {clearable && hasValue && !disabled ? (
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                handleClear();
-              }}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="清空选择"
-              className="p-1"
-            >
-              <X size={16} color={colors.foregroundSecondary} />
-            </Pressable>
-          ) : null}
+        {clearable && hasValue && !disabled ? (
+          <Pressable
+            onPress={handleClear}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="清空选择"
+            className="p-1"
+          >
+            <X size={16} color={colors.foregroundSecondary} />
+          </Pressable>
+        ) : null}
+        <Pressable
+          disabled={disabled}
+          onPress={handleOpen}
+          accessible={false}
+          hitSlop={8}
+          className="justify-center"
+        >
           <ChevronDown
             size={18}
             color={disabled ? colors.disabledForeground : colors.foregroundTertiary}
           />
-        </View>
-      </Pressable>
+        </Pressable>
+      </View>
 
       <BottomSheetModal
         visible={open}

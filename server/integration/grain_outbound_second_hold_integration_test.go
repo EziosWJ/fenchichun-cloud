@@ -24,31 +24,14 @@ func TestPostgresGrainOutboundSecondHoldKeepsFirstRecorded(t *testing.T) {
 	if err := database.GORM.Exec(`INSERT INTO wb_cloud_party (code,name,nature,is_customer) VALUES ('P1','测试客户','enterprise',true) ON CONFLICT (code) DO NOTHING`).Error; err != nil {
 		t.Fatal(err)
 	}
-	var userID int64
-	if err := database.GORM.Raw(`SELECT id FROM sys_user WHERE deleted=0 ORDER BY id LIMIT 1`).Scan(&userID).Error; err != nil || userID == 0 {
-		t.Fatalf("seed user: %d %v", userID, err)
-	}
 	repo := grainoutbound.NewRepository(database.GORM)
 	ctx := context.Background()
-	account := grainoutbound.Account{UserID: userID, PartyCode: "P1", Plate: "晋A33333", SiteCode: "S1", ScaleCode: "WB01"}
-	if err := database.GORM.Exec(`INSERT INTO grain_outbound_account (user_id,party_code,plate,site_code,scale_code,enabled)
-		VALUES (?,?,?,?,?,true) ON CONFLICT (user_id) DO UPDATE SET plate=EXCLUDED.plate`,
-		account.UserID, account.PartyCode, account.Plate, account.SiteCode, account.ScaleCode).Error; err != nil {
-		t.Fatal(err)
-	}
-	admission, err := repo.Admission(ctx, account)
+	session, err := repo.CreateWebSession(ctx, "S1", "WB01", time.Hour, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	claim := func() {
-		t.Helper()
-		if _, err := repo.ClaimAdmission(ctx, admission.QRValue, "S1", "WB01"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	claim()
 	now := time.Now().UTC().Truncate(time.Second)
-	first, err := repo.CreateFirstQR(ctx, account, "", 10000, now)
+	first, err := repo.CreateWebFirstQR(ctx, session, "晋A33333", "P1", 10000, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,34 +45,32 @@ func TestPostgresGrainOutboundSecondHoldKeepsFirstRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 首磅已由厂端确认，回磅二维码不再要求重新扫固定称重码。
-	second, err := repo.CreateSecondQR(ctx, account, 30000, now.Add(time.Minute))
+	second, err := repo.CreateWebSecondQR(ctx, session, "晋A33333", 30000, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.ForceReleaseHold(ctx, "S1", "WB01", "回磅码未扫，释放占用", "测试主管"); err != nil {
 		t.Fatal(err)
 	}
-	current, err := repo.Current(ctx, account)
+	current, err := repo.ActiveWebByPlate(ctx, "S1", "WB01", "晋A33333")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if current == nil || current.Status != "first_recorded" || current.SecondWeightMilliTonne != 0 || current.SecondAt != nil {
 		t.Fatalf("force release of an unscanned second QR must keep first_recorded: %+v", current)
 	}
-	if hold, err := repo.HoldStatus(ctx, "S1", "WB01", account.UserID); err != nil || hold != nil {
+	if hold, err := repo.HoldStatusWeb(ctx, "S1", "WB01", "晋A33333", session.ID); err != nil || hold != nil {
 		t.Fatalf("second hold must be released: %+v %v", hold, err)
 	}
 	if _, err := repo.Claim(ctx, second.QR.Value, "S1", "WB01"); err == nil {
 		t.Fatal("released second QR token must not be claimable")
 	}
 
-	claim()
-	third, err := repo.CreateSecondQR(ctx, account, 30000, now.Add(2*time.Minute))
+	third, err := repo.CreateWebSecondQR(ctx, session, "晋A33333", 30000, now.Add(2*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
-	refreshed, err := repo.CreateSecondQR(ctx, account, 31000, now.Add(3*time.Minute))
+	refreshed, err := repo.CreateWebSecondQR(ctx, session, "晋A33333", 31000, now.Add(3*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,14 +92,14 @@ func TestPostgresGrainOutboundSecondHoldKeepsFirstRecorded(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	current, err = repo.Current(ctx, account)
+	completed, err := repo.WebWeighingByID(ctx, session.ID, "S1", "WB01", refreshed.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if current == nil || current.Status != "completed" || current.TicketNo != "T2" {
-		t.Fatalf("reconciled weighing = %+v", current)
+	if completed == nil || completed.Status != "completed" || completed.TicketNo != "T2" {
+		t.Fatalf("reconciled weighing = %+v", completed)
 	}
-	if hold, err := repo.HoldStatus(ctx, "S1", "WB01", account.UserID); err != nil || hold != nil {
+	if hold, err := repo.HoldStatusWeb(ctx, "S1", "WB01", "晋A33333", session.ID); err != nil || hold != nil {
 		t.Fatalf("completed reconciliation must release the hold: %+v %v", hold, err)
 	}
 }

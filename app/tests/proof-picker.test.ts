@@ -5,8 +5,17 @@ import {
   extractBase64FromDataUrl,
   pickProofImage,
   pickProofImageWeb,
+  pickProofImages,
+  pickProofImagesWeb,
   readBlobAsBase64,
 } from '@/features/settlement/proofPicker';
+
+const mockPickFileAsync = vi.fn();
+vi.mock('expo-file-system', () => ({
+  File: {
+    pickFileAsync: mockPickFileAsync,
+  },
+}));
 
 vi.mock('react-native', () => ({
   Platform: { OS: 'web' },
@@ -135,6 +144,7 @@ describe('settlement/proofPicker', () => {
     const input = new (class extends MockEventTarget {
       type = '';
       accept = '';
+      multiple = false;
       style: { display?: string } = {};
       files: Blob[] | null = null;
       clicked = false;
@@ -342,6 +352,83 @@ describe('settlement/proofPicker', () => {
     await expect(promise).resolves.toEqual({
       canceled: false,
       base64: '/9j/4AAQSkZJRg==',
+    });
+  });
+
+  it('supports web multi-select >= 3 valid proofs, skips invalid blobs, and enforces maxCount', async () => {
+    const { input, attached } = installWebPickerEnv();
+    let callIdx = 0;
+    const payloads = [
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==',
+      'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
+      'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUk==',
+      'data:image/jpeg;base64,/9j/4AAQSkZJRk==',
+    ];
+    class SequenceFileReader {
+      result: string | ArrayBuffer | null = null;
+      error: Error | null = null;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onabort: (() => void) | null = null;
+      abort() {}
+      readAsDataURL() {
+        this.result = payloads[callIdx++] ?? '';
+        this.onload?.();
+      }
+    }
+    Object.defineProperty(globalThis, 'FileReader', {
+      value: SequenceFileReader,
+      configurable: true,
+      writable: true,
+    });
+
+    const promise = pickProofImagesWeb({ maxCount: 3 });
+    expect(input.multiple).toBe(true);
+    input.files = [
+      new Blob(['1']),
+      new Blob(['2']),
+      new Blob(['3']),
+      new Blob(['4']),
+      new Blob(['5']),
+    ];
+    input.dispatch('change');
+
+    const res = await promise;
+    expect(res).toEqual({
+      canceled: false,
+      images: [
+        'iVBORw0KGgoAAAANSUhEUg==',
+        '/9j/4AAQSkZJRg==',
+        'iVBORw0KGgoAAAANSUhEUk==',
+      ],
+      skippedCount: 2,
+      skipReasons: ['请选择 PNG 或 JPEG 图片', '最多保留 3 张，已跳过超出部分'],
+    });
+    expect(attached.size).toBe(0);
+  });
+
+  it('calls native expo-file-system File.pickFileAsync with multipleFiles: true', async () => {
+    (Platform as { OS: string }).OS = 'android';
+    mockPickFileAsync.mockResolvedValueOnce({
+      canceled: false,
+      result: [
+        { size: 100, base64: async () => 'iVBORw0KGgoAAAANSUhEUg==' },
+        { size: MAX_PROOF_BYTES + 1, base64: async () => '/9j/4AAQSkZJRg==' },
+        { size: 200, base64: async () => '/9j/4AAQSkZJRg==' },
+      ],
+    });
+
+    const res = await pickProofImages({ maxCount: 9 });
+    expect(mockPickFileAsync).toHaveBeenCalledWith({
+      mimeTypes: ['image/jpeg', 'image/png'],
+      multipleFiles: true,
+    });
+    expect(res).toEqual({
+      canceled: false,
+      images: ['iVBORw0KGgoAAAANSUhEUg==', '/9j/4AAQSkZJRg=='],
+      skippedCount: 1,
+      skipReasons: ['单张截图不能超过 8 MiB'],
     });
   });
 });

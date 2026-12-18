@@ -11,6 +11,7 @@ import {
   SectionHeader,
   StatusBadge,
 } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import {
   EmptyState,
   ErrorState,
@@ -190,7 +191,7 @@ export default function SettlementFormScreen() {
     >
       <PageHeader
         title={previewing ? '酒糟结算单' : '选择结算磅单'}
-        onBack={previewing ? () => setPreviewing(false) : () => router.back()}
+        onBack={previewing ? () => setPreviewing(false) : () => safeBack(router)}
       />
 
       {isOffline ? <OfflineBanner message="当前离线，暂无法刷新最新磅单" /> : null}

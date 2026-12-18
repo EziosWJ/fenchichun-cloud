@@ -1,6 +1,7 @@
 import React from 'react';
 import { View } from 'react-native';
 import {
+  BadgeCheck,
   ChartColumn,
   ChartPie,
   ClipboardCheck,
@@ -22,6 +23,7 @@ import { useThemeColors } from '@/design-system';
 import type { AppModuleDefinition } from './modules';
 
 const icons = {
+  BadgeCheck,
   ChartColumn,
   ChartPie,
   ClipboardCheck,

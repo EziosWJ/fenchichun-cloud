@@ -11,33 +11,12 @@ func formatTonnes(milliTonne int64) string {
 	return fmt.Sprintf("%d.%03d", milliTonne/1000, milliTonne%1000)
 }
 
-// Account is the party and optional default plate bound to one 酒糟出库 account.
-// When plate varies per trip, first-qr accepts an explicit validated plate.
-type Account struct {
-	UserID    int64  `json:"-"`
-	PartyCode string `json:"partyCode"`
-	PartyName string `json:"partyName"`
-	Plate     string `json:"plate"`
-	SiteCode  string `json:"siteCode"`
-	SiteName  string `json:"siteName"`
-	ScaleCode string `json:"scaleCode"`
-}
-
 // HandoffQR is returned only when a new one-time QR token is issued. The token
 // itself is not stored in plaintext; the mobile keeps this value on screen and
 // polls the session for the factory result.
 type HandoffQR struct {
 	Value     string    `json:"value"`
 	ExpiresAt time.Time `json:"expiresAt"`
-}
-
-// Admission is the permanent per-account/plate/site/scale QR. Scanning it at
-// the factory proves the person and vehicle are on site; the admitted flag is
-// consumed when a first/second weighing QR is generated.
-type Admission struct {
-	QRValue    string     `json:"qrValue"`
-	Admitted   bool       `json:"admitted"`
-	AdmittedAt *time.Time `json:"admittedAt,omitempty"`
 }
 
 // ScaleHoldView is the mobile/factory view of the one exclusive hold on a
@@ -60,19 +39,6 @@ type ScaleHoldView struct {
 	ClaimElapsedSeconds int64      `json:"claimElapsedSeconds"`
 	ClaimExpired        bool       `json:"claimExpired"`
 	CanForceRelease     bool       `json:"canForceRelease"`
-}
-
-// AdmissionClaimResponse is returned to the factory scanner after an admission
-// QR is consumed. The operator can cross-check the account and plate.
-type AdmissionClaimResponse struct {
-	Plate         string    `json:"plate"`
-	PartyCode     string    `json:"partyCode"`
-	PartyName     string    `json:"partyName"`
-	MobileAccount string    `json:"mobileAccount"`
-	SiteCode      string    `json:"siteCode"`
-	ScaleCode     string    `json:"scaleCode"`
-	AdmittedAt    time.Time `json:"admittedAt"`
-	Message       string    `json:"message"`
 }
 
 // Weighing is one mobile weighing session. First is the tare for an outbound
@@ -101,51 +67,6 @@ type Weighing struct {
 	Message                string     `json:"message"`
 	ExpiresAt              *time.Time `json:"expiresAt,omitempty"`
 	QR                     *HandoffQR `json:"qr,omitempty" gorm:"-"`
-}
-
-type Profile struct {
-	Account
-	Admission *Admission     `json:"admission,omitempty"`
-	Hold      *ScaleHoldView `json:"hold,omitempty"`
-	Current   *Weighing      `json:"current,omitempty"`
-}
-
-// HistoryWeighing is one mobile weighing session shown in the account's
-// history. Mobile-direct rows generated before the handoff flow keep their old
-// gross-then-tare meaning and are marked with Source=mobile_direct.
-type HistoryWeighing struct {
-	ID                     int64      `json:"id"`
-	Type                   string     `json:"type"`
-	TicketNo               string     `json:"ticketNo,omitempty"`
-	Status                 string     `json:"status"`
-	Source                 string     `json:"source"`
-	Plate                  string     `json:"plate"`
-	FirstWeightMilliTonne  int64      `json:"firstWeightMilliTonne"`
-	SecondWeightMilliTonne int64      `json:"secondWeightMilliTonne"`
-	NetMilliTonne          int64      `json:"netMilliTonne"`
-	FirstAt                time.Time  `json:"firstAt"`
-	SecondAt               *time.Time `json:"secondAt,omitempty"`
-	FactoryTaskNo          string     `json:"factoryTaskNo,omitempty"`
-}
-
-// HistoryQuery is the account-scoped history filter. Dates are already parsed
-// to the half-open [from, to) UTC range by the handler.
-type HistoryQuery struct {
-	Page     int
-	PageSize int
-	Type     string
-	Status   string
-	From     *time.Time
-	To       *time.Time
-}
-
-type HistoryPage struct {
-	Records            []HistoryWeighing `json:"records"`
-	Total              int64             `json:"total"`
-	TotalNetMilliTonne int64             `json:"totalNetMilliTonne"`
-	Page               int               `json:"page"`
-	PageSize           int               `json:"pageSize"`
-	HasMore            bool              `json:"hasMore"`
 }
 
 // ScaleReading is the cloud-safe view of the local site device state. The
@@ -220,20 +141,6 @@ type TerminateRequest struct {
 	SiteCode      string `json:"siteCode"`
 	FactoryTaskNo string `json:"factoryTaskNo"`
 	Reason        string `json:"reason"`
-}
-
-// AdmissionClaimRequest is the factory scanner reading the permanent admission
-// QR. The token is the fc-admit: value shown by the mobile page.
-type AdmissionClaimRequest struct {
-	Token     string `json:"token"`
-	SiteCode  string `json:"siteCode"`
-	ScaleCode string `json:"scaleCode"`
-}
-
-// FirstQRRequest optionally selects the vehicle plate for a new first-weigh
-// session or updates it in-place while the first QR hold is still active.
-type FirstQRRequest struct {
-	Plate string `json:"plate"`
 }
 
 // PlateCandidateSource describes which factory camera produced a plate candidate.

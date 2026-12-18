@@ -51,7 +51,7 @@
 
 ---
 
-## 3. Web 端完整菜单树与权限码（7 目录 · 50 页面 · 14 操作点）
+## 3. Web 端完整菜单树与权限码（8 目录 · 56 页面 · 14 操作点）
 
 ### 3.1 固定个人入口（所有已登录内部员工默认可见，不进角色授权树）
 
@@ -127,14 +127,24 @@
 | `MENU` | 发票与核销 | `/finance/invoices` | `finance/invoices/index` | `finance:invoices` |
 | `MENU` | 记账确认与导出 | `/finance/bookkeeping` | `finance/bookkeeping/index` | `finance:bookkeeping` |
 | `MENU` | 欠票风控报表 | `/finance/reports` | `finance/reports/index` | `finance:reports` |
-| `MENU` | 酒糟结算 | `/grain-settlement` | `grain-settlement/index` | `grain-settlement` |
-| `BUTTON` | 酒糟定价 | 挂「酒糟结算」 | — | `grain-settlement:price` |
-| `BUTTON` | 结算审核与核销 | 挂「酒糟结算」 | — | `grain-settlement:audit` |
-| `BUTTON` | 客户账号绑定 | 挂「酒糟结算」 | — | `grain-settlement:bind` |
 | `MENU` | 审批流配置 | `/finance/workflow` | `finance/workflow/index` | `finance:workflow:config` |
 | `MENU` | 业财基础档案 | `/finance/master` | `finance/master/index` | `finance:master` |
 
-#### 六、门卫巡更（`DIR` · `/patrol` · `patrol` · `sort=6`）
+#### 六、酒糟结算（`DIR` · `/grain-settlement` · `grain-settlement` · `sort=6`）
+| 类型 | 名称 | 路径 / 挂靠 | 组件标识 | 权限码 |
+|---|---|---|---|---|
+| `BUTTON` | 酒糟定价 | 直挂「酒糟结算」目录（仅 APP 端使用） | — | `grain-settlement:price` |
+| `MENU` | 客户账务汇总 | `/grain-settlement/summary` | `grain-settlement/summary/index` | `grain-settlement:summary` |
+| `MENU` | 结算磅单 | `/grain-settlement/tickets` | `grain-settlement/tickets/index` | `grain-settlement:tickets` |
+| `MENU` | 付款审核 | `/grain-settlement/payments` | `grain-settlement/payments/index` | `grain-settlement:payments` |
+| `BUTTON` | 结算审核与核销 | 挂「付款审核」 | — | `grain-settlement:audit` |
+| `MENU` | 实收流水 | `/grain-settlement/receipts` | `grain-settlement/receipts/index` | `grain-settlement:receipts` |
+| `MENU` | 价格查询 | `/grain-settlement/prices` | `grain-settlement/prices/index` | `grain-settlement:prices` |
+| `MENU` | 客户账号 | `/grain-settlement/accounts` | `grain-settlement/accounts/index` | `grain-settlement:accounts` |
+| `BUTTON` | 客户账号绑定 | 挂「客户账号」 | — | `grain-settlement:bind` |
+| `MENU` | 启用与期初 | `/grain-settlement/opening` | `grain-settlement/opening/index` | `grain-settlement:opening` |
+
+#### 七、门卫巡更（`DIR` · `/patrol` · `patrol` · `sort=7`）
 | 类型 | 名称 | 路径 / 挂靠 | 组件标识 | 权限码 |
 |---|---|---|---|---|
 | `BUTTON` | 巡更打卡 | 直挂「门卫巡更」目录 | — | `patrol:punch` |
@@ -143,7 +153,7 @@
 | `MENU` | 巡更记录与漏检 | `/patrol/records` | `patrol/records/index` | `patrol:records` |
 | `MENU` | 巡检路线回放 | `/patrol/timeline` | `patrol/timeline/index` | `patrol:timeline` |
 
-#### 七、统计分析（`DIR` · `/analytics` · `weighbridge:analytics` · `sort=7`）
+#### 八、统计分析（`DIR` · `/analytics` · `weighbridge:analytics` · `sort=8`）
 | 类型 | 名称 | 路径 | 组件标识 | 权限码 |
 |---|---|---|---|---|
 | `MENU` | 经营总览 | `/analytics/overview` | `weighbridge/analytics/overview/index` | `weighbridge:analytics:overview` |
@@ -165,9 +175,9 @@
 
 | 角色名称 | 角色编码 | 互斥 / 隔离 | 默认菜单与操作权限（管理员可在后台调整，除 `ADMIN` 与 `DG_CUSTOMER`） |
 |---|---|---|---|
-| 超级管理员 | `ADMIN` | 不可停用/删权，全权限兜底 | 全部 7 个目录、50 个页面与 14 个操作点 |
-| 总经理 | `GM` | 与 `CASHIER` 互斥 | 业财管理（`全公司单据视野`、资金与欠票总览、合同台账、付款申请、审批中心、欠票风控报表、酒糟结算 + `酒糟定价`）；统计分析全部 10 页；过磅管理（过磅单查询、待回磅任务） |
-| 财务 | `FINANCE` | 与 `CASHIER` 互斥 | 业财管理（`全公司单据视野`、资金与欠票总览、合同台账、付款申请、发票与核销、记账确认与导出、欠票风控报表、酒糟结算 + `结算审核与核销`、业财基础档案）；统计分析全部 10 页；过磅管理（过磅单查询、待回磅任务、往来主体）；原粮入厂（扣减规则） |
+| 超级管理员 | `ADMIN` | 不可停用/删权，全权限兜底 | 全部 8 个目录、56 个页面与 14 个操作点 |
+| 总经理 | `GM` | 与 `CASHIER` 互斥 | 业财管理（`全公司单据视野`、资金与欠票总览、合同台账、付款申请、审批中心、欠票风控报表）；酒糟结算（`酒糟定价`[APP]、客户账务汇总、结算磅单、付款审核[只读]、价格查询）；统计分析全部 10 页；过磅管理（过磅单查询、待回磅任务） |
+| 财务 | `FINANCE` | 与 `CASHIER` 互斥 | 业财管理（`全公司单据视野`、资金与欠票总览、合同台账、付款申请、发票与核销、记账确认与导出、欠票风控报表、业财基础档案）；酒糟结算（客户账务汇总、结算磅单、付款审核 + `结算审核与核销`、实收流水、价格查询、启用与期初）；统计分析全部 10 页；过磅管理（过磅单查询、待回磅任务、往来主体）；原粮入厂（扣减规则） |
 | 出纳 | `CASHIER` | 与 `FINANCE`、`GM` 互斥 | 业财管理（`全公司单据视野`、付款申请、出纳待付队列、资金账户） |
 | 业务员 | `BIZ_STAFF` | 默认仅本人/本部门视野 | 业财管理（合同台账、付款申请） |
 | 库管员 | `STORE` | — | 原粮入厂（流转单 + `登记与更正`/`目测记录`/`确认卸粮`/`关联磅单`、化验单只读、出门证 + `开具出门证`/`审批出门证`、仓库维护 + `编辑仓库`）；过磅管理（过磅单查询、待回磅任务）；统计分析（粮食统计、木片统计、酒曲统计） |
@@ -241,8 +251,12 @@
      - `GET /material-stats` → 按 `report` 参数动态校验 `material-stats:wood-chips` / `material-stats:other` / `material-stats:koji`（若 `report=distillerGrains` 校验 `distiller-grains`；未传 `report` 需同时具备全部四项权限或 `ADMIN` 角色）
      - `/weighbridge/master/categories`（写）→ `weighbridge:master`；`/materials`（写）→ `weighbridge:materials`；`/parties`（写）与 `/temporary-parties*` → `weighbridge:parties`
    - **酒糟结算**：
-     - `GET /grain-settlement/ledger` → `DG_CUSTOMER` 本人或具有 `grain-settlement`（且 `history=true` 仅允许 `grain-settlement:audit`）
+     - `GET /grain-settlement/ledger` → `DG_CUSTOMER` 本人或具有任一酒糟结算菜单权限（`history=true` 与 `opening=true` 仅允许 `grain-settlement:audit`）
      - `GET /grain-settlement/proofs/:id` → `DG_CUSTOMER` 本人或具有 `grain-settlement:audit`
+     - `GET /grain-settlement/payments/:id/events` → 具有任一酒糟结算菜单权限（非 `grain-settlement:audit` 隐藏内部撤销原因）
+     - `GET /grain-settlement/receipts` → 具有 `grain-settlement:audit`
+     - `POST /grain-settlement/customer-accounts` → 具有 `grain-settlement:bind`
+     - `GET /grain-settlement/exports/{summary,tickets,statement}` → 具有任一酒糟结算菜单权限；`GET /grain-settlement/exports/receipts` → 具有 `grain-settlement:audit`
      - `POST /grain-settlement/commands`：按 `action` 对应 `grain-settlement:price`（`price`）、`grain-settlement:audit`（`start`/`review`/`return`/`confirm`/`reverse`）、`grain-settlement:bind`（`bind`）、`DG_CUSTOMER`（`submit`/`withdraw`）
    - **门卫巡更**：
      - `GET /patrol/sites` → `patrol:dashboard` / `patrol:config` / `patrol:records` / `patrol:timeline` / `patrol:punch`
@@ -257,7 +271,7 @@
      - `GET /patrol/photos/:fileId` → `patrol:punch` / `patrol:dashboard` / `patrol:records` / `patrol:timeline`
    - **业财与原粮**：沿用既有 `permission_code` 鉴权（全模块统一补齐 `ADMIN` 兜底）；`finance` 全局视野由 `finance:scope:all` 控制；催票站内提醒按 `finance:invoices`/`finance:bookkeeping` 查找财务人员。
 3. **非员工登录态专用接口**（保留原有独立凭证边界）：
-   - 厂云同步上传/对账（`/weighbridge/sync/*`、`/grain-intake/sync/*`）、厂端扫码枪/打印（`/grain-outbound/handoffs/*`、`/admissions/*`、`/holds/*`、`/factory/*`）、酒糟过磅独立免登录网页（`/grain-outbound/web/*`）。
+   - 厂云同步上传/对账（`/weighbridge/sync/*`、`/grain-intake/sync/*`）、厂端扫码枪/打印（`/grain-outbound/handoffs/*`、`/holds/*`、`/factory/*`）、酒糟过磅独立免登录网页（`/grain-outbound/web/*`）。（旧 `/grain-outbound/admissions/*` 已随核验码下线移除。）
 
 ---
 

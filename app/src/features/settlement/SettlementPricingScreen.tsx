@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Text } from '@/components/ui';
 import { PageHeader, ScreenScaffold } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
 import { PricingView } from './PricingView';
 import { useEmployeeSettlement } from './useEmployeeSettlement';
@@ -18,7 +19,7 @@ export default function SettlementPricingScreen() {
       onRefresh={() => void q.refetch()}
       contentClassName="gap-3"
     >
-      <PageHeader title="酒糟定价" onBack={() => router.back()} />
+      <PageHeader title="酒糟定价" onBack={() => safeBack(router)} />
 
       {isOffline ? <OfflineBanner message="当前离线，联网后才能修改单价" /> : null}
       {q.error ? <ErrorState message={q.error.message} onRetry={() => void q.refetch()} /> : null}

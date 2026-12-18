@@ -4,7 +4,7 @@ import { SlidersHorizontal, X } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
 import { Button, cn, Text } from '@/components/ui';
 import { BottomSheetModal, DateField, SearchableSelect } from '@/components/shared';
-import { matchDatePreset, presetDateRange, type DatePreset } from './format';
+import { datePresetOptions, matchDatePreset } from './format';
 import type { Party } from './types';
 
 export interface SettlementFilters {
@@ -12,13 +12,6 @@ export interface SettlementFilters {
   from: string;
   to: string;
 }
-
-const PRESET_OPTIONS: { value: DatePreset; label: string }[] = [
-  { value: 'all', label: '全部' },
-  { value: '7d', label: '近7天' },
-  { value: '30d', label: '近30天' },
-  { value: 'month', label: '本月' },
-];
 
 export interface SettlementFilterBarProps {
   filters: SettlementFilters;
@@ -38,6 +31,7 @@ export function SettlementFilterBar({
   onOpenSheet,
 }: SettlementFilterBarProps) {
   const c = useThemeColors();
+  const presetOptions = datePresetOptions(today);
   const activePreset = matchDatePreset(filters.from, filters.to, today);
   const partyName = filters.party
     ? (parties.find((p) => p.code === filters.party)?.name ?? filters.party)
@@ -54,14 +48,14 @@ export function SettlementFilterBar({
           className="flex-1"
           contentContainerClassName="flex-row items-center gap-1.5"
         >
-          {PRESET_OPTIONS.map((opt) => {
-            const selected = activePreset === opt.value;
+          {presetOptions.map((opt) => {
+            const selected = activePreset === opt.key;
             return (
               <Pressable
-                key={opt.value}
+                key={opt.key}
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
-                onPress={() => onChange({ ...filters, ...presetDateRange(opt.value, today) })}
+                onPress={() => onChange({ ...filters, from: opt.from, to: opt.to })}
                 className={cn(
                   'min-h-[40px] items-center justify-center rounded-full border px-3.5',
                   selected
@@ -144,6 +138,7 @@ export function SettlementFilterBar({
 
 export interface SettlementFilterSheetProps {
   visible: boolean;
+  title?: string;
   values: SettlementFilters;
   parties?: Party[];
   showPartyFilter?: boolean;
@@ -159,6 +154,7 @@ export function SettlementFilterSheet(props: SettlementFilterSheetProps) {
 
 function FilterSheetContent({
   visible,
+  title = '筛选结算记录',
   values,
   parties = [],
   showPartyFilter = false,
@@ -167,12 +163,13 @@ function FilterSheetContent({
   onClose,
 }: SettlementFilterSheetProps) {
   const [draft, setDraft] = useState<SettlementFilters>(values);
+  const presetOptions = datePresetOptions(today);
   const activePreset = matchDatePreset(draft.from, draft.to, today);
 
   return (
     <BottomSheetModal
       visible={visible}
-      title="筛选结算记录"
+      title={title}
       onClose={onClose}
       footer={
         <View className="flex-row gap-2 pb-1">
@@ -218,16 +215,14 @@ function FilterSheetContent({
             业务日范围
           </Text>
           <View className="flex-row flex-wrap gap-2">
-            {PRESET_OPTIONS.map((opt) => {
-              const selected = activePreset === opt.value;
+            {presetOptions.map((opt) => {
+              const selected = activePreset === opt.key;
               return (
                 <Pressable
-                  key={opt.value}
+                  key={opt.key}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  onPress={() =>
-                    setDraft((prev) => ({ ...prev, ...presetDateRange(opt.value, today) }))
-                  }
+                  onPress={() => setDraft((prev) => ({ ...prev, from: opt.from, to: opt.to }))}
                   className={cn(
                     'min-h-[40px] items-center justify-center rounded-full border px-4',
                     selected

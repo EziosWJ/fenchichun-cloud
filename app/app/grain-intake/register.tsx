@@ -6,6 +6,7 @@ import { Check } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
 import { Button, Input, Separator, Text } from '@/components/ui';
 import { BottomSheetModal, PageHeader, ScreenScaffold, SectionHeader } from '@/components/shared';
+import { safeBack } from '@/components/navigation';
 import { ErrorState, LoadingState, OfflineBanner, toast } from '@/components/feedback';
 import { generateIdempotencyKey } from '@/services/api';
 import {
@@ -107,7 +108,7 @@ export default function GrainTripRegisterScreen() {
       void qc.invalidateQueries({ queryKey: ['app-grain-trips'] });
       void qc.invalidateQueries({ queryKey: ['app-grain-trip-detail', res.trip.id] });
       if (isEdit) {
-        router.back();
+        safeBack(router, '/grain-intake/flow');
       } else {
         router.replace(`/grain-intake/trips/${res.trip.id}` as Href);
       }
@@ -155,7 +156,7 @@ export default function GrainTripRegisterScreen() {
       <PageHeader
         title={isEdit ? '更正流转单' : '登记流转单'}
         subtitle="厂区、车牌、粮种必填，供应商可先留空"
-        onBack={() => router.back()}
+        onBack={() => safeBack(router, '/grain-intake/flow')}
       />
 
       {isEdit && detailQuery.isLoading ? (

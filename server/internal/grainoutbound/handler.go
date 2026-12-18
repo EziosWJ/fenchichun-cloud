@@ -42,9 +42,6 @@ func (h *Handler) RegisterFactory(router gin.IRouter) {
 	group.POST("/terminate", h.terminate)
 	group.GET("/qr", h.qrImage)
 
-	admissions := router.Group("/grain-outbound/admissions")
-	admissions.POST("/claim", h.claimAdmission)
-
 	holds := router.Group("/grain-outbound/holds")
 	holds.GET("/current", h.holdCurrent)
 	holds.POST("/release", h.holdRelease)
@@ -116,20 +113,6 @@ func (h *Handler) terminate(c *gin.Context) {
 	platformhttp.OK(c, nil)
 }
 
-func (h *Handler) claimAdmission(c *gin.Context) {
-	var in AdmissionClaimRequest
-	if c.ShouldBindJSON(&in) != nil || strings.TrimSpace(in.Token) == "" || strings.TrimSpace(in.SiteCode) == "" || strings.TrimSpace(in.ScaleCode) == "" {
-		platformhttp.WriteError(c, http.StatusBadRequest, platformhttp.CodeBadRequest, "称重码参数错误", nil)
-		return
-	}
-	result, err := h.repo.ClaimAdmission(c.Request.Context(), in.Token, in.SiteCode, in.ScaleCode)
-	if err != nil {
-		writeHandoffError(c, err)
-		return
-	}
-	platformhttp.OK(c, result)
-}
-
 func (h *Handler) holdCurrent(c *gin.Context) {
 	siteCode := strings.TrimSpace(c.Query("siteCode"))
 	scaleCode := strings.TrimSpace(c.Query("scaleCode"))
@@ -187,8 +170,6 @@ func writeWeighingError(c *gin.Context, err error) {
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, busy.Error(), nil)
 	case errors.As(err, &claim):
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, claim.Error(), nil)
-	case errors.Is(err, ErrAdmission):
-		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrAdmission.Error(), nil)
 	case errors.Is(err, ErrActive):
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrActive.Error(), nil)
 	case errors.Is(err, ErrNoFirst):
@@ -220,8 +201,6 @@ func writeHandoffError(c *gin.Context, err error) {
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, busy.Error(), nil)
 	case errors.As(err, &claim):
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, claim.Error(), nil)
-	case errors.Is(err, ErrAdmission):
-		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrAdmission.Error(), nil)
 	case errors.Is(err, ErrHandoff):
 		platformhttp.WriteError(c, http.StatusConflict, http.StatusConflict, ErrHandoff.Error(), nil)
 	case errors.Is(err, ErrConflict):

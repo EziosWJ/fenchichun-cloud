@@ -6,15 +6,16 @@ import (
 )
 
 func TestApplyCapabilitiesUsesPermissionsOnly(t *testing.T) {
-	t.Run("grain settlement modules follow grain-settlement and price permissions", func(t *testing.T) {
+	t.Run("grain settlement modules follow grain-settlement, confirm and price permissions", func(t *testing.T) {
 		u := &CurrentUser{
 			Roles: []CurrentUserRole{{RoleCode: "GM"}},
 		}
-		u.applyCapabilities(AppIdentity{Kind: "employee"}, []string{"grain-settlement", "grain-settlement:price"})
+		u.applyCapabilities(AppIdentity{Kind: "employee"}, []string{"grain-settlement", "grain-settlement:confirm", "grain-settlement:price"})
 		for _, id := range []string{
 			"grain-settlement",
 			"grain-settlement-form",
 			"grain-settlement-records",
+			"grain-settlement-confirm",
 			"grain-settlement-pricing",
 		} {
 			if !slices.Contains(u.ModuleIDs, id) {
@@ -26,11 +27,11 @@ func TestApplyCapabilitiesUsesPermissionsOnly(t *testing.T) {
 		}
 	})
 
-	t.Run("settlement view without pricing permission omits grain-settlement-pricing", func(t *testing.T) {
+	t.Run("settlement view without confirm or pricing permission omits grain-settlement-confirm and pricing", func(t *testing.T) {
 		u := &CurrentUser{
 			Roles: []CurrentUserRole{{RoleCode: "FINANCE"}},
 		}
-		u.applyCapabilities(AppIdentity{Kind: "employee"}, []string{"grain-settlement"})
+		u.applyCapabilities(AppIdentity{Kind: "employee"}, []string{"grain-settlement", "grain-settlement:audit"})
 		for _, id := range []string{
 			"grain-settlement",
 			"grain-settlement-form",
@@ -40,12 +41,35 @@ func TestApplyCapabilitiesUsesPermissionsOnly(t *testing.T) {
 				t.Fatalf("expected module %q in %v", id, u.ModuleIDs)
 			}
 		}
-		if slices.Contains(u.ModuleIDs, "grain-settlement-pricing") {
-			t.Fatalf("unexpected grain-settlement-pricing in %v", u.ModuleIDs)
+		for _, denied := range []string{"grain-settlement-confirm", "grain-settlement-pricing"} {
+			if slices.Contains(u.ModuleIDs, denied) {
+				t.Fatalf("unexpected %s in %v", denied, u.ModuleIDs)
+			}
 		}
 	})
 
-	t.Run("all 17 employee modules map directly from permission codes", func(t *testing.T) {
+	t.Run("grain settlement child menu permission unlocks app view modules without parent code", func(t *testing.T) {
+		u := &CurrentUser{
+			Roles: []CurrentUserRole{{RoleCode: "CUSTOM_VIEWER"}},
+		}
+		u.applyCapabilities(AppIdentity{Kind: "employee"}, []string{"grain-settlement:tickets"})
+		for _, id := range []string{
+			"grain-settlement",
+			"grain-settlement-form",
+			"grain-settlement-records",
+		} {
+			if !slices.Contains(u.ModuleIDs, id) {
+				t.Fatalf("expected module %q from child menu permission in %v", id, u.ModuleIDs)
+			}
+		}
+		for _, denied := range []string{"grain-settlement-confirm", "grain-settlement-pricing"} {
+			if slices.Contains(u.ModuleIDs, denied) {
+				t.Fatalf("unexpected %s in %v", denied, u.ModuleIDs)
+			}
+		}
+	})
+
+	t.Run("all 18 employee modules map directly from permission codes", func(t *testing.T) {
 		u := &CurrentUser{}
 		u.applyCapabilities(AppIdentity{Kind: "employee"}, []string{
 			"finance:approvals",
@@ -61,14 +85,15 @@ func TestApplyCapabilitiesUsesPermissionsOnly(t *testing.T) {
 			"grain-intake:release",
 			"weighbridge:tickets",
 			"grain-settlement",
+			"grain-settlement:confirm",
 			"grain-settlement:price",
 			"material-stats:other",
 			"material-stats:wood-chips",
 			"material-stats:koji",
 			"distiller-grains",
 		})
-		if len(u.ModuleIDs) != 17 {
-			t.Fatalf("expected 17 modules, got %d: %v", len(u.ModuleIDs), u.ModuleIDs)
+		if len(u.ModuleIDs) != 18 {
+			t.Fatalf("expected 18 modules, got %d: %v", len(u.ModuleIDs), u.ModuleIDs)
 		}
 	})
 

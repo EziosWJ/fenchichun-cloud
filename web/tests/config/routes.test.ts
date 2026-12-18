@@ -26,6 +26,13 @@ const BACKEND_MENU_COMPONENTS = [
   'material-stats/wood-chips/index',
   'material-stats/other/index',
   'material-stats/koji/index',
+  'grain-settlement/summary/index',
+  'grain-settlement/tickets/index',
+  'grain-settlement/payments/index',
+  'grain-settlement/receipts/index',
+  'grain-settlement/prices/index',
+  'grain-settlement/accounts/index',
+  'grain-settlement/opening/index',
 ];
 
 function menu(path: string, component: string | null = null): CurrentUserMenu {
@@ -134,5 +141,22 @@ describe('local route and backend menu mapping', () => {
     const notifRoute = routeDefinitions.find((item) => item.menuComponent === 'system/notification/index');
     expect(notifRoute?.path).toBe('/system/notification');
     expect(notifRoute?.hideInMenu).toBeFalsy();
+  });
+
+  it('guards each grain-settlement menu individually', () => {
+    const gmMenus = [
+      menu('/grain-settlement/summary', 'grain-settlement/summary/index'),
+      menu('/grain-settlement/tickets', 'grain-settlement/tickets/index'),
+      menu('/grain-settlement/payments', 'grain-settlement/payments/index'),
+      menu('/grain-settlement/prices', 'grain-settlement/prices/index'),
+    ];
+    const summaryRoute = routeDefinitions.find((r) => r.path === '/grain-settlement/summary')!;
+    const receiptsRoute = routeDefinitions.find((r) => r.path === '/grain-settlement/receipts')!;
+    const accountsRoute = routeDefinitions.find((r) => r.path === '/grain-settlement/accounts')!;
+    const openingRoute = routeDefinitions.find((r) => r.path === '/grain-settlement/opening')!;
+    expect(canAccessRoute(summaryRoute, gmMenus)).toBe(true);
+    expect(canAccessRoute(receiptsRoute, gmMenus)).toBe(false);
+    expect(canAccessRoute(accountsRoute, gmMenus)).toBe(false);
+    expect(canAccessRoute(openingRoute, gmMenus)).toBe(false);
   });
 });

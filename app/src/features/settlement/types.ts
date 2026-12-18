@@ -1,6 +1,8 @@
 export interface Access {
   customer: boolean;
+  view?: boolean;
   owner: boolean;
+  confirm: boolean;
   finance: boolean;
   admin: boolean;
   party: string;
@@ -32,8 +34,14 @@ export interface Ticket {
   cents: number;
   amount: number;
   state: string;
+  paymentState?: string;
+  booked?: boolean;
   overdue: boolean;
   paymentId: number;
+}
+export interface ProofMeta {
+  id: number;
+  sortOrder: number;
 }
 export interface Transfer {
   id: number;
@@ -49,10 +57,15 @@ export interface Payment {
   name: string;
   state: string;
   reason: string;
+  remark: string;
   createdAt: string;
   account?: string;
+  submittedByName?: string;
+  confirmedByName?: string;
+  confirmedAt?: string;
   changed: boolean;
   lines: Ticket[];
+  proofs: ProofMeta[];
   transfers: Transfer[];
 }
 export interface Summary {
