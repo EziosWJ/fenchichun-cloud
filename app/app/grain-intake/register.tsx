@@ -1,13 +1,29 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View, type ScrollViewInstance } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check } from 'lucide-react-native';
-import { useThemeColors } from '@/design-system';
-import { Button, Input, Separator, Text } from '@/components/ui';
-import { BottomSheetModal, PageHeader, ScreenScaffold, SectionHeader } from '@/components/shared';
+import { Separator } from '@/components/ui';
+import {
+  FloatingActionDock,
+  FormInputRow,
+  FormRow,
+  FormSection,
+  FormSwitchRow,
+  HeroFormStage,
+  PageHeader,
+  ScreenScaffold,
+  SearchableSelect,
+  SectionCard,
+  type SelectOption,
+} from '@/components/shared';
 import { safeBack } from '@/components/navigation';
-import { ErrorState, LoadingState, OfflineBanner, toast } from '@/components/feedback';
+import {
+  ConfirmDialog,
+  ErrorState,
+  LoadingState,
+  OfflineBanner,
+  toast,
+} from '@/components/feedback';
 import { generateIdempotencyKey } from '@/services/api';
 import {
   fetchGrainTripDetail,
@@ -20,19 +36,22 @@ import {
   fetchWeighbridgeParties,
   fetchWeighbridgeSites,
 } from '@/features/weighbridge/api';
+import { useFormErrorScroll } from '@/hooks/useFormErrorScroll';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 
-type PickerKind = 'site' | 'material' | 'party' | null;
+type RegisterFieldKey = 'site' | 'plate' | 'material';
 
 export default function GrainTripRegisterScreen() {
   const router = useRouter();
-  const colors = useThemeColors();
   const qc = useQueryClient();
   const { isOffline } = useNetworkStatus();
   const params = useLocalSearchParams<{ tripId?: string }>();
   const editTripId = Number(params.tripId ?? 0);
   const isEdit = Number.isFinite(editTripId) && editTripId > 0;
   const reqIdRef = useRef('');
+  const scrollRef = useRef<ScrollViewInstance | null>(null);
+  const { registerSection, registerField, scrollToFirstError } = useFormErrorScroll(scrollRef);
 
   const [siteDraft, setSiteDraft] = useState<string | undefined>();
   const [plateDraft, setPlateDraft] = useState<string | undefined>();
@@ -43,8 +62,8 @@ export default function GrainTripRegisterScreen() {
   const [contractDraft, setContractDraft] = useState<string | undefined>();
   const [remarkDraft, setRemarkDraft] = useState<string | undefined>();
   const [bindUnlinked, setBindUnlinked] = useState(true);
-  const [picker, setPicker] = useState<PickerKind>(null);
-  const [pickerSearch, setPickerSearch] = useState('');
+  const [touched, setTouched] = useState<Partial<Record<RegisterFieldKey, boolean>>>({});
+  const [submitted, setSubmitted] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ['app-grain-trip-detail', editTripId],
@@ -57,11 +76,15 @@ export default function GrainTripRegisterScreen() {
     enabled: !isEdit,
   });
   const sitesQuery = useQuery({ queryKey: ['wb-sites'], queryFn: fetchWeighbridgeSites });
-  const materialsQuery = useQuery({ queryKey: ['wb-materials'], queryFn: fetchWeighbridgeMaterials });
+  const materialsQuery = useQuery({
+    queryKey: ['wb-materials'],
+    queryFn: fetchWeighbridgeMaterials,
+  });
   const partiesQuery = useQuery({ queryKey: ['wb-parties'], queryFn: fetchWeighbridgeParties });
 
   const orig = isEdit ? detailQuery.data?.trip : undefined;
-  const siteCode = siteDraft ?? orig?.siteCode ?? (!isEdit ? defaultsQuery.data?.siteCode : undefined) ?? '';
+  const siteCode =
+    siteDraft ?? orig?.siteCode ?? (!isEdit ? defaultsQuery.data?.siteCode : undefined) ?? '';
   const plate = plateDraft ?? orig?.plate ?? '';
   const materialCode = materialDraft ?? orig?.materialCode ?? '';
   const partyCode = partyDraft ?? orig?.partyCode ?? '';
@@ -77,6 +100,77 @@ export default function GrainTripRegisterScreen() {
     enabled: !isEdit && Boolean(siteCode) && normalizedPlate.length >= 7,
   });
   const unlinkedInsp = unlinkedQuery.data?.items?.[0];
+
+  const dirty =
+    siteDraft !== undefined ||
+    plateDraft !== undefined ||
+    materialDraft !== undefined ||
+    partyDraft !== undefined ||
+    driverDraft !== undefined ||
+    phoneDraft !== undefined ||
+    contractDraft !== undefined ||
+    remarkDraft !== undefined;
+
+  const { requestLeave, confirmDialogProps } = useUnsavedChangesGuard({
+    dirty,
+    onLeave: () => safeBack(router, '/grain-intake/flow'),
+  });
+
+  const siteOptions = useMemo<SelectOption<string>[]>(
+    () =>
+      (sitesQuery.data ?? [])
+        .filter((s) => s.enabled)
+        .map((s) => ({
+          value: s.code,
+          label: s.name,
+          subtitle: s.code,
+          keywords: [s.name, s.code],
+        })),
+    [sitesQuery.data],
+  );
+
+  const materialOptions = useMemo<SelectOption<string>[]>(
+    () =>
+      (materialsQuery.data ?? [])
+        .filter((m) => m.enabled)
+        .map((m) => ({
+          value: m.code,
+          label: m.name,
+          subtitle: m.code,
+          badge: m.inspectionMethod === 'visual' ? '目测' : '化验',
+          badgeTone: m.inspectionMethod === 'visual' ? 'neutral' : 'info',
+          keywords: [m.name, m.code],
+        })),
+    [materialsQuery.data],
+  );
+
+  const partyOptions = useMemo<SelectOption<string>[]>(
+    () =>
+      (partiesQuery.data ?? [])
+        .filter((p) => p.enabled && p.isSupplier !== false)
+        .map((p) => ({
+          value: p.code,
+          label: p.name,
+          subtitle: p.code,
+          keywords: [p.name, p.code],
+        })),
+    [partiesQuery.data],
+  );
+
+  const selectedSite = (sitesQuery.data ?? []).find((s) => s.code === siteCode);
+  const selectedMaterial = (materialsQuery.data ?? []).find((m) => m.code === materialCode);
+  const selectedParty = (partiesQuery.data ?? []).find((p) => p.code === partyCode);
+
+  const fieldErrors = useMemo<Partial<Record<RegisterFieldKey, string>>>(() => {
+    const next: Partial<Record<RegisterFieldKey, string>> = {};
+    if (!siteCode.trim()) next.site = '请选择厂区';
+    if (!normalizedPlate) next.plate = '请输入车牌号';
+    if (!materialCode.trim()) next.material = '请选择粮种';
+    return next;
+  }, [siteCode, normalizedPlate, materialCode]);
+
+  const visibleError = (key: RegisterFieldKey) =>
+    submitted || touched[key] ? fieldErrors[key] : undefined;
 
   const saveMutation = useMutation({
     mutationFn: () => {
@@ -116,191 +210,209 @@ export default function GrainTripRegisterScreen() {
     onError: (err: Error) => toast.error('保存失败', err.message),
   });
 
-  const siteName = useMemo(
-    () => sitesQuery.data?.find((s) => s.code === siteCode)?.name || siteCode || '请选择厂区',
-    [sitesQuery.data, siteCode],
-  );
-  const materialName = useMemo(
-    () => materialsQuery.data?.find((m) => m.code === materialCode)?.name || materialCode || '请选择粮种',
-    [materialsQuery.data, materialCode],
-  );
-  const partyName = useMemo(
-    () => partiesQuery.data?.find((p) => p.code === partyCode)?.name || (partyCode || '待核实（选填）'),
-    [partiesQuery.data, partyCode],
-  );
+  const handleSubmit = () => {
+    setSubmitted(true);
+    const errorKeys = Object.keys(fieldErrors) as RegisterFieldKey[];
+    if (errorKeys.length > 0) {
+      scrollToFirstError(errorKeys);
+      toast.warning('请完善必填项', fieldErrors[errorKeys[0]!] ?? '请检查表单输入');
+      return;
+    }
+    saveMutation.mutate();
+  };
 
-  const pickerItems = useMemo(() => {
-    const q = pickerSearch.trim().toLowerCase();
-    if (picker === 'site') {
-      return (sitesQuery.data ?? [])
-        .filter((s) => s.enabled && (!q || s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q)))
-        .map((s) => ({ code: s.code, label: `${s.name}（${s.code}）` }));
-    }
-    if (picker === 'material') {
-      return (materialsQuery.data ?? [])
-        .filter((m) => m.enabled && (!q || m.name.toLowerCase().includes(q) || m.code.toLowerCase().includes(q)))
-        .map((m) => ({ code: m.code, label: `${m.name}（${m.inspectionMethod === 'visual' ? '目测' : '化验'}）` }));
-    }
-    if (picker === 'party') {
-      return (partiesQuery.data ?? [])
-        .filter((p) => p.enabled && p.isSupplier !== false && (!q || p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q)))
-        .map((p) => ({ code: p.code, label: p.name }));
-    }
-    return [];
-  }, [picker, pickerSearch, sitesQuery.data, materialsQuery.data, partiesQuery.data]);
-
-  const canSubmit = Boolean(siteCode && normalizedPlate && materialCode) && !saveMutation.isPending;
+  const filledOptionalCount = [driver, driverPhone, contractNo, remark].filter((v) =>
+    Boolean(v.trim()),
+  ).length;
+  const ready = !(isEdit && (detailQuery.isLoading || detailQuery.isError));
 
   return (
-    <ScreenScaffold scroll banner={isOffline ? <OfflineBanner /> : null}>
-      <PageHeader
-        title={isEdit ? '更正流转单' : '登记流转单'}
-        subtitle="厂区、车牌、粮种必填，供应商可先留空"
-        onBack={() => safeBack(router, '/grain-intake/flow')}
-      />
-
+    <ScreenScaffold
+      branded={ready}
+      scroll
+      scrollRef={scrollRef}
+      maxWidth="form"
+      footerStyle="dock"
+      header={
+        <PageHeader
+          variant="sticky"
+          tone={ready ? 'navy' : 'default'}
+          title={isEdit ? '更正流转单' : '登记流转单'}
+          onBack={requestLeave}
+        />
+      }
+      footer={
+        ready ? (
+          <FloatingActionDock
+            primary={{
+              label: isEdit ? '保存更正' : '确认登记',
+              icon: 'arrow',
+              loading: saveMutation.isPending,
+              disabled: isOffline || saveMutation.isPending,
+              onPress: handleSubmit,
+            }}
+          />
+        ) : undefined
+      }
+      banner={isOffline ? <OfflineBanner /> : null}
+    >
       {isEdit && detailQuery.isLoading ? (
         <LoadingState message="正在加载流转单信息..." />
       ) : isEdit && detailQuery.isError ? (
-        <ErrorState title="加载失败" message="请重试" onRetry={() => void detailQuery.refetch()} />
+        <ErrorState
+          title="加载失败"
+          message="请重试"
+          onRetry={() => void detailQuery.refetch()}
+        />
       ) : (
-        <View className="gap-4 pb-8">
-          <SectionHeader title="基础车辆信息" />
-          <View className="gap-3 rounded-2xl border border-border bg-surface p-4">
-            <View className="gap-1">
-              <Text variant="caption" tone="secondary">厂区 *</Text>
-              <Pressable
-                onPress={() => {
-                  setPickerSearch('');
-                  setPicker('site');
+        <SearchableSelect
+          title="选择厂区"
+          placeholder="请选择厂区"
+          searchPlaceholder="搜索厂区名称或编码"
+          options={siteOptions}
+          value={siteCode || undefined}
+          loading={sitesQuery.isLoading}
+          error={visibleError('site')}
+          onChange={(val) => {
+            setSiteDraft(val ?? '');
+            setTouched((prev) => ({ ...prev, site: true }));
+          }}
+          renderTrigger={({ open: openSite }) => (
+            <>
+              <HeroFormStage
+                label="入厂车牌号"
+                required
+                value={plate}
+                onChangeText={setPlateDraft}
+                onBlur={() => setTouched((prev) => ({ ...prev, plate: true }))}
+                placeholder="晋K·88219"
+                autoCapitalize="characters"
+                error={visibleError('plate')}
+                onLayout={registerField('plate')}
+                pill={{
+                  label: '厂区',
+                  value: selectedSite?.name || siteCode,
+                  placeholder: '请选择厂区',
+                  onPress: openSite,
+                  error: visibleError('site'),
                 }}
-                className="rounded-xl border border-border bg-surface-secondary px-3 py-2.5"
-              >
-                <Text variant="body-sm">{siteName}</Text>
-              </Pressable>
-            </View>
+              />
 
-            <Input
-              label="车牌号 *"
-              placeholder="例如：晋A12345"
-              autoCapitalize="characters"
-              value={plate}
-              onChangeText={setPlateDraft}
-            />
+              <View className="-mt-4 gap-3">
+                <SectionCard contentPadding="none" onLayout={registerSection('core')}>
+                  <SearchableSelect
+                    title="选择粮种"
+                    placeholder="请选择粮种"
+                    searchPlaceholder="搜索粮种名称或编码"
+                    options={materialOptions}
+                    value={materialCode || undefined}
+                    loading={materialsQuery.isLoading}
+                    error={visibleError('material')}
+                    onChange={(val) => {
+                      setMaterialDraft(val ?? '');
+                      setTouched((prev) => ({ ...prev, material: true }));
+                    }}
+                    renderTrigger={({ open: openMaterial }) => (
+                      <FormRow
+                        label="粮种"
+                        required
+                        value={selectedMaterial?.name || materialCode || undefined}
+                        placeholder="请选择"
+                        badge={
+                          selectedMaterial
+                            ? {
+                                label: selectedMaterial.inspectionMethod === 'visual' ? '目测' : '化验',
+                                tone: selectedMaterial.inspectionMethod === 'visual' ? 'neutral' : 'info',
+                              }
+                            : undefined
+                        }
+                        error={visibleError('material')}
+                        onLayout={registerField('material', 'core')}
+                        onPress={openMaterial}
+                      />
+                    )}
+                  />
 
-            <View className="gap-1">
-              <Text variant="caption" tone="secondary">粮种 *</Text>
-              <Pressable
-                onPress={() => {
-                  setPickerSearch('');
-                  setPicker('material');
-                }}
-                className="rounded-xl border border-border bg-surface-secondary px-3 py-2.5"
-              >
-                <Text variant="body-sm">{materialName}</Text>
-              </Pressable>
-            </View>
+                  <Separator />
 
-            <View className="gap-1">
-              <Text variant="caption" tone="secondary">供应商（选填，可在关磅单时自动反填）</Text>
-              <View className="flex-row items-center gap-2">
-                <Pressable
-                  onPress={() => {
-                    setPickerSearch('');
-                    setPicker('party');
-                  }}
-                  className="flex-1 rounded-xl border border-border bg-surface-secondary px-3 py-2.5"
-                >
-                  <Text variant="body-sm">{partyName}</Text>
-                </Pressable>
-                {partyCode ? (
-                  <Button size="sm" variant="outline" onPress={() => setPartyDraft('')}>
-                    清空
-                  </Button>
+                  <SearchableSelect
+                    title="选择供应商"
+                    placeholder="待核实（选填）"
+                    searchPlaceholder="搜索供应商名称或编码"
+                    options={partyOptions}
+                    value={partyCode || undefined}
+                    loading={partiesQuery.isLoading}
+                    clearable
+                    onChange={(val) => setPartyDraft(val ?? '')}
+                    renderTrigger={({ open: openParty }) => (
+                      <FormRow
+                        label="供应商"
+                        value={selectedParty?.name || partyCode || undefined}
+                        placeholder="待核实（选填）"
+                        onPress={openParty}
+                      />
+                    )}
+                  />
+                </SectionCard>
+
+                {!isEdit && unlinkedInsp ? (
+                  <FormSwitchRow
+                    standalone
+                    control="checkbox"
+                    tone="info"
+                    checked={bindUnlinked}
+                    onChange={setBindUnlinked}
+                    label={`发现同车牌独立化验单 ${unlinkedInsp.number}`}
+                    description={`${unlinkedInsp.conclusion === 'accept' ? '接收' : '拒收'} · 水分 ${unlinkedInsp.moisture}% · 保存时自动关联`}
+                  />
                 ) : null}
-              </View>
-            </View>
-          </View>
 
-          {!isEdit && unlinkedInsp ? (
-            <Pressable
-              onPress={() => setBindUnlinked((v) => !v)}
-              className="flex-row items-center gap-3 rounded-2xl border border-info-border bg-info-subtle p-4"
-            >
-              <View
-                className={`h-5 w-5 items-center justify-center rounded border ${
-                  bindUnlinked ? 'border-brand bg-brand' : 'border-border bg-surface'
-                }`}
-              >
-                {bindUnlinked ? <Check size={14} color={colors.brandForeground} /> : null}
+                <FormSection
+                  title="补充信息（司机 / 电话 / 合同 / 备注）"
+                  collapsible
+                  hasValue={filledOptionalCount > 0}
+                  collapsedHint={filledOptionalCount > 0 ? `已填 ${filledOptionalCount} 项` : '选填'}
+                  className="shadow-sm dark:shadow-none"
+                >
+                  <View className="-mx-4 -my-1">
+                    <FormInputRow
+                      label="司机姓名"
+                      placeholder="选填"
+                      value={driver}
+                      onChangeText={setDriverDraft}
+                    />
+                    <Separator />
+                    <FormInputRow
+                      label="联系电话"
+                      keyboardType="phone-pad"
+                      placeholder="选填"
+                      value={driverPhone}
+                      onChangeText={setPhoneDraft}
+                    />
+                    <Separator />
+                    <FormInputRow
+                      label="合同编号"
+                      placeholder="选填"
+                      value={contractNo}
+                      onChangeText={setContractDraft}
+                    />
+                    <Separator />
+                    <FormInputRow
+                      label="备注"
+                      placeholder="选填"
+                      value={remark}
+                      onChangeText={setRemarkDraft}
+                      multiline
+                    />
+                  </View>
+                </FormSection>
               </View>
-              <View className="flex-1">
-                <Text variant="body-sm" className="font-semibold">
-                  发现同车牌独立化验单 {unlinkedInsp.number}
-                </Text>
-                <Text variant="caption" tone="secondary">
-                  {unlinkedInsp.conclusion === 'accept' ? '接收' : '拒收'} · 水分 {unlinkedInsp.moisture}% · 保存时自动关联
-                </Text>
-              </View>
-            </Pressable>
-          ) : null}
-
-          <SectionHeader title="补充信息（选填）" />
-          <View className="gap-3 rounded-2xl border border-border bg-surface p-4">
-            <Input label="司机姓名" placeholder="选填" value={driver} onChangeText={setDriverDraft} />
-            <Input label="联系电话" placeholder="选填" value={driverPhone} onChangeText={setPhoneDraft} />
-            <Input label="合同编号" placeholder="选填" value={contractNo} onChangeText={setContractDraft} />
-            <Input label="备注" placeholder="选填" value={remark} onChangeText={setRemarkDraft} />
-          </View>
-
-          <Button
-            variant="primary"
-            disabled={!canSubmit}
-            loading={saveMutation.isPending}
-            onPress={() => saveMutation.mutate()}
-          >
-            {isEdit ? '保存更正' : '确认登记流转单'}
-          </Button>
-        </View>
+            </>
+          )}
+        />
       )}
 
-      <BottomSheetModal
-        visible={picker !== null}
-        title={picker === 'site' ? '选择厂区' : picker === 'material' ? '选择粮种' : '选择供应商'}
-        onClose={() => setPicker(null)}
-      >
-        <View className="gap-3 pb-4">
-          <Input
-            placeholder="输入关键词筛选..."
-            value={pickerSearch}
-            onChangeText={setPickerSearch}
-          />
-          <View className="overflow-hidden rounded-xl border border-border bg-surface">
-            {pickerItems.length === 0 ? (
-              <View className="p-4">
-                <Text variant="body-sm" tone="tertiary">暂无匹配选项</Text>
-              </View>
-            ) : (
-              pickerItems.slice(0, 40).map((item, idx) => (
-                <React.Fragment key={item.code}>
-                  {idx > 0 ? <Separator /> : null}
-                  <Pressable
-                    onPress={() => {
-                      if (picker === 'site') setSiteDraft(item.code);
-                      if (picker === 'material') setMaterialDraft(item.code);
-                      if (picker === 'party') setPartyDraft(item.code);
-                      setPicker(null);
-                    }}
-                    className="p-3.5 active:bg-surface-secondary"
-                  >
-                    <Text variant="body-sm">{item.label}</Text>
-                  </Pressable>
-                </React.Fragment>
-              ))
-            )}
-          </View>
-        </View>
-      </BottomSheetModal>
+      <ConfirmDialog {...confirmDialogProps} />
     </ScreenScaffold>
   );
 }

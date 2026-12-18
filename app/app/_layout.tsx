@@ -105,48 +105,46 @@ function RootNavigator() {
   }, []);
   if (status === 'hydrating')
     return (
-      <ScreenScaffold maxWidth="form" edges={['top', 'bottom']} contentClassName="gap-4">
-        <LoadingState message="正在恢复登录状态…" />
-        {slowHydrating ? (
-          <View className="pb-6">
-            <Button variant="outline" label="重新登录" onPress={() => void signOut()} />
-          </View>
-        ) : null}
-      </ScreenScaffold>
+      <>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <ScreenScaffold
+          maxWidth="form"
+          edges={['top', 'bottom']}
+          contentClassName="gap-4"
+          manageStatusBar={false}
+        >
+          <LoadingState message="正在恢复登录状态…" />
+          {slowHydrating ? (
+            <View className="pb-6">
+              <Button variant="outline" label="重新登录" onPress={() => void signOut()} />
+            </View>
+          ) : null}
+        </ScreenScaffold>
+      </>
     );
   if (status === 'restricted')
     return (
-      <ScreenScaffold
-        maxWidth="form"
-        edges={['top', 'bottom']}
-        contentClassName="gap-4 justify-center"
-      >
-        <Text variant="title">
-          {restrictedKind === 'recoverable' ? '恢复登录失败' : '暂时无法进入'}
-        </Text>
-        <Text>{notice}</Text>
-        <Button label="重试" onPress={() => void refreshContext()} />
-        <Button variant="outline" label="退出登录" onPress={() => void signOut()} />
-      </ScreenScaffold>
+      <>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <ScreenScaffold
+          maxWidth="form"
+          edges={['top', 'bottom']}
+          contentClassName="gap-4 justify-center"
+          manageStatusBar={false}
+        >
+          <Text variant="title">
+            {restrictedKind === 'recoverable' ? '恢复登录失败' : '暂时无法进入'}
+          </Text>
+          <Text>{notice}</Text>
+          <Button label="重试" onPress={() => void refreshContext()} />
+          <Button variant="outline" label="退出登录" onPress={() => void signOut()} />
+        </ScreenScaffold>
+      </>
     );
   const modules = user?.moduleIds ?? [];
   return (
     <>
-      <StatusBar
-        style={
-          isDark ||
-          [
-            '(tabs)',
-            '(tabs)/index',
-            '(tabs)/profile',
-            '(customer)/account',
-            '(customer)/home',
-            '(auth)/login',
-          ].includes(path)
-            ? 'light'
-            : 'dark'
-        }
-      />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <Stack
         key={status === 'unauthenticated' ? 'unauthenticated' : `session-${sessionVersion}`}
         screenOptions={{
@@ -162,6 +160,10 @@ function RootNavigator() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="favorites" />
           <Stack.Screen name="queue" />
+          <Stack.Screen name="account/diagnostics" />
+        </Stack.Protected>
+        <Stack.Protected guard={employee && modules.includes('finance-requests')}>
+          <Stack.Screen name="account/drafts" />
         </Stack.Protected>
         <Stack.Protected guard={customer}>
           <Stack.Screen name="(customer)" />
@@ -170,6 +172,10 @@ function RootNavigator() {
         </Stack.Protected>
         <Stack.Protected guard={employee || customer}>
           <Stack.Screen name="messages" />
+          <Stack.Screen name="account/profile" />
+          <Stack.Screen name="account/change-password" />
+          <Stack.Screen name="account/appearance" />
+          <Stack.Screen name="account/about" />
         </Stack.Protected>
         <Stack.Protected guard={customer || (employee && modules.includes('grain-settlement'))}>
           <Stack.Screen name="finance/grain-settlement" />

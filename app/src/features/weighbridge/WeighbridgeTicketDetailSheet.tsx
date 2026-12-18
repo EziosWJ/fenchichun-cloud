@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
-import { Button, Separator, Text } from '@/components/ui';
-import { BottomSheetModal, StatusBadge } from '@/components/shared';
+import { Button, Text } from '@/components/ui';
+import {
+  BottomSheetModal,
+  KeyValueGroup,
+  MetricSummaryStrip,
+  StatusBadge,
+  type KeyValueItem,
+} from '@/components/shared';
 import { TicketPreviewModal } from '@/features/material-stats/TicketPreviewModal';
 import { calcFinalNet } from './api';
 import { beijingClockOf, beijingDateOf } from './time';
@@ -32,27 +38,6 @@ function formatAdjustmentLine(item: NetAdjustmentItem): string {
   return `${name}${rate}：${amount}`;
 }
 
-function DetailRow({
-  label,
-  value,
-  tabular = false,
-}: {
-  label: string;
-  value: string;
-  tabular?: boolean;
-}) {
-  return (
-    <View className="flex-row items-start justify-between gap-4">
-      <Text variant="body-sm" tone="secondary">
-        {label}
-      </Text>
-      <Text variant="body-sm" tabular={tabular} className="flex-1 text-right font-medium">
-        {value || '—'}
-      </Text>
-    </View>
-  );
-}
-
 export interface WeighbridgeTicketDetailSheetProps {
   visible: boolean;
   item: TicketResult | null;
@@ -81,6 +66,63 @@ export function WeighbridgeTicketDetailSheet({
   const secondMoment = formatBeijingDateTime(ticket.secondWeighedAt ?? ticket.secondConfirmedAt);
   const issuedMoment = formatBeijingDateTime(ticket.issuedAt);
 
+  const detailItems: KeyValueItem[] = [
+    {
+      label: '物料 / 方向',
+      value: `${ticket.materialName || ticket.materialCode || '—'}${ticket.materialSpec ? `（${ticket.materialSpec}）` : ''} · ${ticket.direction === 'outbound' ? '出厂' : '入厂'}`,
+    },
+    { label: '往来主体', value: ticket.partyName || '—' },
+    { label: '过磅厂区', value: item.siteCode || '—' },
+    { label: '出单时间', value: issuedMoment, tabular: true },
+    {
+      label: isManualSupplement ? '实际首磅时间' : '首磅时间',
+      value: firstMoment,
+      tabular: true,
+    },
+    {
+      label: isManualSupplement ? '实际回磅时间' : '回磅时间',
+      value: secondMoment,
+      tabular: true,
+    },
+    {
+      label: '重量来源',
+      value: isManualSupplement
+        ? `毛重 ${formatWeightSource(ticket.grossSource)} / 皮重 ${formatWeightSource(ticket.tareSource)}`
+        : undefined,
+      hideIfEmpty: true,
+    },
+    {
+      label: '重开原单号',
+      value: ticket.previousTicketNo || undefined,
+      tabular: true,
+      hideIfEmpty: true,
+    },
+    {
+      label: '司机 / 电话',
+      value:
+        ticket.driver || ticket.driverPhone
+          ? `${ticket.driver || '—'} ${ticket.driverPhone || ''}`.trim()
+          : undefined,
+      tabular: true,
+      hideIfEmpty: true,
+    },
+    { label: '司磅员', value: ticket.issuerName || '—' },
+    {
+      label: '重量调整',
+      value:
+        ticket.adjustedBy || ticket.adjustedAt
+          ? `${ticket.adjustedBy || '—'} · ${formatBeijingDateTime(ticket.adjustedAt)}`
+          : undefined,
+      tabular: true,
+      hideIfEmpty: true,
+    },
+    {
+      label: '调整备注',
+      value: ticket.adjustmentRemark || undefined,
+      hideIfEmpty: true,
+    },
+  ];
+
   return (
     <>
       <BottomSheetModal
@@ -90,128 +132,62 @@ export function WeighbridgeTicketDetailSheet({
         footer={
           <Button
             label="电子磅单预览"
-            variant="secondary"
+            variant="primary"
+            size="sm"
+            className="w-full rounded-full"
             onPress={() => setPreviewOpen(true)}
           />
         }
       >
-        <View className="rounded-xl border border-border bg-surface p-4">
-          <View className="flex-row items-center justify-between gap-2">
-            <View className="flex-1">
-              <Text variant="title-sm" tabular>
-                {ticket.plate || '—'}
-              </Text>
-              <Text variant="caption" tone="secondary" tabular className="mt-0.5">
-                磅单号：{ticket.ticketNo || '—'}
-              </Text>
+        <View className="gap-3 pb-2">
+          <View className="rounded-2xl bg-surface-secondary/70 px-4 py-3.5">
+            <View className="flex-row items-center justify-between gap-2">
+              <View className="min-w-0 flex-1">
+                <Text variant="title-sm" tabular className="font-semibold">
+                  {ticket.plate || '—'}
+                </Text>
+                <Text variant="caption" tone="secondary" tabular className="mt-0.5">
+                  磅单号：{ticket.ticketNo || '—'}
+                </Text>
+              </View>
+              <View className="flex-row items-center gap-1.5">
+                {isManualSupplement ? <StatusBadge label="人工补单" tone="warning" /> : null}
+                <StatusBadge
+                  label={isVoid ? '已作废' : isReopened ? '重开有效' : '有效磅单'}
+                  tone={isVoid ? 'danger' : isReopened ? 'info' : 'success'}
+                />
+              </View>
             </View>
-            <View className="flex-row items-center gap-1.5">
-              {isManualSupplement ? <StatusBadge label="人工补单" tone="warning" /> : null}
-              <StatusBadge
-                label={isVoid ? '已作废' : isReopened ? '重开有效' : '有效磅单'}
-                tone={isVoid ? 'danger' : isReopened ? 'info' : 'success'}
-              />
-            </View>
-          </View>
 
-          {isVoid ? (
-            <View className="mt-3 rounded-xl border border-danger-border bg-danger-subtle px-3 py-2">
-              <Text variant="caption" tone="danger">
-                作废原因：{item.voidReason || '—'}
-              </Text>
-              <Text variant="caption" tone="danger" className="mt-0.5">
-                操作人：{item.voidedBy || '—'} · 作废时间：{formatBeijingDateTime(item.voidedAt)}
-              </Text>
-            </View>
-          ) : null}
-
-          <Separator className="my-3.5" />
-
-          <View className="gap-2.5">
-            <DetailRow
-              label="物料 / 方向"
-              value={`${ticket.materialName || ticket.materialCode || '—'}${ticket.materialSpec ? `（${ticket.materialSpec}）` : ''} · ${ticket.direction === 'outbound' ? '出厂' : '入厂'}`}
-            />
-            <DetailRow label="往来主体" value={ticket.partyName || '—'} />
-            <DetailRow label="过磅厂区" value={item.siteCode || '—'} />
-            <DetailRow label="出单时间" value={issuedMoment} tabular />
-            <DetailRow
-              label={isManualSupplement ? '实际首磅时间' : '首磅时间'}
-              value={firstMoment}
-              tabular
-            />
-            <DetailRow
-              label={isManualSupplement ? '实际回磅时间' : '回磅时间'}
-              value={secondMoment}
-              tabular
-            />
-            {isManualSupplement ? (
-              <DetailRow
-                label="重量来源"
-                value={`毛重 ${formatWeightSource(ticket.grossSource)} / 皮重 ${formatWeightSource(ticket.tareSource)}`}
-              />
-            ) : null}
-            {ticket.previousTicketNo ? (
-              <DetailRow label="重开原单号" value={ticket.previousTicketNo} tabular />
-            ) : null}
-            {ticket.driver || ticket.driverPhone ? (
-              <DetailRow
-                label="司机 / 电话"
-                value={`${ticket.driver || '—'} ${ticket.driverPhone || ''}`.trim()}
-              />
-            ) : null}
-            <DetailRow label="司磅员" value={ticket.issuerName || '—'} />
-            {ticket.adjustedBy || ticket.adjustedAt ? (
-              <DetailRow
-                label="重量调整"
-                value={`${ticket.adjustedBy || '—'} · ${formatBeijingDateTime(ticket.adjustedAt)}`}
-                tabular
-              />
-            ) : null}
-            {ticket.adjustmentRemark ? (
-              <DetailRow label="调整备注" value={ticket.adjustmentRemark} />
+            {isVoid ? (
+              <View className="mt-3 rounded-xl bg-danger-subtle px-3 py-2">
+                <Text variant="caption" tone="danger">
+                  作废原因：{item.voidReason || '—'}
+                </Text>
+                <Text variant="caption" tone="danger" tabular className="mt-0.5">
+                  操作人：{item.voidedBy || '—'} · {formatBeijingDateTime(item.voidedAt)}
+                </Text>
+              </View>
             ) : null}
           </View>
 
-          <Separator className="my-3.5" />
+          <MetricSummaryStrip
+            tone="surface"
+            className="bg-surface-secondary/70 shadow-none dark:border-0"
+            items={[
+              { label: '毛重', value: `${ticket.finalGross || '—'} 吨` },
+              { label: '皮重', value: `${ticket.finalTare || '—'} 吨` },
+              { label: '扣重', value: `${ticket.netAdjustment || '0.00'} 吨` },
+              { label: '扣后净重', value: `${netTons} 吨`, tone: 'brand' },
+            ]}
+          />
 
-          <View className="flex-row justify-between rounded-lg bg-surface-secondary px-3 py-2.5">
-            <View>
-              <Text variant="caption" tone="secondary">
-                毛重
-              </Text>
-              <Text variant="body-strong" tabular className="mt-0.5">
-                {ticket.finalGross || '—'} 吨
-              </Text>
-            </View>
-            <View>
-              <Text variant="caption" tone="secondary">
-                皮重
-              </Text>
-              <Text variant="body-strong" tabular className="mt-0.5">
-                {ticket.finalTare || '—'} 吨
-              </Text>
-            </View>
-            <View>
-              <Text variant="caption" tone="secondary">
-                扣重
-              </Text>
-              <Text variant="body-strong" tabular className="mt-0.5">
-                {ticket.netAdjustment || '0.00'} 吨
-              </Text>
-            </View>
-            <View className="items-end">
-              <Text variant="caption" tone="secondary">
-                扣后净重
-              </Text>
-              <Text variant="body-strong" tone="brand" tabular className="mt-0.5 font-bold">
-                {netTons} 吨
-              </Text>
-            </View>
+          <View className="rounded-2xl bg-surface-secondary/45 px-4 py-1">
+            <KeyValueGroup divided items={detailItems} />
           </View>
 
           {hasWeightChanged ? (
-            <View className="mt-2.5 rounded-lg border border-border/70 px-3 py-2">
+            <View className="rounded-xl bg-surface-secondary/70 px-3.5 py-2.5">
               <Text variant="caption" tone="secondary" tabular>
                 原始称重：毛重 {ticket.originalGross || '—'} 吨 · 皮重 {ticket.originalTare || '—'} 吨
               </Text>
@@ -219,7 +195,7 @@ export function WeighbridgeTicketDetailSheet({
           ) : null}
 
           {ticket.netAdjustments && ticket.netAdjustments.length > 0 ? (
-            <View className="mt-2.5 gap-1 rounded-lg border border-border/70 px-3 py-2">
+            <View className="gap-1 rounded-xl bg-surface-secondary/70 px-3.5 py-2.5">
               <Text variant="caption" tone="secondary" className="font-semibold">
                 扣重明细
               </Text>

@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
-import { Button, cn, Separator, Text } from '@/components/ui';
+import { Button, cn, getFieldBoxClass, Separator, Text, type FieldAppearance } from '@/components/ui';
 import { BottomSheetModal } from './BottomSheetModal';
 import { SearchBar } from './SearchBar';
 import { StatusBadge } from './StatusBadge';
@@ -30,6 +30,14 @@ export interface CascaderProps<T extends string | number = string> {
   disabled?: boolean;
   error?: string;
   emptyText?: string;
+  appearance?: FieldAppearance;
+  /** 自定义触发器（例如方向 2 的无灰框 FormRow 或 HeroFormStage 毛玻璃胶囊） */
+  renderTrigger?: (ctx: {
+    open: () => void;
+    clear: () => void;
+    displayValue: string;
+    hasValue: boolean;
+  }) => React.ReactNode;
   className?: string;
 }
 
@@ -49,6 +57,8 @@ export function Cascader<T extends string | number = string>({
   disabled = false,
   error,
   emptyText = '暂无可选项',
+  appearance = 'filled',
+  renderTrigger,
   className,
 }: CascaderProps<T>) {
   const colors = useThemeColors();
@@ -160,59 +170,68 @@ export function Cascader<T extends string | number = string>({
 
   return (
     <>
-      <View
-        className={cn(
-          'min-h-[50px] flex-row items-center gap-1.5 rounded-xl border px-3.5 py-2.5',
-          disabled
-            ? 'border-disabled-border bg-disabled'
-            : error
-              ? 'border-danger bg-surface'
-              : 'border-border bg-surface',
-          className,
-        )}
-      >
-        <Pressable
-          disabled={disabled}
-          onPress={handleOpen}
-          accessibilityRole="button"
-          accessibilityLabel={title}
-          accessibilityState={{ disabled }}
-          className="min-w-0 flex-1 flex-row items-center self-stretch active:opacity-60"
+      {renderTrigger ? (
+        renderTrigger({
+          open: handleOpen,
+          clear: handleClear,
+          displayValue,
+          hasValue,
+        })
+      ) : (
+        <View
+          className={cn(
+            getFieldBoxClass({
+              appearance,
+              disabled,
+              error: Boolean(error),
+            }),
+            'gap-1.5 py-2.5',
+            className,
+          )}
         >
-          <Text
-            variant="body"
-            tone={disabled ? 'tertiary' : hasValue ? 'default' : 'tertiary'}
-            numberOfLines={1}
-            className="flex-1"
-          >
-            {hasValue ? displayValue : placeholder}
-          </Text>
-        </Pressable>
-
-        {clearable && hasValue && !disabled ? (
           <Pressable
-            onPress={handleClear}
-            hitSlop={10}
+            disabled={disabled}
+            onPress={handleOpen}
             accessibilityRole="button"
-            accessibilityLabel="清空选择"
-            className="p-1"
+            accessibilityLabel={title}
+            accessibilityState={{ disabled }}
+            className="min-w-0 flex-1 flex-row items-center self-stretch active:opacity-60"
           >
-            <X size={16} color={colors.foregroundSecondary} />
+            <Text
+              variant="body"
+              tone={disabled ? 'tertiary' : hasValue ? 'default' : 'tertiary'}
+              numberOfLines={1}
+              className="flex-1"
+            >
+              {hasValue ? displayValue : placeholder}
+            </Text>
           </Pressable>
-        ) : null}
-        <Pressable
-          disabled={disabled}
-          onPress={handleOpen}
-          accessible={false}
-          hitSlop={8}
-          className="justify-center"
-        >
-          <ChevronDown
-            size={18}
-            color={disabled ? colors.disabledForeground : colors.foregroundTertiary}
-          />
-        </Pressable>
-      </View>
+
+          {clearable && hasValue && !disabled ? (
+            <Pressable
+              onPress={handleClear}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="清空选择"
+              className="p-1"
+            >
+              <X size={16} color={colors.foregroundSecondary} />
+            </Pressable>
+          ) : null}
+          <Pressable
+            disabled={disabled}
+            onPress={handleOpen}
+            accessible={false}
+            hitSlop={8}
+            className="justify-center"
+          >
+            <ChevronDown
+              size={18}
+              color={disabled ? colors.disabledForeground : colors.foregroundTertiary}
+            />
+          </Pressable>
+        </View>
+      )}
 
       <BottomSheetModal
         visible={open}
@@ -225,9 +244,9 @@ export function Cascader<T extends string | number = string>({
             <View className="flex-row gap-3">
               <Button
                 label="重置"
-                variant="outline"
+                variant="tonal"
                 size="sm"
-                className="flex-1"
+                className="flex-1 rounded-full"
                 onPress={() => {
                   setActivePath([]);
                   setActiveLevel(0);
@@ -237,46 +256,51 @@ export function Cascader<T extends string | number = string>({
               <Button
                 label={`确认选择：${draftNodes[draftNodes.length - 1]?.label ?? ''}`}
                 size="sm"
-                className="flex-[2]"
+                className="flex-[2] rounded-full"
                 onPress={handleConfirmCurrent}
               />
             </View>
           ) : undefined
         }
       >
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          className="mb-3"
-          contentContainerClassName="flex-row items-center gap-1.5"
-        >
-          {breadcrumbs.map((crumb, idx) => (
-            <React.Fragment key={crumb.level}>
-              {idx > 0 ? <ChevronRight size={14} color={colors.foregroundTertiary} /> : null}
+        <View className="mb-3 border-b border-border/50">
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerClassName="flex-row items-center gap-4"
+          >
+            {breadcrumbs.map((crumb) => (
               <Pressable
+                key={crumb.level}
                 onPress={() => handleBreadcrumbPress(crumb.level)}
-                className={cn(
-                  'rounded-lg px-2.5 py-1.5',
-                  crumb.active ? 'bg-brand-subtle' : 'bg-surface-secondary',
-                )}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: crumb.active }}
+                className="items-center pb-2 pt-1"
               >
                 <Text
                   variant="body-sm"
                   tone={crumb.active ? 'brand' : 'secondary'}
-                  className={cn(crumb.active && 'font-semibold')}
+                  className={cn(crumb.active ? 'font-semibold' : 'font-normal')}
                 >
                   {crumb.label}
                 </Text>
+                <View
+                  className={cn(
+                    'mt-1.5 h-[2.5px] w-5 rounded-full',
+                    crumb.active ? 'bg-brand' : 'opacity-0',
+                  )}
+                />
               </Pressable>
-            </React.Fragment>
-          ))}
-        </ScrollView>
+            ))}
+          </ScrollView>
+        </View>
 
         {searchable ? (
           <SearchBar
             value={query}
             onChangeText={setQuery}
             placeholder={searchPlaceholder}
+            appearance="filled"
             className="mb-3"
           />
         ) : null}

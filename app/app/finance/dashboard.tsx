@@ -2,14 +2,27 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight } from 'lucide-react-native';
+import {
+  Banknote,
+  BarChart3,
+  Building2,
+  ChevronDown,
+  FileSpreadsheet,
+  Landmark,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
 import { Separator, Text } from '@/components/ui';
 import {
+  DetailHero,
+  KeyValueGroup,
+  MetricSummaryStrip,
   PageHeader,
+  ProgressBar,
+  RecordRow,
   ScreenScaffold,
   SearchableSelect,
-  SectionHeader,
+  SectionCard,
   type SelectOption,
 } from '@/components/shared';
 import { safeBack } from '@/components/navigation';
@@ -17,6 +30,12 @@ import { ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
 import { fetchCompanies, fetchFinanceDashboard } from '@/features/finance/api';
 import { ACCOUNT_TYPE_LABELS, fmtMoney } from '@/features/finance/format';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
+
+const ACCOUNT_TYPE_ICONS: Record<string, LucideIcon> = {
+  BANK_CURRENT: Landmark,
+  CASH: Banknote,
+  ACCEPTANCE_BILL: FileSpreadsheet,
+};
 
 export default function FinanceDashboardScreen() {
   const router = useRouter();
@@ -47,35 +66,57 @@ export default function FinanceDashboardScreen() {
     [companiesQuery.data],
   );
 
+  const selectedCompany = (companiesQuery.data ?? []).find((c) => c.id === companyId);
+  const hasMultipleCompanies = (companiesQuery.data ?? []).length > 1;
   const data = query.data;
   const companyParam = companyId ? `&companyId=${companyId}` : '';
 
+  const totalBalance = useMemo(
+    () => (data?.balances ?? []).reduce((sum, b) => sum + Number(b.total || 0), 0),
+    [data?.balances],
+  );
+
+  const totalAccountsCount = useMemo(
+    () => (data?.balances ?? []).reduce((sum, b) => sum + b.count, 0),
+    [data?.balances],
+  );
+
+  const showHero = !query.isLoading && !query.isError;
+
+  const goMonthPaid = () =>
+    router.push(`/finance/cashier?tab=records&currentMonth=1${companyParam}` as Href);
+  const goUnbilled = () =>
+    router.push(
+      (companyId ? `/finance/unbilled?companyId=${companyId}` : '/finance/unbilled') as Href,
+    );
+  const goCashierQueue = () =>
+    router.push(`/finance/cashier?tab=queue${companyParam}` as Href);
+  const goAccounts = (accountType?: string) =>
+    router.push(
+      (accountType
+        ? `/finance/accounts?accountType=${accountType}${companyParam}`
+        : companyId
+          ? `/finance/accounts?companyId=${companyId}`
+          : '/finance/accounts') as Href,
+    );
+
   return (
     <ScreenScaffold
+      branded={showHero}
       scroll
+      header={
+        <PageHeader
+          variant="sticky"
+          tone={showHero ? 'navy' : 'default'}
+          bordered={showHero}
+          title="资金与欠票概览"
+          onBack={() => safeBack(router)}
+        />
+      }
       refreshing={query.isRefetching}
       onRefresh={() => void query.refetch()}
       banner={isOffline ? <OfflineBanner /> : null}
     >
-      <PageHeader
-        title="资金与欠票概览"
-
-        onBack={() => safeBack(router)}
-      />
-
-      {(companiesQuery.data ?? []).length > 1 ? (
-        <View className="mb-4">
-          <SearchableSelect
-            title="筛选公司主体"
-            placeholder="全部公司主体"
-            options={companyOptions}
-            value={companyId}
-            clearable
-            onChange={(val) => setCompanyId(val)}
-          />
-        </View>
-      ) : null}
-
       {query.isLoading ? (
         <LoadingState message="正在汇总资金数据..." />
       ) : query.isError ? (
@@ -85,115 +126,161 @@ export default function FinanceDashboardScreen() {
           onRetry={() => void query.refetch()}
         />
       ) : (
-        <View className="gap-5 pb-6">
-          <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-            <Pressable
-              onPress={() => router.push(('/finance/cashier?tab=records&currentMonth=1'+companyParam) as Href)}
-              accessibilityRole="button"
-              className="flex-row items-center justify-between px-4 py-3.5 active:bg-surface-secondary"
-            >
-              <Text variant="body-sm" tone="secondary">本月实付净额</Text>
-              <View className="flex-row items-center gap-1.5">
-                <Text variant="title-sm" tabular>¥ {fmtMoney(data?.monthPaidAmount)}</Text>
-                <ChevronRight size={16} color={colors.foregroundTertiary} />
-              </View>
-            </Pressable>
-            <Separator />
-            <Pressable
-              onPress={() =>
-                router.push(
-                  (companyId ? `/finance/unbilled?companyId=${companyId}` : '/finance/unbilled') as Href,
-                )
-              }
-              accessibilityRole="button"
-              className="flex-row items-center justify-between px-4 py-3.5 active:bg-surface-secondary"
-            >
-              <Text variant="body-sm" tone="secondary">累计欠票总额</Text>
-              <View className="flex-row items-center gap-1.5">
-                <Text
-                  variant="title-sm"
-                  tabular
-                  tone={Number(data?.totalUnbilled ?? 0) > 0 ? 'danger' : 'default'}
-                >
-                  ¥ {fmtMoney(data?.totalUnbilled)}
-                </Text>
-                <ChevronRight size={16} color={colors.foregroundTertiary} />
-              </View>
-            </Pressable>
-            <Separator />
-            <Pressable
-              onPress={() => router.push(('/finance/cashier?tab=queue'+companyParam) as Href)}
-              accessibilityRole="button"
-              className="flex-row items-center justify-between px-4 py-3.5 active:bg-surface-secondary"
-            >
-              <Text variant="body-sm" tone="secondary">待出纳付款单</Text>
-              <View className="flex-row items-center gap-1.5">
-                <Text variant="body-strong" tabular>{data?.pendingCashierCount ?? 0} 笔</Text>
-                <ChevronRight size={16} color={colors.foregroundTertiary} />
-              </View>
-            </Pressable>
-            <Separator />
-            <View className="flex-row items-center justify-between px-4 py-3.5">
-              <Text variant="body-sm" tone="secondary">7日内到期计划</Text>
-              <Text variant="body-strong" tabular>{data?.duePlanCount ?? 0} 期</Text>
-            </View>
-          </View>
+        <>
+          <DetailHero
+            eyebrow={
+              hasMultipleCompanies
+                ? undefined
+                : selectedCompany?.name || `共 ${totalAccountsCount} 个资金账户`
+            }
+            title="资金总余额"
+            primaryLabel={totalAccountsCount > 0 ? `${totalAccountsCount} 个启用账户` : undefined}
+            primaryValue={`¥ ${fmtMoney(totalBalance)}`}
+            statusSlot={
+              hasMultipleCompanies ? (
+                <SearchableSelect
+                  title="筛选公司主体"
+                  placeholder="全部公司主体"
+                  options={companyOptions}
+                  value={companyId}
+                  clearable
+                  onChange={(val) => setCompanyId(val)}
+                  renderTrigger={({ open }) => (
+                    <Pressable
+                      onPress={open}
+                      accessibilityRole="button"
+                      accessibilityLabel="筛选公司主体"
+                      className="flex-row items-center gap-1.5 rounded-full border border-brand-foreground/20 bg-brand-foreground/15 px-3 py-1 active:opacity-80"
+                    >
+                      <Building2 size={13} color={colors.champagne} />
+                      <Text
+                        variant="caption"
+                        numberOfLines={1}
+                        className="font-medium"
+                        style={{ color: colors.onNavy }}
+                      >
+                        {selectedCompany?.name ?? '全部公司主体'}
+                      </Text>
+                      <ChevronDown size={13} color={colors.onNavySecondary} />
+                    </Pressable>
+                  )}
+                />
+              ) : undefined
+            }
+          >
+            <MetricSummaryStrip
+              tone="navy"
+              className="mt-1"
+              items={[
+                {
+                  key: 'monthPaid',
+                  label: '本月实付',
+                  value: `¥${fmtMoney(data?.monthPaidAmount)}`,
+                  onPress: goMonthPaid,
+                },
+                {
+                  key: 'unbilled',
+                  label: '累计欠票',
+                  value: `¥${fmtMoney(data?.totalUnbilled)}`,
+                  tone: Number(data?.totalUnbilled ?? 0) > 0 ? 'danger' : 'default',
+                  onPress: goUnbilled,
+                },
+                {
+                  key: 'queue',
+                  label: '待付单',
+                  value: `${data?.pendingCashierCount ?? 0} 笔`,
+                  onPress: goCashierQueue,
+                },
+                {
+                  key: 'duePlans',
+                  label: '7日到期',
+                  value: `${data?.duePlanCount ?? 0} 期`,
+                },
+              ]}
+            />
+          </DetailHero>
 
-          <View>
-            <SectionHeader
+          <View className="-mt-4 gap-3">
+            <SectionCard title="经营指标" icon={BarChart3}>
+              <KeyValueGroup
+                divided
+                items={[
+                  {
+                    label: '本月实付净额',
+                    value: `¥ ${fmtMoney(data?.monthPaidAmount)}`,
+                    tabular: true,
+                    onPress: goMonthPaid,
+                  },
+                  {
+                    label: '累计欠票总额',
+                    value: `¥ ${fmtMoney(data?.totalUnbilled)}`,
+                    tabular: true,
+                    tone: Number(data?.totalUnbilled ?? 0) > 0 ? 'danger' : 'default',
+                    onPress: goUnbilled,
+                  },
+                  {
+                    label: '待出纳付款单',
+                    value: `${data?.pendingCashierCount ?? 0} 笔`,
+                    tabular: true,
+                    onPress: goCashierQueue,
+                  },
+                  {
+                    label: '7日内到期计划',
+                    value: `${data?.duePlanCount ?? 0} 期`,
+                    tabular: true,
+                  },
+                ]}
+              />
+            </SectionCard>
+
+            <SectionCard
               title="分类账户余额"
-
+              icon={Landmark}
               action={
                 <Pressable
-                  onPress={() =>
-                    router.push(
-                      (companyId ? `/finance/accounts?companyId=${companyId}` : '/finance/accounts') as Href,
-                    )
-                  }
+                  onPress={() => goAccounts()}
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  className="active:opacity-70"
                 >
                   <Text variant="caption" tone="brand" className="font-medium">
                     全部账户
                   </Text>
                 </Pressable>
               }
-            />
-            <View className="overflow-hidden rounded-2xl border border-border bg-surface">
+              contentPadding={(data?.balances ?? []).length > 0 ? 'none' : 'md'}
+            >
               {(data?.balances ?? []).length === 0 ? (
-                <View className="p-4">
-                  <Text variant="body-sm" tone="secondary">暂无启用资金账户</Text>
-                </View>
+                <Text variant="body-sm" tone="secondary">
+                  暂无启用资金账户
+                </Text>
               ) : (
-                (data?.balances ?? []).map((b, idx) => (
-                  <React.Fragment key={b.accountType}>
-                    {idx > 0 ? <Separator /> : null}
-                    <Pressable
-                      onPress={() =>
-                        router.push(
-                          `/finance/accounts?accountType=${b.accountType}${companyParam}` as Href,
-                        )
-                      }
-                      accessibilityRole="button"
-                      className="flex-row items-center justify-between px-4 py-3.5 active:bg-surface-secondary"
-                    >
-                      <View>
-                        <Text variant="body-strong">
-                          {ACCOUNT_TYPE_LABELS[b.accountType] ?? b.accountType}
-                        </Text>
-                        <Text variant="caption" tone="secondary">
-                          {b.count} 个账户
-                        </Text>
-                      </View>
-                      <View className="flex-row items-center gap-1.5">
-                        <Text variant="title-sm" tabular>¥ {fmtMoney(b.total)}</Text>
-                        <ChevronRight size={16} color={colors.foregroundTertiary} />
-                      </View>
-                    </Pressable>
-                  </React.Fragment>
-                ))
+                (data?.balances ?? []).map((b, idx) => {
+                  const ratio = totalBalance > 0 ? Math.max(0, Number(b.total) / totalBalance) : 0;
+                  const TypeIcon = ACCOUNT_TYPE_ICONS[b.accountType] ?? Landmark;
+                  return (
+                    <React.Fragment key={b.accountType}>
+                      {idx > 0 ? <Separator /> : null}
+                      <RecordRow
+                        icon={TypeIcon}
+                        iconColor={colors.moduleFinance}
+                        title={ACCOUNT_TYPE_LABELS[b.accountType] ?? b.accountType}
+                        primaryValue={`¥ ${fmtMoney(b.total)}`}
+                        meta={`${b.count} 个账户${totalBalance > 0 ? ` · 占比 ${Math.round(ratio * 100)}%` : ''}`}
+                        footer={
+                          totalBalance > 0 ? (
+                            <ProgressBar ratio={ratio} tone="bronze" />
+                          ) : undefined
+                        }
+                        onPress={() => goAccounts(b.accountType)}
+                      />
+                    </React.Fragment>
+                  );
+                })
               )}
-            </View>
+            </SectionCard>
           </View>
-        </View>
+        </>
       )}
     </ScreenScaffold>
   );

@@ -1,8 +1,9 @@
 import React from 'react';
 import { Pressable, View } from 'react-native';
-import { FileText } from 'lucide-react-native';
+import { ChevronRight, FileText } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
 import { cn, Separator, Text } from '@/components/ui';
+import { SectionCard, StatusBadge } from '@/components/shared';
 import type {
   MaterialDirection,
   MaterialStatsDayGroup,
@@ -10,25 +11,10 @@ import type {
 } from './types';
 import { formatMaterialTonnes } from './utils';
 
-function DirectionPill({ direction }: { direction?: MaterialDirection }) {
+function DirectionBadge({ direction }: { direction?: MaterialDirection }) {
   if (!direction) return null;
   const inbound = direction === 'inbound';
-  return (
-    <View
-      className={cn(
-        'rounded-full px-2 py-0.5',
-        inbound ? 'bg-success-subtle' : 'bg-warning-subtle',
-      )}
-    >
-      <Text
-        variant="caption"
-        tone={inbound ? 'success' : 'warning'}
-        className="font-semibold"
-      >
-        {inbound ? '入库' : '出库'}
-      </Text>
-    </View>
-  );
+  return <StatusBadge label={inbound ? '入库' : '出库'} tone={inbound ? 'success' : 'warning'} />;
 }
 
 /** 每日分组表头按方向分别展示车次与吨数。 */
@@ -54,7 +40,7 @@ function DayFlowSummary({
   }
   if (parts.length === 0) return null;
   return (
-    <Text variant="caption" tone="secondary" tabular className="flex-1 text-right">
+    <Text variant="caption" tone="secondary" tabular className="flex-1 text-right font-medium">
       {parts.join(' | ')}
     </Text>
   );
@@ -76,11 +62,11 @@ export function MaterialStatsClassicGroups({
   direction,
 }: MaterialStatsClassicGroupsProps) {
   return (
-    <View className="gap-4">
+    <View className="gap-3">
       {groups.map((group) => (
-        <View key={group.date}>
-          <View className="mb-2 flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
-            <Text variant="caption" tone="secondary" className="font-medium">
+        <SectionCard key={group.date} contentPadding="none">
+          <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-surface-secondary/70 px-4 py-2.5">
+            <Text variant="body-sm" tabular className="font-semibold">
               {group.label}
             </Text>
             <DayFlowSummary
@@ -89,48 +75,46 @@ export function MaterialStatsClassicGroups({
               showOutbound={showOutbound}
             />
           </View>
-          <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-            {group.records.map((record, index) => {
-              const recordDirection = record.direction ?? direction;
-              return (
-                <React.Fragment key={`${record.siteCode ?? ''}:${record.ticketNo}`}>
-                  {index > 0 ? <Separator /> : null}
-                  <View className="flex-row items-center justify-between gap-3 px-4 py-3">
-                    <View className="flex-1">
-                      <View className="flex-row items-center gap-2.5">
-                        <Text variant="caption" tone="secondary" tabular>
-                          {record.time}
-                        </Text>
-                        <DirectionPill direction={recordDirection} />
-                        <Text variant="body-strong" tabular>
-                          {record.plate}
-                        </Text>
-                      </View>
-                      {showParty ? (
-                        <Text
-                          variant="caption"
-                          tone="secondary"
-                          className="mt-0.5"
-                          numberOfLines={1}
-                        >
-                          {record.customer}
-                        </Text>
-                      ) : null}
-                    </View>
-                    <View className="flex-row items-baseline gap-1">
-                      <Text variant="body-strong" tabular>
-                        {record.weight}
+          {group.records.map((record, index) => {
+            const recordDirection = record.direction ?? direction;
+            return (
+              <React.Fragment key={`${record.siteCode ?? ''}:${record.ticketNo}`}>
+                {index > 0 ? <Separator /> : null}
+                <View className="flex-row items-center justify-between gap-3 px-4 py-3.5">
+                  <View className="min-w-0 flex-1">
+                    <View className="flex-row items-center gap-2">
+                      <Text variant="caption" tone="tertiary" tabular>
+                        {record.time}
                       </Text>
-                      <Text variant="caption" tone="secondary">
-                        吨
+                      <DirectionBadge direction={recordDirection} />
+                      <Text variant="body-strong" tabular className="font-semibold">
+                        {record.plate}
                       </Text>
                     </View>
+                    {showParty ? (
+                      <Text
+                        variant="caption"
+                        tone="secondary"
+                        className="mt-1"
+                        numberOfLines={1}
+                      >
+                        {record.customer}
+                      </Text>
+                    ) : null}
                   </View>
-                </React.Fragment>
-              );
-            })}
-          </View>
-        </View>
+                  <View className="flex-row items-baseline gap-1">
+                    <Text variant="title-sm" tabular className="font-semibold">
+                      {record.weight}
+                    </Text>
+                    <Text variant="caption" tone="secondary">
+                      吨
+                    </Text>
+                  </View>
+                </View>
+              </React.Fragment>
+            );
+          })}
+        </SectionCard>
       ))}
     </View>
   );
@@ -159,12 +143,9 @@ export function MaterialStatsDayCards({
   return (
     <View className="gap-3">
       {groups.map((group) => (
-        <View
-          key={group.date}
-          className="overflow-hidden rounded-xl border border-border bg-surface"
-        >
-          <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-surface-secondary px-4 py-3">
-            <Text variant="body-sm" className="font-semibold">
+        <SectionCard key={group.date} contentPadding="none">
+          <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-surface-secondary/70 px-4 py-2.5">
+            <Text variant="body-sm" tabular className="font-semibold">
               {group.label}
             </Text>
             <DayFlowSummary
@@ -179,7 +160,7 @@ export function MaterialStatsDayCards({
             const recordDirection = record.direction ?? direction;
             return (
               <React.Fragment key={`${record.siteCode ?? ''}:${record.ticketNo}`}>
-                {index > 0 ? <Separator className="mx-4" /> : null}
+                {index > 0 ? <Separator /> : null}
                 <Pressable
                   onPress={onOpenTicket ? () => onOpenTicket(record) : undefined}
                   disabled={!onOpenTicket}
@@ -190,7 +171,7 @@ export function MaterialStatsDayCards({
                       : undefined
                   }
                   className={cn(
-                    'flex-row items-start gap-3 px-4 py-3',
+                    'flex-row items-start gap-3 px-4 py-3.5',
                     onOpenTicket && 'active:bg-surface-secondary',
                   )}
                 >
@@ -203,28 +184,38 @@ export function MaterialStatsDayCards({
                     {record.time}
                   </Text>
 
-                  <View className="flex-1">
-                    <View className="flex-row items-baseline justify-between gap-3">
-                      <View className="flex-row items-center gap-2">
-                        <DirectionPill direction={recordDirection} />
-                        <Text variant="body-strong" tabular>
+                  <View className="min-w-0 flex-1 gap-1.5">
+                    <View className="flex-row items-center justify-between gap-2">
+                      <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+                        <DirectionBadge direction={recordDirection} />
+                        <Text
+                          variant="body-strong"
+                          tabular
+                          className="font-semibold"
+                          numberOfLines={1}
+                        >
                           {record.plate}
                         </Text>
                       </View>
-                      <View className="flex-row items-baseline gap-1">
-                        <Text variant="title-sm" tabular className="font-bold">
-                          {record.weight}
-                        </Text>
-                        <Text variant="caption" tone="secondary">
-                          吨
-                        </Text>
+                      <View className="flex-none flex-row items-center gap-1">
+                        <View className="flex-row items-baseline gap-0.5">
+                          <Text variant="title-sm" tabular className="font-semibold">
+                            {record.weight}
+                          </Text>
+                          <Text variant="caption" tone="secondary">
+                            吨
+                          </Text>
+                        </View>
+                        {onOpenTicket ? (
+                          <ChevronRight size={15} color={colors.foregroundTertiary} />
+                        ) : null}
                       </View>
                     </View>
 
                     {secondary || (showMaterial && record.materialName) || onOpenTicket ? (
-                      <View className="mt-1 flex-row items-center gap-2">
+                      <View className="flex-row items-center gap-2">
                         {showMaterial && record.materialName ? (
-                          <View className="rounded bg-surface-secondary px-2 py-1">
+                          <View className="rounded-md bg-surface-secondary px-2 py-0.5">
                             <Text variant="caption" tone="secondary" numberOfLines={1}>
                               {record.materialName}
                             </Text>
@@ -243,7 +234,7 @@ export function MaterialStatsDayCards({
                           <View className="flex-1" />
                         )}
                         {onOpenTicket ? (
-                          <View className="flex-row items-center gap-1 rounded-full bg-brand-subtle px-2 py-1">
+                          <View className="flex-row items-center gap-1 rounded-full bg-brand-subtle px-2 py-0.5">
                             <FileText size={11} color={colors.brandText} />
                             <Text variant="caption" tone="brand" className="font-semibold">
                               磅单
@@ -257,7 +248,7 @@ export function MaterialStatsDayCards({
               </React.Fragment>
             );
           })}
-        </View>
+        </SectionCard>
       ))}
     </View>
   );

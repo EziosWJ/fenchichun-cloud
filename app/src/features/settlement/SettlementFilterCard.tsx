@@ -38,7 +38,7 @@ export function SettlementFilterCard({
 
   return (
     <>
-      <View className="overflow-hidden rounded-2xl border border-border bg-surface">
+      <View className="overflow-hidden rounded-2xl bg-surface shadow-sm dark:border dark:border-border/60 dark:shadow-none">
         <Pressable
           onPress={() => setPartySheetOpen(true)}
           accessibilityRole="button"
@@ -81,7 +81,7 @@ export function SettlementFilterCard({
         title="选择客户"
         onClose={() => setPartySheetOpen(false)}
       >
-        <View className="overflow-hidden rounded-2xl border border-border bg-surface">
+        <View className="overflow-hidden rounded-2xl bg-surface-secondary/60">
           <Pressable
             onPress={() => selectParty('')}
             accessibilityRole="button"

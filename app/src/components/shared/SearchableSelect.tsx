@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
 import { Check, ChevronDown, X } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
-import { Button, cn, Separator, Text } from '@/components/ui';
+import { Button, cn, getFieldBoxClass, Separator, Text, type FieldAppearance } from '@/components/ui';
 import { BottomSheetModal } from './BottomSheetModal';
 import { SearchBar } from './SearchBar';
 import { StatusBadge } from './StatusBadge';
@@ -21,6 +21,14 @@ interface BaseSelectProps<T extends string | number = string> {
   loading?: boolean;
   error?: string;
   emptyText?: string;
+  appearance?: FieldAppearance;
+  /** 自定义触发器（例如方向 2 的无灰框 FormRow 或 HeroFormStage 毛玻璃胶囊） */
+  renderTrigger?: (ctx: {
+    open: () => void;
+    clear: () => void;
+    displayLabel: string;
+    hasValue: boolean;
+  }) => React.ReactNode;
   className?: string;
 }
 
@@ -56,6 +64,8 @@ export function SearchableSelect<T extends string | number = string>(
     loading = false,
     error,
     emptyText = '未找到匹配项',
+    appearance = 'filled',
+    renderTrigger,
     className,
   } = props;
 
@@ -136,59 +146,68 @@ export function SearchableSelect<T extends string | number = string>(
 
   return (
     <>
-      <View
-        className={cn(
-          'min-h-[50px] flex-row items-center gap-1.5 rounded-xl border px-3.5 py-2.5',
-          disabled
-            ? 'border-disabled-border bg-disabled'
-            : error
-              ? 'border-danger bg-surface'
-              : 'border-border bg-surface',
-          className,
-        )}
-      >
-        <Pressable
-          disabled={disabled}
-          onPress={handleOpen}
-          accessibilityRole="button"
-          accessibilityLabel={title}
-          accessibilityState={{ disabled }}
-          className="min-w-0 flex-1 flex-row items-center self-stretch active:opacity-60"
+      {renderTrigger ? (
+        renderTrigger({
+          open: handleOpen,
+          clear: handleClear,
+          displayLabel,
+          hasValue,
+        })
+      ) : (
+        <View
+          className={cn(
+            getFieldBoxClass({
+              appearance,
+              disabled,
+              error: Boolean(error),
+            }),
+            'gap-1.5 py-2.5',
+            className,
+          )}
         >
-          <Text
-            variant="body"
-            tone={disabled ? 'tertiary' : hasValue ? 'default' : 'tertiary'}
-            numberOfLines={1}
-            className="flex-1"
-          >
-            {displayLabel}
-          </Text>
-        </Pressable>
-
-        {clearable && hasValue && !disabled ? (
           <Pressable
-            onPress={handleClear}
-            hitSlop={10}
+            disabled={disabled}
+            onPress={handleOpen}
             accessibilityRole="button"
-            accessibilityLabel="清空选择"
-            className="p-1"
+            accessibilityLabel={title}
+            accessibilityState={{ disabled }}
+            className="min-w-0 flex-1 flex-row items-center self-stretch active:opacity-60"
           >
-            <X size={16} color={colors.foregroundSecondary} />
+            <Text
+              variant="body"
+              tone={disabled ? 'tertiary' : hasValue ? 'default' : 'tertiary'}
+              numberOfLines={1}
+              className="flex-1"
+            >
+              {displayLabel}
+            </Text>
           </Pressable>
-        ) : null}
-        <Pressable
-          disabled={disabled}
-          onPress={handleOpen}
-          accessible={false}
-          hitSlop={8}
-          className="justify-center"
-        >
-          <ChevronDown
-            size={18}
-            color={disabled ? colors.disabledForeground : colors.foregroundTertiary}
-          />
-        </Pressable>
-      </View>
+
+          {clearable && hasValue && !disabled ? (
+            <Pressable
+              onPress={handleClear}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="清空选择"
+              className="p-1"
+            >
+              <X size={16} color={colors.foregroundSecondary} />
+            </Pressable>
+          ) : null}
+          <Pressable
+            disabled={disabled}
+            onPress={handleOpen}
+            accessible={false}
+            hitSlop={8}
+            className="justify-center"
+          >
+            <ChevronDown
+              size={18}
+              color={disabled ? colors.disabledForeground : colors.foregroundTertiary}
+            />
+          </Pressable>
+        </View>
+      )}
 
       <BottomSheetModal
         visible={open}
@@ -201,15 +220,15 @@ export function SearchableSelect<T extends string | number = string>(
             <View className="flex-row gap-3">
               <Button
                 label="清空"
-                variant="outline"
+                variant="tonal"
                 size="sm"
-                className="flex-1"
+                className="flex-1 rounded-full"
                 onPress={() => setDraftValues([])}
               />
               <Button
                 label={`确定 (${draftValues.length})`}
                 size="sm"
-                className="flex-1"
+                className="flex-1 rounded-full"
                 onPress={handleConfirmMulti}
               />
             </View>
@@ -221,6 +240,7 @@ export function SearchableSelect<T extends string | number = string>(
             value={query}
             onChangeText={handleQueryChange}
             placeholder={searchPlaceholder}
+            appearance="filled"
             className="mb-3"
           />
         ) : null}

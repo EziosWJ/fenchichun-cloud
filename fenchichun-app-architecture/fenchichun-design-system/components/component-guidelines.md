@@ -16,12 +16,15 @@
 
 ## 3. Variant 与尺寸约定
 
-- **Button Variant**：`primary`、`secondary`、`outline`、`ghost`、`destructive`。
+- **Button Variant**：`primary`、`tonal`（浅灰无框次操作）、`secondary`、`outline`、`ghost`、`destructive`。
+- **Input 质感与能力**：默认采用 `filled` 浅灰填充槽（`bg-surface-secondary` + 透明默认边框，聚焦显现 `border-brand`、报错显现 `border-danger`）；支持 `prefix`/`suffix` 单位槽、一键清空与大号等宽金额/重量变体（`size="hero"`）。
+- **StatusBadge Variant**：默认 `soft`（无边框柔和色块），按需提供 `outline`。
 - **通用尺寸**：`sm`、`md`、`lg`（其中触控高度须满足无障碍最低触控区域要求，小尺寸按钮需通过 `hitSlop` 补足可点击区域）。
 
-## 4. Card 使用规则
+## 4. Card 与分组容器使用规则
 
-Card 不是列表或导航入口的默认容器。优先使用排版、分组、间距和分割线建立层次。禁止在 Card 内多层嵌套 Card，禁止仅为视觉装饰使用 Card。
+- 分组容器（`SectionCard` / `FormSection`）在浅色模式下采用无外边框纯白 `rounded-2xl` 浮于暖灰画布上，深色模式保留极细低对比描边（`border-border/60`）。
+- 禁止为每个列表项单独套 Card，优先将同类记录放进同一分组容器并用细分割线分隔；禁止在 Card 内多层嵌套 Card 或堆叠重复边框。
 
 ## 5. 组件视觉状态
 

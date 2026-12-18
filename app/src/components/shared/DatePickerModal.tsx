@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
-import { useThemeColors } from '@/design-system';
+import { useTheme } from '@/design-system';
 import { Button, cn, Text } from '@/components/ui';
 import { BottomSheetModal } from './BottomSheetModal';
+import { formatDateISO, getDateShortcuts, isDateInRange } from './periodUtils';
 
 export interface DatePickerModalProps {
   visible: boolean;
@@ -16,19 +17,6 @@ export interface DatePickerModalProps {
 }
 
 const WEEKDAY_HEADERS = ['日', '一', '二', '三', '四', '五', '六'];
-
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
-function formatDate(year: number, monthIndex: number, day: number): string {
-  return `${year}-${pad2(monthIndex + 1)}-${pad2(day)}`;
-}
-
-function todayDateString(): string {
-  const now = new Date();
-  return formatDate(now.getFullYear(), now.getMonth(), now.getDate());
-}
 
 function parseYearMonth(value: string): { year: number; month: number } {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -50,9 +38,13 @@ function CalendarContent({
   onSelect,
   onClose,
 }: Omit<DatePickerModalProps, 'visible' | 'title'>) {
-  const colors = useThemeColors();
+  const { colors, isDark } = useTheme();
   const [{ year, month }, setCursor] = useState(() => parseYearMonth(value));
-  const today = useMemo(() => todayDateString(), []);
+  const today = useMemo(() => formatDateISO(new Date()), []);
+  const shortcuts = useMemo(
+    () => getDateShortcuts(new Date(), { minDate, maxDate }),
+    [minDate, maxDate],
+  );
 
   const cells = useMemo(() => {
     const firstWeekday = new Date(year, month, 1).getDay();
@@ -62,7 +54,7 @@ function CalendarContent({
       list.push(null);
     }
     for (let d = 1; d <= daysInMonth; d++) {
-      const date = formatDate(year, month, d);
+      const date = formatDateISO(new Date(year, month, d));
       list.push({ key: date, day: d, date });
     }
     while (list.length % 7 !== 0) {
@@ -80,14 +72,47 @@ function CalendarContent({
 
   return (
     <>
+      <View className="mb-3 flex-row items-center gap-2">
+        {shortcuts.map((item) => {
+          const active = value === item.date;
+          return (
+            <Pressable
+              key={item.key}
+              disabled={item.disabled}
+              onPress={() => {
+                onSelect(item.date);
+                onClose();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`${item.label}（${item.date}）`}
+              accessibilityState={{ selected: active, disabled: item.disabled }}
+              className={cn(
+                'min-h-[34px] flex-1 items-center justify-center rounded-full px-3 py-1.5',
+                active ? 'bg-brand-subtle' : 'bg-surface-secondary',
+                item.disabled ? 'opacity-35' : 'active:opacity-75',
+              )}
+            >
+              <Text
+                variant="caption"
+                tone={active ? 'brand' : 'secondary'}
+                className={cn(active ? 'font-semibold' : 'font-medium')}
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       <View className="mb-3 flex-row items-center justify-between">
         <Pressable
           onPress={() => shiftMonth(-1)}
           accessibilityRole="button"
           accessibilityLabel="上个月"
-          className="min-h-[40px] min-w-[40px] items-center justify-center rounded-xl active:bg-surface-secondary"
+          hitSlop={6}
+          className="h-9 w-9 items-center justify-center rounded-full bg-surface-secondary/70 active:opacity-75"
         >
-          <ChevronLeft size={20} color={colors.foreground} />
+          <ChevronLeft size={18} color={colors.foreground} />
         </Pressable>
         <Text variant="title-sm" tabular className="font-semibold">
           {year}年{month + 1}月
@@ -96,16 +121,17 @@ function CalendarContent({
           onPress={() => shiftMonth(1)}
           accessibilityRole="button"
           accessibilityLabel="下个月"
-          className="min-h-[40px] min-w-[40px] items-center justify-center rounded-xl active:bg-surface-secondary"
+          hitSlop={6}
+          className="h-9 w-9 items-center justify-center rounded-full bg-surface-secondary/70 active:opacity-75"
         >
-          <ChevronRight size={20} color={colors.foreground} />
+          <ChevronRight size={18} color={colors.foreground} />
         </Pressable>
       </View>
 
       <View className="mb-2 flex-row">
         {WEEKDAY_HEADERS.map((label) => (
           <View key={label} className="flex-1 items-center py-1">
-            <Text variant="caption" tone="secondary">
+            <Text variant="caption" tone="tertiary" className="font-medium">
               {label}
             </Text>
           </View>
@@ -119,9 +145,7 @@ function CalendarContent({
           }
           const isSelected = cell.date === value;
           const isToday = cell.date === today;
-          const disabled =
-            (!!minDate && cell.date < minDate) ||
-            (!!maxDate && cell.date > maxDate);
+          const disabled = !isDateInRange(cell.date, minDate, maxDate);
 
           return (
             <View key={cell.key} className="h-11 w-[14.2857%] items-center justify-center p-0.5">
@@ -136,17 +160,24 @@ function CalendarContent({
                 accessibilityState={{ selected: isSelected, disabled }}
                 className={cn(
                   'h-10 w-10 items-center justify-center rounded-full',
-                  isSelected && 'bg-brand',
-                  !isSelected && isToday && 'border border-brand-text',
+                  !isSelected && isToday && 'border-[1.5px] bg-brand-subtle/40',
                   !isSelected && !disabled && 'active:bg-surface-secondary',
                   disabled && 'opacity-30',
                 )}
+                style={
+                  isSelected
+                    ? { backgroundColor: isDark ? colors.brand : colors.navy }
+                    : isToday
+                      ? { borderColor: isDark ? colors.champagne : colors.moduleSettlement }
+                      : undefined
+                }
               >
                 <Text
                   variant="body-sm"
                   tabular
-                  tone={isSelected ? 'brand-foreground' : 'default'}
-                  className={cn(isSelected && 'font-semibold')}
+                  tone={isSelected ? 'brand-foreground' : isToday ? 'brand' : 'default'}
+                  className={cn((isSelected || isToday) && 'font-semibold')}
+                  style={isSelected ? { color: colors.onNavy } : undefined}
                 >
                   {cell.day}
                 </Text>
@@ -168,10 +199,6 @@ export function DatePickerModal({
   onSelect,
   onClose,
 }: DatePickerModalProps) {
-  const today = useMemo(() => todayDateString(), []);
-  const canSelectToday =
-    (!minDate || today >= minDate) && (!maxDate || today <= maxDate);
-
   return (
     <BottomSheetModal
       visible={visible}
@@ -179,27 +206,13 @@ export function DatePickerModal({
       onClose={onClose}
       scrollable={false}
       footer={
-        <View className="flex-row gap-3">
-          {canSelectToday ? (
-            <Button
-              label="今天"
-              variant="secondary"
-              size="sm"
-              onPress={() => {
-                onSelect(today);
-                onClose();
-              }}
-              className="flex-1"
-            />
-          ) : null}
-          <Button
-            label="取消"
-            variant="ghost"
-            size="sm"
-            onPress={onClose}
-            className="flex-1"
-          />
-        </View>
+        <Button
+          label="取消"
+          variant="tonal"
+          size="sm"
+          onPress={onClose}
+          className="rounded-full"
+        />
       }
     >
       {visible ? (

@@ -1,29 +1,25 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight } from 'lucide-react-native';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CreditCard, Wallet } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
-import { Button, Input, SegmentedControl, type SegmentedOption, Separator, Text } from '@/components/ui';
+import { Button, Input, SegmentedControl, type SegmentedOption, Text } from '@/components/ui';
 import {
   BottomSheetModal,
   DateField,
+  FilterBar,
   FormField,
+  GroupedList,
   PageHeader,
+  RecordRow,
   ScreenScaffold,
   SearchableSelect,
+  type FilterChipOption,
   type SelectOption,
-  StatusBadge,
 } from '@/components/shared';
 import { safeBack } from '@/components/navigation';
-import {
-  ConfirmDialog,
-  EmptyState,
-  ErrorState,
-  LoadingState,
-  OfflineBanner,
-  toast,
-} from '@/components/feedback';
+import { ConfirmDialog, OfflineBanner, toast } from '@/components/feedback';
 import {
   cashierReturnRequest,
   confirmBookkeeping,
@@ -39,12 +35,13 @@ import {
   fmtMoney,
   PAYMENT_METHOD_LABELS,
 } from '@/features/finance/format';
-import type { PaymentMethod, PaymentRequest } from '@/features/finance/types';
+import type { PaymentMethod, PaymentRecord, PaymentRequest } from '@/features/finance/types';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { hasPermission } from '@/services/permissions';
 import { useAuthStore } from '@/stores/auth';
 
 type CashierTab = 'queue' | 'records';
+type BookkeepingFilter = 'ALL' | 'UNCONFIRMED' | 'CONFIRMED';
 
 const TAB_OPTIONS: SegmentedOption<CashierTab>[] = [
   { value: 'queue', label: '待付队列' },
@@ -57,7 +54,7 @@ const PAYMENT_METHOD_OPTIONS: SegmentedOption<PaymentMethod>[] = [
   { value: 'ACCEPTANCE_BILL', label: '承兑汇票' },
 ];
 
-const BOOKKEEPING_FILTERS: SegmentedOption<string>[] = [
+const BOOKKEEPING_FILTERS: readonly FilterChipOption<BookkeepingFilter>[] = [
   { value: 'ALL', label: '全部' },
   { value: 'UNCONFIRMED', label: '待记账' },
   { value: 'CONFIRMED', label: '已记账' },
@@ -68,23 +65,21 @@ export default function FinanceCashierScreen() {
   const colors = useThemeColors();
   const qc = useQueryClient();
   const { isOffline } = useNetworkStatus();
-
   const permissions = useAuthStore((s) => s.permissions);
 
-  const params = useLocalSearchParams<{ tab?: string; requestId?: string; companyId?:string; currentMonth?:string }>();
-  const companyId=Number(params.companyId)||undefined;
-  const currentMonth=params.currentMonth==='1';
-  const canCashier =
-    hasPermission(permissions, ['finance:cashier']);
-  const canBookkeep =
-    hasPermission(permissions, ['finance:bookkeeping']);
+  const params = useLocalSearchParams<{
+    tab?: string;
+    requestId?: string;
+    companyId?: string;
+    currentMonth?: string;
+  }>();
+  const companyId = Number(params.companyId) || undefined;
+  const currentMonth = params.currentMonth === '1';
+  const canCashier = hasPermission(permissions, ['finance:cashier']);
+  const canBookkeep = hasPermission(permissions, ['finance:bookkeeping']);
 
-  const [tab, setTab] = useState<CashierTab>(
-    params.tab === 'records' ? 'records' : 'queue',
-  );
-  const [queuePage, setQueuePage] = useState(1);
-  const [recordsPage, setRecordsPage] = useState(1);
-  const [bkFilter, setBkFilter] = useState<string>('ALL');
+  const [tab, setTab] = useState<CashierTab>(params.tab === 'records' ? 'records' : 'queue');
+  const [bkFilter, setBkFilter] = useState<BookkeepingFilter>('ALL');
 
   const [manualActiveReq, setManualActiveReq] = useState<PaymentRequest | null>(null);
   const [presetDismissed, setPresetDismissed] = useState(false);
@@ -117,26 +112,38 @@ export default function FinanceCashierScreen() {
       ? presetReqQuery.data
       : null);
 
-  const amount =
-    customAmount ??
-    (activeReq
-      ? Math.max(0, Number(activeReq.amount) - Number(activeReq.paidAmount)).toFixed(2)
-      : '');
+  const remainingToPay = activeReq
+    ? Math.max(0, Number(activeReq.amount) - Number(activeReq.paidAmount))
+    : 0;
 
-  const queueQuery = useQuery({
-    queryKey: ['app-cashier-queue', queuePage,companyId],
-    queryFn: () => fetchCashierQueue(queuePage,companyId),
+  const amount = customAmount ?? (activeReq ? remainingToPay.toFixed(2) : '');
+
+  const queueQuery = useInfiniteQuery({
+    queryKey: ['app-cashier-queue', companyId],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => fetchCashierQueue(pageParam, companyId),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.items.length, 0);
+      return loaded < lastPage.total ? allPages.length + 1 : undefined;
+    },
     enabled: tab === 'queue',
   });
 
-  const recordsQuery = useQuery({
-    queryKey: ['app-payment-records', recordsPage, bkFilter,companyId,currentMonth],
-    queryFn: () =>
+  const recordsQuery = useInfiniteQuery({
+    queryKey: ['app-payment-records', bkFilter, companyId, currentMonth],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
       fetchPaymentRecords({
-        page: recordsPage,companyId,currentMonth,
+        page: pageParam,
+        companyId,
+        currentMonth,
         pageSize: 20,
         bookkeepingStatus: bkFilter === 'ALL' ? undefined : bkFilter,
       }),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.items.length, 0);
+      return loaded < lastPage.total ? allPages.length + 1 : undefined;
+    },
     enabled: tab === 'records',
   });
 
@@ -152,6 +159,12 @@ export default function FinanceCashierScreen() {
     void qc.invalidateQueries({ queryKey: ['app-fin-requests'] });
     void qc.invalidateQueries({ queryKey: ['app-fin-request-detail'] });
     void qc.invalidateQueries({ queryKey: ['app-finance-dashboard'] });
+  };
+
+  const closePaySheet = () => {
+    setManualActiveReq(null);
+    setPresetDismissed(true);
+    setCustomAmount(null);
   };
 
   const payMutation = useMutation({
@@ -172,9 +185,7 @@ export default function FinanceCashierScreen() {
       } else {
         toast.success('实付已登记', '实付流水已入账并自动扣减余额');
       }
-      setManualActiveReq(null);
-      setPresetDismissed(true);
-      setCustomAmount(null);
+      closePaySheet();
       invalidateAll();
     },
     onError: (err: Error) => toast.error('登记失败', err.message),
@@ -234,122 +245,260 @@ export default function FinanceCashierScreen() {
     [filteredAccounts],
   );
 
+  const queueItems = useMemo(
+    () => queueQuery.data?.pages.flatMap((page) => page.items) ?? [],
+    [queueQuery.data],
+  );
+  const queueTotal = queueQuery.data?.pages[0]?.total ?? 0;
+
+  const recordsItems = useMemo(
+    () => recordsQuery.data?.pages.flatMap((page) => page.items) ?? [],
+    [recordsQuery.data],
+  );
+  const recordsTotal = recordsQuery.data?.pages[0]?.total ?? 0;
+
   const reversedIds = useMemo(() => {
     const set = new Set<number>();
-    for (const r of recordsQuery.data?.items ?? []) {
+    for (const r of recordsItems) {
       if (r.recordType === 'REVERSAL' && r.reversalOfId) {
         set.add(r.reversalOfId);
       }
     }
     return set;
-  }, [recordsQuery.data?.items]);
+  }, [recordsItems]);
+
+  const openPaySheetFor = (req: PaymentRequest) => {
+    setManualActiveReq(req);
+    setCustomAmount(Math.max(0, Number(req.amount) - Number(req.paidAmount)).toFixed(2));
+    setAccountId(undefined);
+    setMethod('BANK_TRANSFER');
+    setBillNo('');
+    setMaturityDate('');
+    setRemark('');
+  };
+
+  const renderQueueRow = ({ item: req }: { item: PaymentRequest }) => {
+    const paidNum = Number(req.paidAmount);
+    const metaParts = [
+      req.requestNo,
+      paidNum > 0 ? `已付 ¥${fmtMoney(req.paidAmount)}` : undefined,
+      `${req.payeeBankSnapshot || '-'} / ${req.payeeAccountSnapshot || '-'}`,
+    ].filter(Boolean);
+
+    return (
+      <RecordRow
+        icon={Wallet}
+        iconColor={colors.moduleFinance}
+        title={req.payeeNameSnapshot}
+        badge={
+          paidNum > 0
+            ? { label: '部分已付', tone: 'warning' }
+            : { label: '待付款', tone: 'info' }
+        }
+        primaryValue={`¥ ${fmtMoney(req.amount)}`}
+        subtitle={req.purpose}
+        meta={metaParts.join(' · ')}
+        footer={
+          canCashier ? (
+            <View className="flex-row gap-2 pt-1">
+              <Button
+                size="sm"
+                variant="tonal"
+                className="min-h-[38px] flex-1 rounded-full"
+                textClassName="text-danger-foreground"
+                disabled={isOffline}
+                onPress={() => {
+                  setReturnTarget(req);
+                  setReturnReason('');
+                }}
+              >
+                退回修改
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                className="min-h-[38px] flex-1 rounded-full"
+                disabled={isOffline}
+                onPress={() => openPaySheetFor(req)}
+              >
+                登记实付
+              </Button>
+            </View>
+          ) : undefined
+        }
+        onPress={() => router.push(`/finance/requests/${req.id}` as Href)}
+      />
+    );
+  };
+
+  const renderRecordRow = ({ item: rec }: { item: PaymentRecord }) => {
+    const isReversal = rec.recordType === 'REVERSAL';
+    const isReversed = reversedIds.has(rec.id);
+    const bkMeta = BOOKKEEPING_STATUS_META[rec.bookkeepingStatus] ?? {
+      label: rec.bookkeepingStatus,
+      tone: 'neutral' as const,
+    };
+    const metaParts = [
+      rec.requestNo || `#${rec.requestId}`,
+      !isReversal ? PAYMENT_METHOD_LABELS[rec.paymentMethod] ?? rec.paymentMethod : undefined,
+      rec.bankAccountName || `账户 #${rec.bankAccountId}`,
+    ].filter(Boolean);
+
+    const showActions =
+      canBookkeep && !isReversal && (rec.bookkeepingStatus === 'UNCONFIRMED' || !isReversed);
+
+    return (
+      <RecordRow
+        icon={CreditCard}
+        iconColor={isReversal ? colors.warning : colors.moduleFinance}
+        title={rec.payeeName || `申请单 #${rec.requestId}`}
+        badge={isReversal ? { label: '红冲冲销', tone: 'warning' } : bkMeta}
+        alertBadge={isReversed ? { label: '已被红冲', tone: 'danger' } : undefined}
+        primaryValue={`¥ ${fmtMoney(rec.amount)}`}
+        primaryValueTone={isReversal ? 'danger' : 'default'}
+        meta={metaParts.join(' · ')}
+        metaRight={rec.payDate}
+        footer={
+          showActions ? (
+            <View className="flex-row gap-2 pt-1">
+              {rec.bookkeepingStatus === 'UNCONFIRMED' ? (
+                <Button
+                  size="sm"
+                  variant="tonal"
+                  className="min-h-[38px] flex-1 rounded-full"
+                  disabled={isOffline || bookkeepMutation.isPending}
+                  onPress={() => setBookkeepTargetId(rec.id)}
+                >
+                  确认记账
+                </Button>
+              ) : null}
+              {!isReversed ? (
+                <Button
+                  size="sm"
+                  variant="tonal"
+                  className="min-h-[38px] flex-1 rounded-full"
+                  textClassName="text-danger-foreground"
+                  disabled={isOffline || reverseMutation.isPending}
+                  onPress={() => {
+                    setReverseTargetId(rec.id);
+                    setReverseReason('');
+                  }}
+                >
+                  红冲
+                </Button>
+              ) : null}
+            </View>
+          ) : undefined
+        }
+        onPress={() => router.push(`/finance/requests/${rec.requestId}` as Href)}
+      />
+    );
+  };
 
   return (
     <ScreenScaffold
-      scroll
-      refreshing={
-        !activeReq && (tab === 'queue' ? queueQuery.isRefetching : recordsQuery.isRefetching)
+      branded
+      scroll={false}
+      header={
+        <PageHeader
+          variant="sticky"
+          tone="navy"
+          title="出纳与实付流水"
+          onBack={() => safeBack(router)}
+        />
       }
-      onRefresh={() => {
-        if (activeReq) return;
-        if (tab === 'queue') void queueQuery.refetch();
-        else void recordsQuery.refetch();
-      }}
+      stickySubHeader={
+        <View className={tab === 'records' ? 'gap-1.5 pb-0.5' : 'pb-2.5'}>
+          <SegmentedControl variant="navy" options={TAB_OPTIONS} value={tab} onChange={setTab} />
+          {tab === 'records' ? (
+            <FilterBar
+              tone="navy"
+              options={BOOKKEEPING_FILTERS}
+              value={bkFilter}
+              onChange={setBkFilter}
+            />
+          ) : null}
+        </View>
+      }
       banner={isOffline ? <OfflineBanner /> : null}
     >
-      <PageHeader
-        title="出纳与实付流水"
-        subtitle="出纳登记实付、退回修改，财务确认记账与红冲"
-        onBack={() => safeBack(router)}
-      />
-
-      {!activeReq ? (
-        <SegmentedControl
-          variant="brand"
-          options={TAB_OPTIONS}
-          value={tab}
-          onChange={setTab}
-          className="mb-4"
+      {tab === 'queue' ? (
+        <GroupedList
+          data={queueItems}
+          keyExtractor={(item) => String(item.id)}
+          renderItem={renderQueueRow}
+          loading={queueQuery.isLoading}
+          error={
+            queueQuery.isError
+              ? queueQuery.error instanceof Error
+                ? queueQuery.error.message
+                : '请稍后重试'
+              : null
+          }
+          onRetry={() => void queueQuery.refetch()}
+          refreshing={queueQuery.isRefetching && !queueQuery.isFetchingNextPage}
+          onRefresh={() => void queueQuery.refetch()}
+          hasNextPage={queueQuery.hasNextPage}
+          fetchingNextPage={queueQuery.isFetchingNextPage}
+          onEndReached={() => void queueQuery.fetchNextPage()}
+          total={queueTotal}
+          unit="笔"
+          emptyTitle="暂无待付款单"
         />
-      ) : null}
+      ) : (
+        <GroupedList
+          data={recordsItems}
+          keyExtractor={(item) => String(item.id)}
+          renderItem={renderRecordRow}
+          loading={recordsQuery.isLoading}
+          error={
+            recordsQuery.isError
+              ? recordsQuery.error instanceof Error
+                ? recordsQuery.error.message
+                : '请稍后重试'
+              : null
+          }
+          onRetry={() => void recordsQuery.refetch()}
+          refreshing={recordsQuery.isRefetching && !recordsQuery.isFetchingNextPage}
+          onRefresh={() => void recordsQuery.refetch()}
+          hasNextPage={recordsQuery.hasNextPage}
+          fetchingNextPage={recordsQuery.isFetchingNextPage}
+          onEndReached={() => void recordsQuery.fetchNextPage()}
+          total={recordsTotal}
+          unit="笔"
+          emptyTitle="暂无实付流水"
+          emptyActionLabel={bkFilter !== 'ALL' ? '查看全部' : undefined}
+          onEmptyAction={bkFilter !== 'ALL' ? () => setBkFilter('ALL') : undefined}
+        />
+      )}
 
-      {activeReq ? (
-        <View className="gap-4 pb-6">
-          <View className="gap-1 rounded-2xl border border-border bg-surface p-4">
-            <Text variant="body-strong">{activeReq.payeeNameSnapshot}</Text>
-            <Text variant="caption" tone="secondary" tabular>
-              {activeReq.requestNo} · 待付 ¥
-              {fmtMoney(Math.max(0, Number(activeReq.amount) - Number(activeReq.paidAmount)))}
-            </Text>
-            <Text variant="caption" tone="secondary" tabular>
-              收款账户：{activeReq.payeeBankSnapshot || '-'} / {activeReq.payeeAccountSnapshot || '-'}
-            </Text>
-          </View>
-
-          <FormField label="付款方式" required>
-            <SegmentedControl
-              variant="brand"
-              options={PAYMENT_METHOD_OPTIONS}
-              value={method}
-              onChange={(nextMethod) => {
-                setMethod(nextMethod);
-                setAccountId(undefined);
-              }}
-            />
-          </FormField>
-
-          <FormField label="付款账户" required>
-            <SearchableSelect
-              title="选择付款账户"
-              placeholder="请选择付款账户"
-              searchPlaceholder="搜索账户名称..."
-              options={accountOptions}
-              value={accountId}
-              loading={accountsQuery.isLoading}
-              emptyText="当前付款方式下暂无可用账户"
-              onChange={(val) => setAccountId(val)}
-            />
-          </FormField>
-
-          <FormField label="实付金额 (元)" required>
-            <Input value={amount} onChangeText={setCustomAmount} keyboardType="decimal-pad" />
-          </FormField>
-
-          {method === 'ACCEPTANCE_BILL' ? (
-            <>
-              <FormField label="票据号" required>
-                <Input value={billNo} onChangeText={setBillNo} placeholder="输入银行承兑汇票号" />
-              </FormField>
-              <FormField label="票据到期日" required>
-                <DateField
-                  title="选择票据到期日"
-                  value={maturityDate}
-                  onChange={setMaturityDate}
-                  placeholder="请选择票据到期日"
-                  clearable
-                />
-              </FormField>
-            </>
-          ) : null}
-
-          <FormField label="回单编号 / 备注">
-            <Input value={remark} onChangeText={setRemark} placeholder="可填写网银流水号或回单说明" />
-          </FormField>
-
+      {/* 实付登记抽屉 */}
+      <BottomSheetModal
+        visible={Boolean(activeReq)}
+        title="登记实付"
+        subtitle={
+          activeReq
+            ? `${activeReq.payeeNameSnapshot} · 待付 ¥${fmtMoney(remainingToPay)}`
+            : undefined
+        }
+        onClose={() => {
+          if (!payMutation.isPending) closePaySheet();
+        }}
+        footer={
           <View className="flex-row gap-3">
             <Button
-              variant="outline"
-              className="flex-1"
-              onPress={() => {
-                setManualActiveReq(null);
-                setPresetDismissed(true);
-                setCustomAmount(null);
-              }}
-            >
-              取消
-            </Button>
+              label="取消"
+              variant="tonal"
+              size="sm"
+              className="flex-1 rounded-full"
+              disabled={payMutation.isPending}
+              onPress={closePaySheet}
+            />
             <Button
-              className="flex-1"
+              label="确认实付"
+              variant="primary"
+              size="sm"
+              className="flex-[1.5] rounded-full"
               disabled={isOffline || payMutation.isPending}
               loading={payMutation.isPending}
               onPress={() => {
@@ -363,253 +512,80 @@ export default function FinanceCashierScreen() {
                 }
                 payMutation.mutate();
               }}
-            >
-              确认实付
-            </Button>
+            />
           </View>
-        </View>
-      ) : tab === 'queue' ? (
-        queueQuery.isLoading ? (
-          <LoadingState message="正在加载待付队列..." />
-        ) : queueQuery.isError ? (
-          <ErrorState
-            title="加载失败"
-            message={queueQuery.error instanceof Error ? queueQuery.error.message : '请稍后重试'}
-            onRetry={() => void queueQuery.refetch()}
-          />
-        ) : (queueQuery.data?.items ?? []).length === 0 ? (
-          <EmptyState title="暂无待付款单" description="当前没有审批通过待出纳处理的单据。" />
-        ) : (
-          <View className="gap-4 pb-6">
-            <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-              {(queueQuery.data?.items ?? []).map((req, idx) => (
-                <React.Fragment key={req.id}>
-                  {idx > 0 ? <Separator /> : null}
-                  <View className="gap-2.5 p-4">
-                    <Pressable
-                      onPress={() => router.push(`/finance/requests/${req.id}` as Href)}
-                      accessibilityRole="button"
-                      className="gap-1 active:opacity-80"
-                    >
-                      <View className="flex-row items-center justify-between gap-2">
-                        <Text variant="body-strong" className="flex-1" numberOfLines={1}>
-                          {req.payeeNameSnapshot}
-                        </Text>
-                        <View className="flex-row items-center gap-1.5">
-                          <Text variant="title-sm" tabular>
-                            ¥ {fmtMoney(req.amount)}
-                          </Text>
-                          <ChevronRight size={16} color={colors.foregroundTertiary} />
-                        </View>
-                      </View>
-                      <Text variant="caption" tone="secondary">
-                        {req.requestNo} · 已付 ¥{fmtMoney(req.paidAmount)} · {req.purpose}
-                      </Text>
-                      <Text variant="caption" tone="secondary" tabular>
-                        收款账户：{req.payeeBankSnapshot || '-'} / {req.payeeAccountSnapshot || '-'}
-                      </Text>
-                    </Pressable>
-                    {canCashier ? (
-                      <View className="flex-row gap-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="flex-1"
-                          disabled={isOffline}
-                          onPress={() => {
-                            setReturnTarget(req);
-                            setReturnReason('');
-                          }}
-                        >
-                          退回修改
-                        </Button>
-                        <Button
-                          size="sm"
-                          className="flex-1"
-                          disabled={isOffline}
-                          onPress={() => {
-                            setManualActiveReq(req);
-                            setCustomAmount(
-                              Math.max(0, Number(req.amount) - Number(req.paidAmount)).toFixed(2),
-                            );
-                            setAccountId(undefined);
-                            setMethod('BANK_TRANSFER');
-                            setBillNo('');
-                            setMaturityDate('');
-                            setRemark('');
-                          }}
-                        >
-                          登记实付
-                        </Button>
-                      </View>
-                    ) : null}
-                  </View>
-                </React.Fragment>
-              ))}
+        }
+      >
+        {activeReq ? (
+          <View className="gap-4 pb-2">
+            <View className="gap-1 rounded-xl bg-surface-secondary px-3.5 py-2.5">
+              <Text variant="caption" tone="secondary" tabular>
+                {activeReq.requestNo} · 收款账户：{activeReq.payeeBankSnapshot || '-'} /{' '}
+                {activeReq.payeeAccountSnapshot || '-'}
+              </Text>
             </View>
 
-            {(queueQuery.data?.total ?? 0) > 20 ? (
-              <View className="flex-row items-center justify-between">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={queuePage <= 1}
-                  onPress={() => setQueuePage((p) => Math.max(1, p - 1))}
-                >
-                  上一页
-                </Button>
-                <Text variant="caption" tone="secondary" tabular>
-                  第 {queuePage} 页 · 共 {Math.max(1, Math.ceil((queueQuery.data?.total ?? 0) / 20))} 页
-                </Text>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={queuePage * 20 >= (queueQuery.data?.total ?? 0)}
-                  onPress={() => setQueuePage((p) => p + 1)}
-                >
-                  下一页
-                </Button>
-              </View>
+            <FormField label="付款方式" required>
+              <SegmentedControl
+                variant="brand"
+                options={PAYMENT_METHOD_OPTIONS}
+                value={method}
+                onChange={(nextMethod) => {
+                  setMethod(nextMethod);
+                  setAccountId(undefined);
+                }}
+              />
+            </FormField>
+
+            <FormField label="付款账户" required>
+              <SearchableSelect
+                title="选择付款账户"
+                placeholder="请选择付款账户"
+                searchPlaceholder="搜索账户名称..."
+                options={accountOptions}
+                value={accountId}
+                loading={accountsQuery.isLoading}
+                emptyText="当前付款方式下暂无可用账户"
+                onChange={(val) => setAccountId(val)}
+              />
+            </FormField>
+
+            <FormField label="实付金额（元）" required>
+              <Input
+                value={amount}
+                onChangeText={setCustomAmount}
+                keyboardType="decimal-pad"
+                placeholder="0.00"
+              />
+            </FormField>
+
+            {method === 'ACCEPTANCE_BILL' ? (
+              <>
+                <FormField label="票据号" required>
+                  <Input value={billNo} onChangeText={setBillNo} placeholder="输入银行承兑汇票号" />
+                </FormField>
+                <FormField label="票据到期日" required>
+                  <DateField
+                    title="选择票据到期日"
+                    value={maturityDate}
+                    onChange={setMaturityDate}
+                    placeholder="请选择票据到期日"
+                    clearable
+                  />
+                </FormField>
+              </>
             ) : null}
+
+            <FormField label="回单编号 / 备注">
+              <Input
+                value={remark}
+                onChangeText={setRemark}
+                placeholder="网银流水号或回单说明（选填）"
+              />
+            </FormField>
           </View>
-        )
-      ) : (
-        <View className="gap-4 pb-6">
-          <SegmentedControl
-            variant="surface"
-            options={BOOKKEEPING_FILTERS}
-            value={bkFilter}
-            onChange={(v) => {
-              setBkFilter(v);
-              setRecordsPage(1);
-            }}
-          />
-
-          {recordsQuery.isLoading ? (
-            <LoadingState message="正在加载实付流水..." />
-          ) : recordsQuery.isError ? (
-            <ErrorState
-              title="加载失败"
-              message={recordsQuery.error instanceof Error ? recordsQuery.error.message : '请稍后重试'}
-              onRetry={() => void recordsQuery.refetch()}
-            />
-          ) : (recordsQuery.data?.items ?? []).length === 0 ? (
-            <EmptyState title="暂无实付流水" description="当前筛选条件下没有实付记录。" />
-          ) : (
-            <>
-              <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-                {(recordsQuery.data?.items ?? []).map((rec, idx) => {
-                  const isReversal = rec.recordType === 'REVERSAL';
-                  const isReversed = reversedIds.has(rec.id);
-                  const bkMeta = BOOKKEEPING_STATUS_META[rec.bookkeepingStatus] ?? {
-                    label: rec.bookkeepingStatus,
-                    tone: 'neutral' as const,
-                  };
-                  return (
-                    <React.Fragment key={rec.id}>
-                      {idx > 0 ? <Separator /> : null}
-                      <View className="gap-2 p-4">
-                        <Pressable
-                          onPress={() => router.push(`/finance/requests/${rec.requestId}` as Href)}
-                          accessibilityRole="button"
-                          className="gap-1.5 active:opacity-80"
-                        >
-                          <View className="flex-row items-center justify-between gap-2">
-                            <Text variant="body-strong" className="flex-1" numberOfLines={1}>
-                              {rec.payeeName || `申请单 #${rec.requestId}`}
-                            </Text>
-                            <View className="flex-row items-center gap-1.5">
-                              <Text
-                                variant="title-sm"
-                                tabular
-                                tone={isReversal ? 'danger' : 'default'}
-                              >
-                                ¥ {fmtMoney(rec.amount)}
-                              </Text>
-                              <ChevronRight size={16} color={colors.foregroundTertiary} />
-                            </View>
-                          </View>
-
-                          <View className="flex-row flex-wrap items-center gap-1.5">
-                            <StatusBadge
-                              label={
-                                isReversal
-                                  ? '红冲冲销'
-                                  : PAYMENT_METHOD_LABELS[rec.paymentMethod] ?? rec.paymentMethod
-                              }
-                              tone={isReversal ? 'warning' : 'info'}
-                            />
-                            <StatusBadge label={bkMeta.label} tone={bkMeta.tone} />
-                            {isReversed ? <StatusBadge label="已被红冲" tone="danger" /> : null}
-                          </View>
-
-                          <Text variant="caption" tone="secondary" tabular>
-                            {rec.requestNo || `#${rec.requestId}`} · {rec.bankAccountName || `账户 #${rec.bankAccountId}`} · {rec.payDate}
-                          </Text>
-                        </Pressable>
-
-                        {canBookkeep && !isReversal ? (
-                          <View className="flex-row gap-2 pt-1">
-                            {rec.bookkeepingStatus === 'UNCONFIRMED' ? (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                className="flex-1"
-                                disabled={isOffline || bookkeepMutation.isPending}
-                                onPress={() => setBookkeepTargetId(rec.id)}
-                              >
-                                确认记账
-                              </Button>
-                            ) : null}
-                            {!isReversed ? (
-                              <Button
-                                size="sm"
-                                variant="destructive"
-                                className="flex-1"
-                                disabled={isOffline || reverseMutation.isPending}
-                                onPress={() => {
-                                  setReverseTargetId(rec.id);
-                                  setReverseReason('');
-                                }}
-                              >
-                                红冲
-                              </Button>
-                            ) : null}
-                          </View>
-                        ) : null}
-                      </View>
-                    </React.Fragment>
-                  );
-                })}
-              </View>
-
-              {(recordsQuery.data?.total ?? 0) > 20 ? (
-                <View className="flex-row items-center justify-between">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={recordsPage <= 1}
-                    onPress={() => setRecordsPage((p) => Math.max(1, p - 1))}
-                  >
-                    上一页
-                  </Button>
-                  <Text variant="caption" tone="secondary" tabular>
-                    第 {recordsPage} 页 · 共 {Math.max(1, Math.ceil((recordsQuery.data?.total ?? 0) / 20))} 页
-                  </Text>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={recordsPage * 20 >= (recordsQuery.data?.total ?? 0)}
-                    onPress={() => setRecordsPage((p) => p + 1)}
-                  >
-                    下一页
-                  </Button>
-                </View>
-              ) : null}
-            </>
-          )}
-        </View>
-      )}
+        ) : null}
+      </BottomSheetModal>
 
       <ConfirmDialog
         visible={bookkeepTargetId !== null}
@@ -626,25 +602,24 @@ export default function FinanceCashierScreen() {
       <BottomSheetModal
         visible={reverseTargetId !== null}
         title="实付流水红冲"
-        onClose={() => setReverseTargetId(null)}
-      >
-        <View className="gap-4 pb-4">
-          <Text variant="body-sm" tone="secondary">
-            红冲将生成一笔负向冲销流水，并原子回滚资金账户余额与申请单已付金额。
-          </Text>
-          <Input
-            value={reverseReason}
-            onChangeText={setReverseReason}
-            placeholder="请填写红冲原因（必填）"
-            multiline
-          />
+        onClose={() => {
+          if (!reverseMutation.isPending) setReverseTargetId(null);
+        }}
+        footer={
           <View className="flex-row gap-3">
-            <Button variant="outline" className="flex-1" onPress={() => setReverseTargetId(null)}>
-              取消
-            </Button>
             <Button
+              label="取消"
+              variant="tonal"
+              size="sm"
+              className="flex-1 rounded-full"
+              disabled={reverseMutation.isPending}
+              onPress={() => setReverseTargetId(null)}
+            />
+            <Button
+              label="确认红冲"
               variant="destructive"
-              className="flex-1"
+              size="sm"
+              className="flex-[1.5] rounded-full"
               loading={reverseMutation.isPending}
               onPress={() => {
                 if (!reverseReason.trim()) {
@@ -652,38 +627,52 @@ export default function FinanceCashierScreen() {
                   return;
                 }
                 if (reverseTargetId) {
-                  reverseMutation.mutate({ recordId: reverseTargetId, reason: reverseReason.trim() });
+                  reverseMutation.mutate({
+                    recordId: reverseTargetId,
+                    reason: reverseReason.trim(),
+                  });
                 }
               }}
-            >
-              确认红冲
-            </Button>
+            />
           </View>
+        }
+      >
+        <View className="gap-3 pb-2">
+          <Text variant="body-sm" tone="secondary">
+            红冲将生成一笔负向冲销流水，并原子回滚资金账户余额与申请单已付金额。
+          </Text>
+          <Input
+            label="红冲原因 *"
+            value={reverseReason}
+            onChangeText={setReverseReason}
+            placeholder="请填写红冲原因"
+            multiline
+            clearable
+          />
         </View>
       </BottomSheetModal>
 
       <BottomSheetModal
         visible={returnTarget !== null}
         title="出纳退回申请"
-        onClose={() => setReturnTarget(null)}
-      >
-        <View className="gap-4 pb-4">
-          <Text variant="body-sm" tone="secondary">
-            退回后单据将恢复为驳回状态，由申请人修改后重新提交审批。
-          </Text>
-          <Input
-            value={returnReason}
-            onChangeText={setReturnReason}
-            placeholder="请填写退回原因（必填）"
-            multiline
-          />
+        onClose={() => {
+          if (!returnMutation.isPending) setReturnTarget(null);
+        }}
+        footer={
           <View className="flex-row gap-3">
-            <Button variant="outline" className="flex-1" onPress={() => setReturnTarget(null)}>
-              取消
-            </Button>
             <Button
+              label="取消"
+              variant="tonal"
+              size="sm"
+              className="flex-1 rounded-full"
+              disabled={returnMutation.isPending}
+              onPress={() => setReturnTarget(null)}
+            />
+            <Button
+              label="确认退回"
               variant="destructive"
-              className="flex-1"
+              size="sm"
+              className="flex-[1.5] rounded-full"
               loading={returnMutation.isPending}
               onPress={() => {
                 if (!returnReason.trim()) {
@@ -694,10 +683,22 @@ export default function FinanceCashierScreen() {
                   returnMutation.mutate({ id: returnTarget.id, reason: returnReason.trim() });
                 }
               }}
-            >
-              确认退回
-            </Button>
+            />
           </View>
+        }
+      >
+        <View className="gap-3 pb-2">
+          <Text variant="body-sm" tone="secondary">
+            退回后单据将恢复为驳回状态，由申请人修改后重新提交审批。
+          </Text>
+          <Input
+            label="退回原因 *"
+            value={returnReason}
+            onChangeText={setReturnReason}
+            placeholder="请填写退回原因"
+            multiline
+            clearable
+          />
         </View>
       </BottomSheetModal>
     </ScreenScaffold>

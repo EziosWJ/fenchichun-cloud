@@ -1,35 +1,41 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BackHandler, Pressable, Share, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ChevronRight, Square, SquareCheck } from 'lucide-react-native';
+import { Square, SquareCheck, Users } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
 import { Button, Separator, Text } from '@/components/ui';
 import {
+  DetailHero,
+  FloatingActionDock,
+  FormRow,
   PageHeader,
+  RecordRow,
   ScreenScaffold,
   SearchableSelect,
-  SectionHeader,
+  SectionCard,
   StatusBadge,
 } from '@/components/shared';
 import { safeBack } from '@/components/navigation';
 import {
+  ConfirmDialog,
   EmptyState,
   ErrorState,
-  LoadingState,
+  ListSkeleton,
   OfflineBanner,
   toast,
 } from '@/components/feedback';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 import { useBeijingDayKey } from '@/features/weighbridge/time';
 import { selectionValid } from './customer';
 import {
   formatSettlementShareText,
   groupTicketsByDay,
   money,
+  settlementDateRangeLabel,
   tons,
 } from './format';
 import { SettlementBreakdown } from './SettlementBreakdown';
 import {
-  SettlementFilterBar,
   SettlementFilterSheet,
   type SettlementFilters,
 } from './SettlementFilterSheet';
@@ -71,6 +77,13 @@ export default function SettlementFormScreen() {
     setConflict(true);
   }
 
+  const { requestLeave, confirmDialogProps } = useUnsavedChangesGuard({
+    dirty: chosen.length > 0 && !previewing,
+    title: '放弃已选磅单？',
+    description: `当前已勾选 ${chosen.length} 车待结算磅单，离开后选择将被清空。`,
+    onLeave: () => safeBack(router),
+  });
+
   useEffect(() => {
     if (!previewing) return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -81,7 +94,10 @@ export default function SettlementFormScreen() {
   }, [previewing]);
 
   const applyFilters = (next: SettlementFilters) => {
-    if (chosen.length && (next.party !== filters.party || next.from !== filters.from || next.to !== filters.to)) {
+    if (
+      chosen.length &&
+      (next.party !== filters.party || next.from !== filters.from || next.to !== filters.to)
+    ) {
       toast.info('范围已改变，请重新选择磅单');
       setChosen([]);
       setPreviewing(false);
@@ -125,6 +141,8 @@ export default function SettlementFormScreen() {
     );
   }, [data?.parties, filters.party, chosen]);
 
+  const dateLabel = settlementDateRangeLabel(filters.from, filters.to, businessToday);
+
   const toggleGroupSelection = (rows: Ticket[]) => {
     const groupAllSelected = rows.every((t) => chosenIds.has(t.id));
     if (groupAllSelected) {
@@ -150,65 +168,74 @@ export default function SettlementFormScreen() {
     }
   };
 
-  const showFooter = Boolean(data?.start && filters.party && !previewing);
+  const showPickFooter = Boolean(data?.start && filters.party && !previewing);
+  const showPreviewFooter = Boolean(data && previewing);
+
+  const dockFooter = showPreviewFooter ? (
+    <FloatingActionDock
+      secondary={{
+        label: '重新勾单',
+        onPress: () => setPreviewing(false),
+      }}
+      primary={{
+        label: '分享结算单',
+        icon: 'arrow',
+        onPress: () => void handleShare(),
+      }}
+    />
+  ) : showPickFooter ? (
+    <FloatingActionDock
+      hint={
+        chosen.length > 0
+          ? `已选 ${chosen.length} 车 · ${tons(chosenKg)} · ${money(sum)}`
+          : undefined
+      }
+      primary={{
+        label: chosen.length > 0 ? `生成结算单 (${chosen.length})` : '生成结算单',
+        icon: 'arrow',
+        disabled: disabled || !chosen.length,
+        onPress: () => {
+          setConflict(false);
+          setPreviewing(true);
+        },
+      }}
+    />
+  ) : undefined;
 
   return (
     <ScreenScaffold
+      branded
       scroll
-      refreshing={q.isFetching}
+      footerStyle="dock"
+      refreshing={q.isFetching && !q.isPending}
       onRefresh={() => void q.refetch()}
-      contentClassName="gap-3"
-      footer={
-        showFooter ? (
-          <View className="flex-row items-center justify-between gap-3">
-            <View className="flex-1">
-              {chosen.length > 0 ? (
-                <>
-                  <Text variant="caption" tone="secondary" tabular>
-                    已选 {chosen.length} 车 · {tons(chosenKg)}
-                  </Text>
-                  <Text variant="title-sm" tabular>
-                    {money(sum)}
-                  </Text>
-                </>
-              ) : (
-                <Text variant="body-sm" tone="secondary">
-                  勾选待付款磅单生成结算单
-                </Text>
-              )}
-            </View>
-            <Button
-              disabled={disabled || !chosen.length}
-              label="生成结算单"
-              onPress={() => {
-                setConflict(false);
-                setPreviewing(true);
-              }}
-            />
-          </View>
-        ) : undefined
+      header={
+        <PageHeader
+          variant="sticky"
+          tone="navy"
+          bordered={previewing}
+          title={previewing ? '酒糟结算单' : '选择结算磅单'}
+          onBack={previewing ? () => setPreviewing(false) : requestLeave}
+        />
       }
+      footer={dockFooter}
+      banner={isOffline ? <OfflineBanner message="当前离线，暂无法刷新最新磅单" /> : null}
+      contentClassName={previewing ? 'gap-0' : 'gap-3 pt-3'}
     >
-      <PageHeader
-        title={previewing ? '酒糟结算单' : '选择结算磅单'}
-        onBack={previewing ? () => setPreviewing(false) : () => safeBack(router)}
-      />
-
-      {isOffline ? <OfflineBanner message="当前离线，暂无法刷新最新磅单" /> : null}
       {conflict && !chosen.length ? (
-        <View className="rounded-xl border border-warning-border bg-warning-subtle px-3.5 py-2.5">
+        <View className="mb-3 rounded-2xl bg-warning-subtle px-4 py-3">
           <Text variant="body-sm" tone="warning">
             磅单已变化，请重新选择
           </Text>
         </View>
       ) : null}
       {q.error ? <ErrorState message={q.error.message} onRetry={() => void q.refetch()} /> : null}
-      {q.isPending ? <LoadingState /> : null}
+      {q.isPending ? <ListSkeleton count={4} showIcon={false} /> : null}
 
       {data ? (
         <>
           {!data.start ? (
-            <View className="rounded-xl border border-warning-border bg-warning-subtle px-3.5 py-2.5">
+            <View className="mb-3 rounded-2xl bg-warning-subtle px-4 py-3">
               <Text variant="body-sm" tone="warning">
                 财务尚未启用结算
               </Text>
@@ -216,94 +243,105 @@ export default function SettlementFormScreen() {
           ) : null}
 
           {previewing ? (
-            <View className="gap-3">
-              <SectionHeader title={selectedPartyName} className="mb-0" />
-              <SettlementBreakdown rows={chosen} showTotalHeader />
-              <Button label="分享结算单" onPress={() => void handleShare()} />
-              <Button
-                variant="outline"
-                label="查看该客户结算记录"
-                onPress={() =>
-                  router.push(
-                    `/finance/grain-settlement-records?party=${encodeURIComponent(filters.party)}`,
-                  )
-                }
+            <>
+              <DetailHero
+                eyebrow={dateLabel}
+                title={selectedPartyName}
+                primaryLabel="结算总额"
+                primaryValue={money(sum)}
+                metrics={[
+                  { label: '勾选车次', value: `${chosen.length} 车` },
+                  { label: '总重量', value: tons(chosenKg) },
+                ]}
               />
-              <Button
-                variant="ghost"
-                label="重新勾单"
-                onPress={() => setPreviewing(false)}
-              />
-            </View>
+
+              <View className="-mt-4 gap-3">
+                <SectionCard contentPadding="md">
+                  <SettlementBreakdown rows={chosen} flat />
+                </SectionCard>
+
+                <SectionCard contentPadding="none">
+                  <FormRow
+                    label="客户结算记录"
+                    value="查看历史"
+                    onPress={() =>
+                      router.push(
+                        `/finance/grain-settlement-records?party=${encodeURIComponent(filters.party)}`,
+                      )
+                    }
+                  />
+                </SectionCard>
+              </View>
+            </>
           ) : (
             <View className="gap-3">
-              <SearchableSelect
-                title="选择客户"
-                placeholder="请选择客户"
-                searchPlaceholder="搜索客户名称或编码..."
-                clearable
-                value={filters.party || undefined}
-                options={data.parties.map((p) => ({
-                  value: p.code,
-                  label: p.name,
-                  subtitle: p.code,
-                }))}
-                onChange={(v) => applyFilters({ ...filters, party: v ?? '' })}
-              />
-
-              <SettlementFilterBar
-                filters={{ ...filters, party: '' }}
-                showPartyFilter={false}
-                today={businessToday}
-                onChange={(next) => applyFilters({ ...next, party: filters.party })}
-                onOpenSheet={() => setFilterSheetOpen(true)}
-              />
+              <SectionCard contentPadding="none">
+                <SearchableSelect
+                  title="选择客户"
+                  placeholder="请选择客户"
+                  searchPlaceholder="搜索客户名称或编码"
+                  clearable
+                  value={filters.party || undefined}
+                  options={data.parties.map((p) => ({
+                    value: p.code,
+                    label: p.name,
+                    subtitle: p.code,
+                  }))}
+                  onChange={(v) => applyFilters({ ...filters, party: v ?? '' })}
+                  renderTrigger={({ open }) => (
+                    <FormRow
+                      label="结算客户"
+                      required
+                      value={selectedPartyName || undefined}
+                      placeholder="请选择客户"
+                      onPress={open}
+                    />
+                  )}
+                />
+                <Separator />
+                <FormRow
+                  label="业务日范围"
+                  value={dateLabel}
+                  tabular
+                  onPress={() => setFilterSheetOpen(true)}
+                />
+              </SectionCard>
 
               {!filters.party ? (
-                <View className="gap-2">
-                  <SectionHeader title="待付款客户" className="mb-0" />
-                  <View className="rounded-2xl border border-border bg-surface px-4">
-                    {openCustomers.length === 0 ? (
+                <SectionCard
+                  title="待付款客户"
+                  icon={Users}
+                  meta={openCustomers.length > 0 ? `${openCustomers.length} 家` : undefined}
+                  contentPadding="none"
+                >
+                  {openCustomers.length === 0 ? (
+                    <View className="px-4 py-2">
                       <EmptyState title="暂无待付款客户" />
-                    ) : (
-                      openCustomers.map((s, index) => (
-                        <React.Fragment key={s.party}>
-                          {index > 0 ? <Separator /> : null}
-                          <Pressable
-                            accessibilityRole="button"
-                            onPress={() => applyFilters({ ...filters, party: s.party })}
-                            className="flex-row items-center justify-between gap-2 py-3.5 active:bg-surface-secondary"
-                          >
-                            <View className="flex-1 gap-0.5">
-                              <View className="flex-row flex-wrap items-center gap-2">
-                                <Text variant="body-strong" numberOfLines={1}>
-                                  {s.name}
-                                </Text>
-                                {s.overdue > 0 ? <StatusBadge label="有逾期" tone="danger" /> : null}
-                              </View>
-                              <Text variant="caption" tone="secondary" tabular>
-                                {tons(s.openKg)}
-                              </Text>
-                            </View>
-                            <View className="flex-row items-center gap-1">
-                              <Text variant="body-strong" tone="brand" tabular>
-                                {money(s.open)}
-                              </Text>
-                              <ChevronRight size={16} color={c.foregroundTertiary} />
-                            </View>
-                          </Pressable>
-                        </React.Fragment>
-                      ))
-                    )}
-                  </View>
-                </View>
+                    </View>
+                  ) : (
+                    openCustomers.map((s, index) => (
+                      <React.Fragment key={s.party}>
+                        {index > 0 ? <Separator /> : null}
+                        <RecordRow
+                          title={s.name}
+                          alertBadge={s.overdue > 0 ? { label: '有逾期', tone: 'danger' } : undefined}
+                          primaryValue={money(s.open)}
+                          primaryValueTone="brand"
+                          meta={tons(s.openKg)}
+                          onPress={() => applyFilters({ ...filters, party: s.party })}
+                        />
+                      </React.Fragment>
+                    ))
+                  )}
+                </SectionCard>
               ) : (
                 <>
                   {openTickets.length > 0 ? (
                     <View className="flex-row flex-wrap items-center gap-2">
                       <Button
-                        variant="secondary"
+                        variant="tonal"
                         size="sm"
+                        className="rounded-full"
                         label={allSelected ? '取消全选' : `全选待付 (${openTickets.length})`}
                         onPress={() => {
                           setConflict(false);
@@ -312,8 +350,9 @@ export default function SettlementFormScreen() {
                       />
                       {overdueSelectable.length > 0 ? (
                         <Button
-                          variant={allOverdueSelected ? 'primary' : 'outline'}
+                          variant={allOverdueSelected ? 'primary' : 'tonal'}
                           size="sm"
+                          className="rounded-full"
                           label={`选逾期 (${overdueSelectable.length})`}
                           onPress={() => {
                             setConflict(false);
@@ -329,19 +368,20 @@ export default function SettlementFormScreen() {
                     </View>
                   ) : null}
 
-                  <View className="overflow-hidden rounded-2xl border border-border bg-surface px-4">
-                    {dayGroups.length === 0 ? (
+                  {dayGroups.length === 0 ? (
+                    <SectionCard>
                       <EmptyState title="暂无待付款磅单" />
-                    ) : (
-                      dayGroups.map((group, groupIndex) => {
+                    </SectionCard>
+                  ) : (
+                    <View className="gap-3">
+                      {dayGroups.map((group) => {
                         const groupSelected =
                           group.openTickets.length > 0 &&
                           group.openTickets.every((t) => chosenIds.has(t.id));
                         return (
-                          <View key={group.day}>
-                            {groupIndex > 0 ? <Separator /> : null}
-                            <View className="-mx-4 flex-row items-center justify-between gap-2 bg-surface-secondary px-4 py-2.5">
-                              <Text variant="caption" tone="secondary" tabular className="font-medium">
+                          <SectionCard key={group.day} contentPadding="none">
+                            <View className="flex-row items-center justify-between gap-2 bg-surface-secondary/70 px-4 py-2.5">
+                              <Text variant="caption" tone="secondary" tabular className="font-semibold">
                                 {group.day} · {group.tickets.length} 车 · {tons(group.totalKg)}
                               </Text>
                               {group.openTickets.length > 0 ? (
@@ -375,19 +415,19 @@ export default function SettlementFormScreen() {
                                         selected ? prev.filter((x) => x.id !== t.id) : [...prev, t],
                                       );
                                     }}
-                                    className="gap-1.5 py-3.5 active:bg-surface-secondary"
+                                    className="gap-1.5 px-4 py-3.5 active:bg-surface-secondary"
                                   >
                                     <View className="flex-row items-center justify-between gap-2">
-                                      <View className="flex-1 flex-row flex-wrap items-center gap-2">
+                                      <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-2">
                                         <Icon size={20} color={c.brandText} />
-                                        <Text variant="body-strong" tabular>
+                                        <Text variant="body-strong" tabular className="font-semibold">
                                           {t.plate}
                                         </Text>
                                         {t.overdue ? (
                                           <StatusBadge label="已逾期" tone="danger" />
                                         ) : null}
                                       </View>
-                                      <Text variant="body-strong" tabular>
+                                      <Text variant="body-strong" tabular className="font-semibold">
                                         {money(t.amount)}
                                       </Text>
                                     </View>
@@ -398,11 +438,11 @@ export default function SettlementFormScreen() {
                                 </React.Fragment>
                               );
                             })}
-                          </View>
+                          </SectionCard>
                         );
-                      })
-                    )}
-                  </View>
+                      })}
+                    </View>
+                  )}
                 </>
               )}
             </View>
@@ -418,6 +458,8 @@ export default function SettlementFormScreen() {
           />
         </>
       ) : null}
+
+      <ConfirmDialog {...confirmDialogProps} />
     </ScreenScaffold>
   );
 }

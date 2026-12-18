@@ -1,27 +1,51 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Button, SegmentedControl, Text } from '@/components/ui';
-import { PageHeader, ScreenScaffold } from '@/components/shared';
+import { ReceiptText } from 'lucide-react-native';
+import { useThemeColors } from '@/design-system';
+import { Text } from '@/components/ui';
+import {
+  FilterBar,
+  GroupedList,
+  PageHeader,
+  RecordRow,
+  ScreenScaffold,
+  SearchBar,
+  type FilterChipOption,
+} from '@/components/shared';
 import { safeBack } from '@/components/navigation';
-import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
+import { OfflineBanner } from '@/components/feedback';
 import { useBeijingDayKey } from '@/features/weighbridge/time';
-import { filterPayments, type PaymentStateFilter } from './format';
+import {
+  filterPayments,
+  groupPaymentsByDay,
+  money,
+  monthDayLabel,
+  paymentRecordView,
+  paymentStatusLabel,
+  settlementDateRangeLabel,
+  statusTone,
+  tons,
+  type PaymentDayGroup,
+  type PaymentStateFilter,
+} from './format';
 import { PaymentDetailSheet } from './PaymentDetailSheet';
-import { PaymentRecordsList } from './PaymentRecordsList';
-import { SettlementFilterCard } from './SettlementFilterCard';
-import type { SettlementFilters } from './SettlementFilterSheet';
+import {
+  SettlementFilterSheet,
+  type SettlementFilters,
+} from './SettlementFilterSheet';
 import { useEmployeeSettlement } from './useEmployeeSettlement';
+import type { Payment } from './types';
 
-const PAYMENT_FILTER_OPTIONS: { value: PaymentStateFilter; label: string }[] = [
-  { value: 'todo', label: '待确认' },
-  { value: 'received', label: '已收款' },
-  { value: 'closed', label: '已退回/撤回' },
-  { value: 'all', label: '全部' },
-];
+interface FlatPaymentRow {
+  key: string;
+  payment: Payment;
+  groupHeader?: PaymentDayGroup;
+}
 
 export default function SettlementRecordsScreen() {
   const router = useRouter();
+  const colors = useThemeColors();
   const params = useLocalSearchParams<{ pending?: string; payment?: string; party?: string }>();
   const { businessToday } = useBeijingDayKey();
 
@@ -30,6 +54,8 @@ export default function SettlementRecordsScreen() {
     from: '',
     to: '',
   });
+  const [keyword, setKeyword] = useState('');
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [paymentFilter, setPaymentFilter] = useState<PaymentStateFilter>(
     params.pending === '1' ? 'todo' : 'all',
   );
@@ -71,10 +97,44 @@ export default function SettlementRecordsScreen() {
     }
   }, [data?.access.confirm, selectedPaymentId, router]);
 
-  const filteredPayments = useMemo(
-    () => filterPayments(data?.payments ?? [], paymentFilter, focusPaymentId),
-    [data?.payments, paymentFilter, focusPaymentId],
+  const tabOptions = useMemo<readonly FilterChipOption<PaymentStateFilter>[]>(
+    () => [
+      { value: 'todo', label: paymentCounts.todo > 0 ? `待确认(${paymentCounts.todo})` : '待确认' },
+      { value: 'received', label: '已收款' },
+      { value: 'closed', label: '退回/撤回' },
+      { value: 'all', label: '全部' },
+    ],
+    [paymentCounts.todo],
   );
+
+  const filteredPayments = useMemo(() => {
+    const base = filterPayments(data?.payments ?? [], paymentFilter, focusPaymentId);
+    const trimmed = keyword.trim().toLowerCase();
+    if (!trimmed) return base;
+    return base.filter(
+      (p) =>
+        p.name.toLowerCase().includes(trimmed) ||
+        p.party.toLowerCase().includes(trimmed) ||
+        (p.remark ?? '').toLowerCase().includes(trimmed) ||
+        p.lines.some((line) => line.plate.toLowerCase().includes(trimmed)),
+    );
+  }, [data?.payments, paymentFilter, focusPaymentId, keyword]);
+
+  const flatRows = useMemo<FlatPaymentRow[]>(() => {
+    const sliced = filteredPayments.slice(0, paymentLimit);
+    const groups = groupPaymentsByDay(sliced);
+    const list: FlatPaymentRow[] = [];
+    for (const group of groups) {
+      group.payments.forEach((payment, idx) => {
+        list.push({
+          key: String(payment.id),
+          payment,
+          groupHeader: idx === 0 ? group : undefined,
+        });
+      });
+    }
+    return list;
+  }, [filteredPayments, paymentLimit]);
 
   const selectedPayment = useMemo(
     () =>
@@ -89,92 +149,199 @@ export default function SettlementRecordsScreen() {
     setPaymentLimit(20);
   };
 
+  const activeFilterCount = (filters.party ? 1 : 0) + (filters.from || filters.to ? 1 : 0);
+  const partyLabel = filters.party
+    ? (data?.parties.find((p) => p.code === filters.party)?.name ?? filters.party)
+    : '';
+  const filterSummary = [
+    partyLabel ? `客户：${partyLabel}` : '',
+    filters.from || filters.to
+      ? settlementDateRangeLabel(filters.from, filters.to, businessToday)
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const renderRow = ({ item: row }: { item: FlatPaymentRow }) => {
+    const { payment, groupHeader } = row;
+    const { totalAmount, totalKg, proofCount, createdDate, priceLabel, remarkText } =
+      paymentRecordView(payment);
+    const subtitleParts = [
+      tons(totalKg),
+      priceLabel,
+      `${payment.lines.length} 车`,
+      `${proofCount} 张凭证`,
+    ].filter(Boolean);
+    const metaText = payment.reason
+      ? `退回：${payment.reason}`
+      : remarkText
+        ? `备注：${remarkText}`
+        : createdDate
+          ? `提交于 ${monthDayLabel(createdDate)}`
+          : undefined;
+
+    return (
+      <View>
+        {groupHeader ? (
+          <View className="flex-row items-center justify-between gap-3 bg-surface-secondary/70 px-4 py-2.5">
+            <Text variant="body-sm" tabular className="font-semibold">
+              {groupHeader.label}
+            </Text>
+            <Text variant="caption" tone="secondary" tabular>
+              {groupHeader.payments.length} 单 · {money(groupHeader.totalAmount)}
+            </Text>
+          </View>
+        ) : null}
+        <RecordRow
+          icon={ReceiptText}
+          iconColor={colors.moduleSettlement}
+          title={payment.name}
+          badge={{ label: paymentStatusLabel(payment), tone: statusTone(payment.state) }}
+          alertBadge={payment.changed ? { label: '磅单已变化', tone: 'danger' } : undefined}
+          primaryValue={money(totalAmount)}
+          subtitle={subtitleParts.join(' · ')}
+          meta={metaText}
+          onPress={() => {
+            if (data?.access.confirm) {
+              router.push(`/finance/grain-settlement-confirm/${payment.id}`);
+            } else {
+              setSelectedPaymentId(payment.id);
+            }
+          }}
+        />
+      </View>
+    );
+  };
+
   return (
     <ScreenScaffold
-      scroll
-      refreshing={q.isFetching}
-      onRefresh={() => void q.refetch()}
-      contentClassName="gap-3"
-    >
-      <PageHeader title="酒糟结算记录" onBack={() => safeBack(router)} />
-
-      {isOffline ? <OfflineBanner message="当前离线，联网后才能刷新记录" /> : null}
-      {q.error ? <ErrorState message={q.error.message} onRetry={() => void q.refetch()} /> : null}
-      {q.isPending ? <LoadingState /> : null}
-
-      {data ? (
-        <>
-          {!data.start ? (
-            <View className="rounded-xl border border-warning-border bg-warning-subtle px-4 py-3">
-              <Text variant="body-sm" tone="warning">
-                财务尚未启用结算
-              </Text>
-            </View>
-          ) : null}
-
-          <SettlementFilterCard
-            filters={filters}
-            parties={data.parties}
-            today={businessToday}
-            onChange={applyFilters}
+      branded
+      scroll={false}
+      header={
+        <PageHeader
+          variant="sticky"
+          tone="navy"
+          title="酒糟结算记录"
+          onBack={() => safeBack(router)}
+        />
+      }
+      stickySubHeader={
+        <View className="gap-2 pb-0.5">
+          <SearchBar
+            appearance="navy"
+            value={keyword}
+            onChangeText={(text) => {
+              setKeyword(text);
+              setPaymentLimit(20);
+            }}
+            placeholder="搜客户、车牌、备注"
           />
-
-          {focusPaymentId > 0 ? (
-            <Button
-              variant="ghost"
-              label="显示全部付款记录"
-              onPress={() => {
+          <FilterBar
+            tone="navy"
+            options={tabOptions}
+            value={paymentFilter}
+            onChange={(v) => {
+              setFocusPaymentId(0);
+              setPaymentFilter(v);
+              setPaymentLimit(20);
+            }}
+            onOpenFilterSheet={() => setFilterSheetOpen(true)}
+            activeFilterCount={activeFilterCount}
+          />
+        </View>
+      }
+      banner={isOffline ? <OfflineBanner message="当前离线，联网后才能刷新记录" /> : null}
+    >
+      <GroupedList
+        data={flatRows}
+        keyExtractor={(row) => row.key}
+        renderItem={renderRow}
+        loading={q.isPending}
+        error={q.error ? q.error.message : null}
+        onRetry={() => void q.refetch()}
+        refreshing={q.isFetching && !q.isPending}
+        onRefresh={() => void q.refetch()}
+        hasNextPage={filteredPayments.length > paymentLimit}
+        onEndReached={() => setPaymentLimit((prev) => prev + 20)}
+        total={filteredPayments.length}
+        unit="单"
+        listHeader={
+          (data && !data.start) || focusPaymentId > 0 || filterSummary ? (
+            <View className="gap-2 pb-1">
+              {data && !data.start ? (
+                <View className="rounded-2xl bg-warning-subtle px-4 py-3">
+                  <Text variant="body-sm" tone="warning">
+                    财务尚未启用结算
+                  </Text>
+                </View>
+              ) : null}
+              {focusPaymentId > 0 ? (
+                <View className="flex-row items-center justify-between gap-2 rounded-2xl bg-brand-subtle px-4 py-2.5">
+                  <Text variant="caption" tone="brand" className="font-medium">
+                    当前仅展示指定付款记录
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setFocusPaymentId(0);
+                      setPaymentFilter('all');
+                    }}
+                  >
+                    <Text variant="caption" tone="brand" className="font-semibold">
+                      显示全部
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              {filterSummary ? (
+                <View className="flex-row items-center gap-2 px-1">
+                  <Text variant="caption" tone="secondary" numberOfLines={1} className="flex-1">
+                    已筛选：{filterSummary}
+                  </Text>
+                  <Pressable
+                    onPress={() => applyFilters({ party: '', from: '', to: '' })}
+                    accessibilityRole="button"
+                  >
+                    <Text variant="caption" tone="brand" className="font-semibold">
+                      清除
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+          ) : undefined
+        }
+        emptyTitle="暂无付款记录"
+        emptyActionLabel={keyword || activeFilterCount > 0 || focusPaymentId > 0 ? '重置筛选' : undefined}
+        onEmptyAction={
+          keyword || activeFilterCount > 0 || focusPaymentId > 0
+            ? () => {
+                setKeyword('');
                 setFocusPaymentId(0);
                 setPaymentFilter('all');
-              }}
-            />
-          ) : (
-            <SegmentedControl
-              scrollable
-              variant="brand"
-              size="lg"
-              value={paymentFilter}
-              onChange={(v) => {
-                setPaymentFilter(v);
-                setPaymentLimit(20);
-              }}
-              options={PAYMENT_FILTER_OPTIONS.map((opt) => ({
-                ...opt,
-                badge: paymentCounts[opt.value],
-              }))}
-            />
-          )}
+                applyFilters({ party: '', from: '', to: '' });
+              }
+            : undefined
+        }
+      />
 
-          {filteredPayments.length === 0 ? (
-            <EmptyState title="暂无付款记录" />
-          ) : (
-            <PaymentRecordsList
-              payments={filteredPayments.slice(0, paymentLimit)}
-              onPressPayment={(payment) => {
-                if (data.access.confirm) {
-                  router.push(`/finance/grain-settlement-confirm/${payment.id}`);
-                } else {
-                  setSelectedPaymentId(payment.id);
-                }
-              }}
-            />
-          )}
+      <SettlementFilterSheet
+        visible={filterSheetOpen}
+        values={filters}
+        parties={data?.parties ?? []}
+        showPartyFilter
+        today={businessToday}
+        onApply={applyFilters}
+        onClose={() => setFilterSheetOpen(false)}
+      />
 
-          {filteredPayments.length > paymentLimit ? (
-            <Button
-              variant="secondary"
-              label="加载更多"
-              onPress={() => setPaymentLimit((prev) => prev + 20)}
-            />
-          ) : null}
-
-          <PaymentDetailSheet
-            visible={Boolean(selectedPayment) && !data.access.confirm}
-            payment={selectedPayment}
-            access={data.access}
-            onClose={() => setSelectedPaymentId(null)}
-          />
-        </>
+      {data ? (
+        <PaymentDetailSheet
+          visible={Boolean(selectedPayment) && !data.access.confirm}
+          payment={selectedPayment}
+          access={data.access}
+          onClose={() => setSelectedPaymentId(null)}
+        />
       ) : null}
     </ScreenScaffold>
   );

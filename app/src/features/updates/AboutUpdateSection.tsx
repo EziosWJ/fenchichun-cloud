@@ -1,6 +1,7 @@
 import React from 'react';
 import { Platform, View } from 'react-native';
 import { Button, Text } from '@/components/ui';
+import { KeyValueGroup, ProgressBar, type KeyValueItem } from '@/components/shared';
 import { toast } from '@/components/feedback';
 import { brand } from '@/generated/branding/brand';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
@@ -37,20 +38,25 @@ export function AboutUpdateSection() {
     });
   };
 
+  const versionItems: KeyValueItem[] = [
+    { label: '应用名称', value: brand.brandName },
+    {
+      label: '当前版本',
+      value:
+        Platform.OS !== 'web' && runtime.androidVersionCode
+          ? `v${runtime.appVersion}（${runtime.androidVersionCode}）`
+          : `v${runtime.appVersion}`,
+      tabular: true,
+    },
+  ];
+
   if (Platform.OS === 'web') {
-    return (
-      <Text>
-        {brand.brandName} · v{runtime.appVersion}
-      </Text>
-    );
+    return <KeyValueGroup divided items={versionItems} />;
   }
 
   return (
-    <>
-      <Text>
-        {brand.brandName} · v{runtime.appVersion}
-        {runtime.androidVersionCode ? `（${runtime.androidVersionCode}）` : ''}
-      </Text>
+    <View className="gap-3">
+      <KeyValueGroup divided items={versionItems} />
 
       {status.phase === 'unavailable' ? (
         <Text variant="body-sm" tone="secondary">
@@ -65,7 +71,7 @@ export function AboutUpdateSection() {
       ) : null}
 
       {status.phase === 'downloading' ? (
-        <Text variant="body-sm" tone="secondary">
+        <Text variant="body-sm" tone="secondary" tabular>
           {typeof status.progress === 'number'
             ? `正在下载更新 ${Math.round(status.progress * 100)}%`
             : '正在下载更新…'}
@@ -81,8 +87,8 @@ export function AboutUpdateSection() {
       ) : null}
 
       {status.phase === 'apk-available' ? (
-        <>
-          <Text variant="body-sm">
+        <View className="gap-1">
+          <Text variant="body-sm" tabular>
             {`发现新版本 v${status.apk.version}${apkSize ? ` · ${apkSize}` : ''}`}
           </Text>
           {status.apk.notes ? (
@@ -90,7 +96,7 @@ export function AboutUpdateSection() {
               {status.apk.notes}
             </Text>
           ) : null}
-        </>
+        </View>
       ) : null}
 
       {status.phase === 'apk-downloading' ? (
@@ -98,12 +104,7 @@ export function AboutUpdateSection() {
           <Text variant="body-sm" tone="secondary" tabular>
             正在下载更新 {Math.round(status.progress * 100)}%
           </Text>
-          <View className="h-2 overflow-hidden rounded-full bg-surface-secondary">
-            <View
-              className="h-2 rounded-full bg-brand"
-              style={{ width: `${Math.max(2, Math.round(status.progress * 100))}%` }}
-            />
-          </View>
+          <ProgressBar ratio={status.progress} tone="brand" />
         </View>
       ) : null}
 
@@ -136,36 +137,50 @@ export function AboutUpdateSection() {
       ) : null}
 
       {status.phase === 'ready' ? (
-        <Button label="立即重启更新" onPress={() => void applyUpdate()} />
+        <Button className="rounded-full" label="立即重启更新" onPress={() => void applyUpdate()} />
       ) : status.phase === 'apk-ready' ? (
-        <Button label="立即安装" onPress={() => void installApkUpdate()} />
+        <Button className="rounded-full" label="立即安装" onPress={() => void installApkUpdate()} />
       ) : status.phase === 'apk-available' ? (
-        <Button label="立即更新" onPress={() => void downloadApkUpdate()} />
+        <Button
+          className="rounded-full"
+          label="立即更新"
+          onPress={() => void downloadApkUpdate()}
+        />
       ) : status.phase === 'apk-error' ? (
-        <>
-          <Button label="重试下载" onPress={() => void downloadApkUpdate()} />
+        <View className="gap-2">
           <Button
+            className="rounded-full"
+            label="重试下载"
+            onPress={() => void downloadApkUpdate()}
+          />
+          <Button
+            className="rounded-full"
             label="用浏览器下载"
-            variant="outline"
+            variant="tonal"
             size="sm"
             onPress={handleBrowserDownload}
           />
-        </>
+        </View>
       ) : status.phase === 'apk-downloading' ? (
-        <Button label={`下载中 ${Math.round(status.progress * 100)}%`} loading />
+        <Button
+          className="rounded-full"
+          label={`下载中 ${Math.round(status.progress * 100)}%`}
+          loading
+        />
       ) : status.phase === 'restarting' ? (
-        <Button label="正在重启…" loading />
+        <Button className="rounded-full" label="正在重启…" loading />
       ) : status.phase === 'checking' ? (
-        <Button label="检查中…" loading />
+        <Button className="rounded-full" label="检查中…" loading />
       ) : status.phase === 'downloading' ? (
-        <Button label="下载中…" loading />
+        <Button className="rounded-full" label="下载中…" loading />
       ) : status.phase !== 'unavailable' ? (
         <Button
+          className="rounded-full"
           label="检查更新"
           disabled={isOffline || busy}
           onPress={() => void checkAndDownload()}
         />
       ) : null}
-    </>
+    </View>
   );
 }

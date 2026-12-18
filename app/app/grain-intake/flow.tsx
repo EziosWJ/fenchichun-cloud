@@ -1,25 +1,32 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ChevronRight, Plus } from 'lucide-react-native';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { Wheat } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
-import { Button, Separator, Text } from '@/components/ui';
 import {
+  FilterBar,
+  FilterOptionGroup,
+  FilterSheet,
+  FloatingActionButton,
+  GroupedList,
   PageHeader,
+  RecordRow,
+  resolveDrawerFilterLabel,
   ScreenScaffold,
   SearchBar,
-  SectionHeader,
-  StatusBadge,
+  StepDots,
+  type FilterChipOption,
 } from '@/components/shared';
 import { safeBack } from '@/components/navigation';
-import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
+import { OfflineBanner } from '@/components/feedback';
 import { fmtDateTime } from '@/features/finance/format';
 import {
   fetchGrainTrips,
   formatGrainStageLabel,
   getGrainStageTone,
 } from '@/features/grain-intake/api';
+import { buildGrainTripSteps, getGrainTripAlertBadge } from '@/features/grain-intake/display';
 import type { GrainTrip } from '@/features/grain-intake/types';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { canAccessModule } from '@/services/permissions';
@@ -35,7 +42,15 @@ type QuickFilter =
   | 'exited'
   | 'cancelled';
 
-const QUICK_FILTERS: { value: QuickFilter; label: string }[] = [
+/** 顶栏常驻的 4 个高频主 Tab（永不截断），其余细分环节统一收口至右侧筛选抽屉 */
+const PRIMARY_TABS: readonly FilterChipOption<QuickFilter>[] = [
+  { value: '', label: '全部在途' },
+  { value: 'pending_inspection', label: '待检验' },
+  { value: 'pending_unload', label: '待卸粮' },
+  { value: 'exited', label: '已出厂' },
+];
+
+const ALL_STAGE_OPTIONS: readonly FilterChipOption<QuickFilter>[] = [
   { value: '', label: '全部在途' },
   { value: 'pending_inspection', label: '待检验' },
   { value: 'pending_unload', label: '待卸粮' },
@@ -46,42 +61,8 @@ const QUICK_FILTERS: { value: QuickFilter; label: string }[] = [
   { value: 'cancelled', label: '已作废' },
 ];
 
-function FactPill({ label, done, danger }: { label: string; done: boolean; danger?: boolean }) {
-  const cls = danger
-    ? 'border-danger-border bg-danger-subtle'
-    : done
-      ? 'border-success-border bg-success-subtle'
-      : 'border-border bg-surface-secondary';
-  const tone = danger ? 'danger' : done ? 'success' : 'tertiary';
-  return (
-    <View className={`rounded-md border px-2 py-0.5 ${cls}`}>
-      <Text variant="caption" tone={tone}>
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-function renderProgress(trip: GrainTrip) {
-  const inspDone = trip.inspectionMethod === 'visual' ? trip.visualConclusion !== '' : Boolean(trip.effectiveInspectionId);
-  const inspReject = trip.effectiveConclusion === 'reject';
-  const unloadDone = Boolean(trip.unloadedAt);
-  const ticketDone = Boolean(trip.ticketId);
-  const exitDone = Boolean(trip.exitedAt);
-  const readyToExit = trip.mainStage === 'ready_to_exit';
-  return (
-    <View className="flex-row flex-wrap gap-1.5">
-      <FactPill
-        label={inspReject ? '检验拒收' : inspDone ? '已检验' : trip.inspectionMethod === 'visual' ? '待目测' : '待化验'}
-        done={inspDone}
-        danger={inspReject}
-      />
-      <FactPill label={unloadDone ? '已卸粮' : '待卸粮'} done={unloadDone} />
-      <FactPill label={ticketDone ? '已绑磅单' : '待磅单'} done={ticketDone} />
-      <FactPill label={exitDone ? '已出厂' : readyToExit ? '待放行' : '待开证'} done={exitDone || readyToExit} />
-    </View>
-  );
-}
+const PRIMARY_TAB_VALUES = new Set<QuickFilter>(PRIMARY_TABS.map((t) => t.value));
+const PAGE_SIZE = 20;
 
 export default function GrainIntakeFlowScreen() {
   const router = useRouter();
@@ -95,186 +76,148 @@ export default function GrainIntakeFlowScreen() {
 
   const [stage, setStage] = useState<QuickFilter>('');
   const [keyword, setKeyword] = useState('');
-  const [page, setPage] = useState(1);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
 
-  const query = useQuery({
-    queryKey: ['app-grain-trips', page, keyword, stage],
-    queryFn: () =>
+  const query = useInfiniteQuery({
+    queryKey: ['app-grain-trips', keyword, stage],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
       fetchGrainTrips({
-        page,
-        pageSize: 20,
+        page: pageParam,
+        pageSize: PAGE_SIZE,
         keyword,
         ...(stage ? { stage } : {}),
       }),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.items.length, 0);
+      return loaded < lastPage.total ? allPages.length + 1 : undefined;
+    },
   });
 
-  const items = useMemo(() => query.data?.items ?? [], [query.data?.items]);
-  const total = query.data?.total ?? 0;
+  const items = useMemo(
+    () => query.data?.pages.flatMap((page) => page.items) ?? [],
+    [query.data],
+  );
+  const total = query.data?.pages[0]?.total ?? 0;
+  const extraStageLabel = resolveDrawerFilterLabel(stage, PRIMARY_TAB_VALUES, ALL_STAGE_OPTIONS);
+
+  const renderTripRow = ({ item: trip }: { item: GrainTrip }) => {
+    const mainKey = trip.mainStage || trip.stage || (trip.exitedAt ? 'exited' : 'in_progress');
+    const stageLabel = formatGrainStageLabel(mainKey, trip.inspectionMethod);
+    const tone = getGrainStageTone(mainKey, trip.exitedAt);
+    const alertBadge = getGrainTripAlertBadge(trip);
+
+    const metaParts = [
+      trip.number,
+      trip.siteCode,
+      trip.inspectionMethod === 'visual' ? '目测' : '化验',
+      trip.unloadingLocation || undefined,
+    ].filter(Boolean);
+
+    return (
+      <RecordRow
+        icon={Wheat}
+        iconColor={colors.moduleSite}
+        title={trip.plate}
+        badge={{ label: stageLabel, tone }}
+        alertBadge={alertBadge}
+        subtitle={`${trip.materialName || trip.materialCode} · ${trip.partyName || '未核实供应商'}`}
+        footer={<StepDots items={buildGrainTripSteps(trip)} />}
+        meta={metaParts.join(' · ')}
+        metaRight={fmtDateTime(trip.createdAt)}
+        onPress={() => router.push(`/grain-intake/trips/${trip.id}` as Href)}
+      />
+    );
+  };
 
   return (
     <ScreenScaffold
-      scroll
-      refreshing={query.isRefetching}
-      onRefresh={() => void query.refetch()}
+      branded
+      scroll={false}
+      header={
+        <PageHeader
+          variant="sticky"
+          tone="navy"
+          title="原粮入厂流转"
+          onBack={() => safeBack(router)}
+        />
+      }
+      stickySubHeader={
+        <View className="gap-2 pb-0.5">
+          <SearchBar
+            appearance="navy"
+            value={keyword}
+            onChangeText={setKeyword}
+            placeholder="搜车牌、流转单号、供应商"
+          />
+          <FilterBar
+            tone="navy"
+            options={PRIMARY_TABS}
+            value={stage}
+            onChange={setStage}
+            onOpenFilterSheet={() => setFilterSheetOpen(true)}
+            filterButtonLabel={extraStageLabel}
+          />
+        </View>
+      }
+      floatingAction={
+        canCreateTrip ? (
+          <FloatingActionButton
+            label="新建登记"
+            onPress={() => router.push('/grain-intake/register' as Href)}
+          />
+        ) : undefined
+      }
       banner={isOffline ? <OfflineBanner /> : null}
     >
-      <PageHeader
-        title="原粮入厂流转"
-        onBack={() => safeBack(router)}
-        rightSlot={
-          canCreateTrip ? (
-            <Button
-              size="sm"
-              variant="primary"
-              onPress={() => router.push('/grain-intake/register' as Href)}
-            >
-              <View className="flex-row items-center gap-1">
-                <Plus size={14} color={colors.brandForeground} />
-                <Text variant="caption" className="font-semibold text-brand-foreground">
-                  新建登记
-                </Text>
-              </View>
-            </Button>
-          ) : null
+      <GroupedList
+        data={items}
+        keyExtractor={(item) => String(item.id)}
+        renderItem={renderTripRow}
+        loading={query.isLoading}
+        error={
+          query.isError
+            ? query.error instanceof Error
+              ? query.error.message
+              : '请检查网络后重试'
+            : null
         }
+        errorTitle="加载流转单失败"
+        onRetry={() => void query.refetch()}
+        refreshing={query.isRefetching && !query.isFetchingNextPage}
+        onRefresh={() => void query.refetch()}
+        hasNextPage={query.hasNextPage}
+        fetchingNextPage={query.isFetchingNextPage}
+        onEndReached={() => void query.fetchNextPage()}
+        total={total}
+        unit="趟"
+        emptyTitle="暂无流转单"
+        emptyActionLabel={keyword || stage ? '重置筛选' : undefined}
+        onEmptyAction={
+          keyword || stage
+            ? () => {
+                setKeyword('');
+                setStage('');
+              }
+            : undefined
+        }
+        hasFab={canCreateTrip}
       />
 
-      <SearchBar
-        value={keyword}
-        onChangeText={(text) => {
-          setKeyword(text);
-          setPage(1);
-        }}
-        placeholder="搜车牌、流转单号、供应商..."
-        className="mb-3"
-      />
-
-      <View className="mb-4 flex-row flex-wrap gap-2">
-        {QUICK_FILTERS.map((opt) => {
-          const active = stage === opt.value;
-          return (
-            <Pressable
-              key={opt.value || 'active'}
-              onPress={() => {
-                setStage(opt.value);
-                setPage(1);
-              }}
-              className={`rounded-full border px-3 py-1.5 ${
-                active ? 'border-brand bg-brand' : 'border-border bg-surface'
-              }`}
-            >
-              <Text
-                variant="caption"
-                className={active ? 'font-semibold text-brand-foreground' : 'text-foreground'}
-              >
-                {opt.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {query.isLoading ? (
-        <LoadingState message="正在加载原粮流转单..." />
-      ) : query.isError ? (
-        <ErrorState
-          title="加载流转单失败"
-          message={query.error instanceof Error ? query.error.message : '请检查网络后重试'}
-          onRetry={() => void query.refetch()}
+      <FilterSheet
+        visible={filterSheetOpen}
+        title="按业务环节筛选"
+        onClose={() => setFilterSheetOpen(false)}
+      >
+        <FilterOptionGroup
+          options={ALL_STAGE_OPTIONS}
+          value={stage}
+          onChange={(val) => {
+            setStage(val);
+            setFilterSheetOpen(false);
+          }}
         />
-      ) : items.length === 0 ? (
-        <EmptyState
-          title="暂无符合条件的流转单"
-          description="可点击右上角“新建登记”，或切换筛选条件查看。"
-        />
-      ) : (
-        <View className="gap-4 pb-6">
-          <SectionHeader
-            title="流转单列表"
-            action={
-              <View className="flex-row items-center gap-1.5">
-                <View className="rounded-full bg-surface-secondary px-2 py-0.5">
-                  <Text variant="caption" tone="secondary" tabular>
-                    本页 {items.length} 车
-                  </Text>
-                </View>
-                <View className="rounded-full bg-brand-subtle px-2 py-0.5">
-                  <Text variant="caption" tone="brand" tabular>
-                    总计 {total} 趟
-                  </Text>
-                </View>
-              </View>
-            }
-          />
-          <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-            {items.map((trip, idx) => {
-              const mainKey = trip.mainStage || trip.stage || (trip.exitedAt ? 'exited' : 'in_progress');
-              const stageLabel = formatGrainStageLabel(mainKey, trip.inspectionMethod);
-              const tone = getGrainStageTone(mainKey, trip.exitedAt);
-              return (
-                <React.Fragment key={trip.id}>
-                  {idx > 0 ? <Separator /> : null}
-                  <Pressable
-                    onPress={() => router.push(`/grain-intake/trips/${trip.id}` as Href)}
-                    accessibilityRole="button"
-                    className="gap-2 p-4 active:bg-surface-secondary"
-                  >
-                    <View className="flex-row items-center justify-between gap-2">
-                      <View className="flex-1 flex-row items-center gap-2">
-                        <Text variant="title-sm" tabular>
-                          {trip.plate}
-                        </Text>
-                        <StatusBadge label={stageLabel} tone={tone} />
-                        {(trip.warnings?.length ?? 0) > 0 ? (
-                          <AlertTriangle size={14} color={colors.warningForeground} />
-                        ) : null}
-                      </View>
-                      <ChevronRight size={16} color={colors.foregroundTertiary} />
-                    </View>
-                    <Text variant="body-sm" className="font-medium">
-                      {trip.materialName || trip.materialCode} · {trip.partyName || '未核实供应商'}
-                    </Text>
-                    {renderProgress(trip)}
-                    <View className="flex-row items-center justify-between">
-                      <Text variant="caption" tone="secondary" tabular>
-                        {trip.number} · {trip.siteCode} · {trip.inspectionMethod === 'visual' ? '目测' : '化验'}
-                        {trip.unloadingLocation ? ` · ${trip.unloadingLocation}` : ''}
-                      </Text>
-                      <Text variant="caption" tone="tertiary" tabular>
-                        {fmtDateTime(trip.createdAt)}
-                      </Text>
-                    </View>
-                  </Pressable>
-                </React.Fragment>
-              );
-            })}
-          </View>
-
-          {total > 20 ? (
-            <View className="flex-row items-center justify-between">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={page <= 1}
-                onPress={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                上一页
-              </Button>
-              <Text variant="caption" tone="secondary" tabular>
-                第 {page} 页 · 共 {Math.max(1, Math.ceil(total / 20))} 页
-              </Text>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={page * 20 >= total}
-                onPress={() => setPage((p) => p + 1)}
-              >
-                下一页
-              </Button>
-            </View>
-          ) : null}
-        </View>
-      )}
+      </FilterSheet>
     </ScreenScaffold>
   );
 }

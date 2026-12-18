@@ -1,42 +1,41 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, Text as RNText, type PressableProps } from 'react-native';
+import { ActivityIndicator, Pressable, Text as RNText, View, type PressableProps } from 'react-native';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { useThemeColors } from '@/design-system';
 import { cn } from './cn';
 
-const buttonVariants = cva(
-  'flex-row items-center justify-center rounded-xl',
-  {
-    variants: {
-      variant: {
-        primary: 'bg-brand active:bg-brand-pressed',
-        secondary: 'border border-border-strong bg-surface active:bg-surface-secondary',
-        outline: 'border border-brand-text bg-transparent active:bg-brand-subtle',
-        ghost: 'bg-transparent active:bg-surface-secondary',
-        destructive: 'bg-danger active:bg-danger-pressed',
-      },
-      size: {
-        sm: 'min-h-[44px] px-3 py-2',
-        md: 'min-h-[48px] px-4 py-3',
-        lg: 'min-h-[52px] px-5 py-3.5',
-      },
-      disabled: {
-        true: 'opacity-50',
-        false: '',
-      },
+const buttonVariants = cva('flex-row items-center justify-center gap-1.5 rounded-xl', {
+  variants: {
+    variant: {
+      primary: 'bg-brand active:bg-brand-pressed',
+      tonal: 'bg-surface-secondary active:opacity-80',
+      secondary: 'border border-border-strong bg-surface active:bg-surface-secondary',
+      outline: 'border border-brand-text bg-transparent active:bg-brand-subtle',
+      ghost: 'bg-transparent active:bg-surface-secondary',
+      destructive: 'bg-danger active:bg-danger-pressed',
     },
-    defaultVariants: {
-      variant: 'primary',
-      size: 'md',
-      disabled: false,
+    size: {
+      sm: 'min-h-[44px] px-3 py-2',
+      md: 'min-h-[48px] px-4 py-3',
+      lg: 'min-h-[52px] px-5 py-3.5',
+    },
+    disabled: {
+      true: 'opacity-50',
+      false: '',
     },
   },
-);
+  defaultVariants: {
+    variant: 'primary',
+    size: 'md',
+    disabled: false,
+  },
+});
 
 const buttonTextVariants = cva('font-semibold', {
   variants: {
     variant: {
       primary: 'text-brand-foreground',
+      tonal: 'text-foreground',
       secondary: 'text-foreground',
       outline: 'text-brand-text',
       ghost: 'text-brand-text',
@@ -59,6 +58,8 @@ export interface ButtonProps
     VariantProps<typeof buttonVariants> {
   label?: string;
   children?: React.ReactNode;
+  leftIcon?: React.ReactNode;
+  rightIcon?: React.ReactNode;
   loading?: boolean;
   disabled?: boolean;
   textClassName?: string;
@@ -67,6 +68,8 @@ export interface ButtonProps
 export function Button({
   label,
   children,
+  leftIcon,
+  rightIcon,
   variant = 'primary',
   size = 'md',
   loading = false,
@@ -79,7 +82,7 @@ export function Button({
   const isDisabled = disabled || loading;
 
   const spinnerColor =
-    variant === 'secondary'
+    variant === 'secondary' || variant === 'tonal'
       ? colors.foreground
       : variant === 'outline' || variant === 'ghost'
         ? colors.brandText
@@ -95,7 +98,11 @@ export function Button({
       className={cn(buttonVariants({ variant, size, disabled: isDisabled }), className)}
       {...rest}
     >
-      {loading ? <ActivityIndicator size="small" color={spinnerColor} className="mr-2" /> : null}
+      {loading ? (
+        <ActivityIndicator size="small" color={spinnerColor} />
+      ) : leftIcon ? (
+        <View>{leftIcon}</View>
+      ) : null}
       {typeof content === 'string' || typeof content === 'number' ? (
         <RNText
           maxFontSizeMultiplier={1.3}
@@ -106,6 +113,7 @@ export function Button({
       ) : (
         content
       )}
+      {!loading && rightIcon ? <View>{rightIcon}</View> : null}
     </Pressable>
   );
 }

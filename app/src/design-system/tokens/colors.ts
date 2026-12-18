@@ -177,3 +177,30 @@ export const DARK_COLORS: ThemeColors = {
 export function getThemeColors(scheme: ResolvedColorScheme): ThemeColors {
   return scheme === 'dark' ? DARK_COLORS : LIGHT_COLORS;
 }
+
+/** 登录页固定深色品牌视觉使用的装饰色，不随 Light / Dark 主题切换。 */
+export const LOGIN_ART_COLORS = {
+  background: '#081221',
+  gold: '#C9A466',
+  goldBright: '#F6D98F',
+  goldSoft: '#D9B36A',
+  goldDeep: '#B57E2A',
+  text: '#F5F4EF',
+  subtitle: '#D5DCE7',
+  remember: '#E7E3DA',
+  placeholder: '#8A98AC',
+  fieldFillTop: '#1E3651',
+  fieldFillBottom: '#172A41',
+  fieldBorder: '#4C7391',
+  fieldGlow: '#E8C57C',
+  panel: '#1A2B3E',
+  panelBorder: '#5C6976',
+  warningBackground: '#2A2113',
+  warningBorder: '#7A5B2B',
+  warningText: '#F1D7A4',
+  dangerBackground: '#2B161A',
+  dangerBorder: '#823B45',
+  dangerText: '#F2A9B2',
+  ink: '#08111F',
+  footer: '#999785',
+} as const;

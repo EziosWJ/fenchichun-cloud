@@ -1,17 +1,27 @@
-import React, { useState } from 'react';
+import React, { useMemo } from 'react';
 import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight } from 'lucide-react-native';
+import { useThemeColors } from '@/design-system';
 import { Button, Separator, Text } from '@/components/ui';
-import { PageHeader, ScreenScaffold, SectionHeader, StatusBadge } from '@/components/shared';
+import {
+  DetailHero,
+  PageHeader,
+  RecordRow,
+  ScreenScaffold,
+  SectionCard,
+  StatusBadge,
+} from '@/components/shared';
 import { safeBack } from '@/components/navigation';
-import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
+import { ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
 import { fetchAccountTxns } from '@/features/finance/api';
 import { ACCOUNT_TYPE_LABELS, fmtDateTime, fmtMoney, TXN_TYPE_META } from '@/features/finance/format';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 
 export default function AccountTxnsScreen() {
   const router = useRouter();
+  const colors = useThemeColors();
   const { isOffline } = useNetworkStatus();
   const params = useLocalSearchParams<{
     id?: string;
@@ -20,116 +30,153 @@ export default function AccountTxnsScreen() {
     type?: string;
   }>();
   const accountId = Number(params.id ?? 0);
-  const [page, setPage] = useState(1);
 
-  const query = useQuery({
-    queryKey: ['app-fin-account-txns', accountId, page],
-    queryFn: () => fetchAccountTxns(accountId, page),
+  const query = useInfiniteQuery({
+    queryKey: ['app-fin-account-txns', accountId],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => fetchAccountTxns(accountId, pageParam),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.items.length, 0);
+      return loaded < lastPage.total ? allPages.length + 1 : undefined;
+    },
     enabled: Number.isFinite(accountId) && accountId > 0,
   });
 
-  const items = query.data?.items ?? [];
-  const total = query.data?.total ?? 0;
+  const items = useMemo(
+    () => query.data?.pages.flatMap((page) => page.items) ?? [],
+    [query.data],
+  );
+  const total = query.data?.pages[0]?.total ?? 0;
+
+  const displayBalance = params.balance || items[0]?.balanceAfter;
+  const accountTypeLabel = params.type ? ACCOUNT_TYPE_LABELS[params.type] ?? params.type : undefined;
 
   return (
     <ScreenScaffold
+      branded
       scroll
-      refreshing={query.isRefetching}
+      header={
+        <PageHeader
+          variant="sticky"
+          tone="navy"
+          bordered
+          title="账户明细"
+          onBack={() => safeBack(router, '/finance/accounts')}
+        />
+      }
+      refreshing={query.isRefetching && !query.isFetchingNextPage}
       onRefresh={() => void query.refetch()}
       banner={isOffline ? <OfflineBanner /> : null}
     >
-      <PageHeader
+      <DetailHero
+        eyebrow={`账户 #${accountId}`}
         title={params.name || `资金账户 #${accountId}`}
-        subtitle={params.type ? ACCOUNT_TYPE_LABELS[params.type] ?? params.type : '账户收支流水'}
-        onBack={() => safeBack(router, '/finance/accounts')}
+        primaryLabel={displayBalance ? '当前余额' : undefined}
+        primaryValue={displayBalance ? `¥ ${fmtMoney(displayBalance)}` : undefined}
+        statusSlot={
+          accountTypeLabel ? (
+            <StatusBadge variant="frosted" label={accountTypeLabel} tone="info" />
+          ) : undefined
+        }
+        metrics={[
+          { label: '收支记录', value: `${total} 笔` },
+          { label: '已加载', value: `${items.length} 笔` },
+          { label: '最新业务日', value: items[0]?.bizDate || '—' },
+        ]}
       />
 
-      {params.balance ? (
-        <View className="mb-5 rounded-2xl border border-border bg-surface p-4 flex-row items-center justify-between">
-          <Text variant="body-sm" tone="secondary">当前账户余额</Text>
-          <Text variant="title" tabular>¥ {fmtMoney(params.balance)}</Text>
-        </View>
-      ) : null}
-
-      <SectionHeader title="收支流水" description={`共 ${total} 笔记录`} />
-
-      {query.isLoading ? (
-        <LoadingState message="正在加载账户流水..." />
-      ) : query.isError ? (
-        <ErrorState
-          title="加载失败"
-          message={query.error instanceof Error ? query.error.message : '请稍后重试'}
-          onRetry={() => void query.refetch()}
-        />
-      ) : items.length === 0 ? (
-        <EmptyState title="暂无收支流水" description="该账户暂未发生资金变动。" />
-      ) : (
-        <View className="gap-4 pb-6">
-          <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-            {items.map((txn, idx) => {
-              const meta = TXN_TYPE_META[txn.txnType] ?? {
-                label: txn.txnType,
-                tone: 'neutral' as const,
-                sign: '' as const,
-              };
-              return (
-                <React.Fragment key={txn.id}>
-                  {idx > 0 ? <Separator /> : null}
-                  <View className="p-4 gap-1.5">
-                    <View className="flex-row items-center justify-between gap-2">
-                      <StatusBadge label={meta.label} tone={meta.tone} />
-                      <Text
-                        variant="title-sm"
-                        tabular
-                        tone={meta.sign === '-' ? 'danger' : meta.sign === '+' ? 'success' : 'default'}
-                      >
-                        {meta.sign}¥ {fmtMoney(txn.amount)}
-                      </Text>
-                    </View>
-                    <View className="flex-row items-center justify-between">
-                      <Text variant="caption" tone="secondary" tabular>
-                        业务日 {txn.bizDate} · 余额 ¥{fmtMoney(txn.balanceAfter)}
-                      </Text>
-                      <Text variant="caption" tone="tertiary" tabular>
-                        {fmtDateTime(txn.createdAt)}
-                      </Text>
-                    </View>
-                    {txn.operatorName || txn.remark ? (
-                      <Text variant="caption" tone="secondary">
-                        {txn.operatorName ? `经办：${txn.operatorName}` : ''}
-                        {txn.operatorName && txn.remark ? ' · ' : ''}
-                        {txn.remark || ''}
-                      </Text>
-                    ) : null}
-                  </View>
-                </React.Fragment>
-              );
-            })}
-          </View>
-
-          <View className="flex-row items-center justify-between">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={page <= 1}
-              onPress={() => setPage((p) => Math.max(1, p - 1))}
+      <View className="-mt-4 gap-3">
+        {query.isLoading ? (
+          <SectionCard>
+            <LoadingState message="正在加载账户流水..." />
+          </SectionCard>
+        ) : query.isError ? (
+          <SectionCard>
+            <ErrorState
+              title="加载失败"
+              message={query.error instanceof Error ? query.error.message : '请稍后重试'}
+              onRetry={() => void query.refetch()}
+            />
+          </SectionCard>
+        ) : (
+          <>
+            <SectionCard
+              title="收支流水"
+              icon={ArrowLeftRight}
+              meta={total > 0 ? `${total} 笔` : undefined}
+              contentPadding={items.length > 0 ? 'none' : 'md'}
             >
-              上一页
-            </Button>
-            <Text variant="caption" tone="secondary" tabular>
-              第 {page} 页 · 共 {Math.max(1, Math.ceil(total / 20))} 页
-            </Text>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={page * 20 >= total}
-              onPress={() => setPage((p) => p + 1)}
-            >
-              下一页
-            </Button>
-          </View>
-        </View>
-      )}
+              {items.length === 0 ? (
+                <Text variant="body-sm" tone="secondary">
+                  暂无收支流水
+                </Text>
+              ) : (
+                items.map((txn, idx) => {
+                  const meta = TXN_TYPE_META[txn.txnType] ?? {
+                    label: txn.txnType,
+                    tone: 'neutral' as const,
+                    sign: '' as const,
+                  };
+                  const RowIcon =
+                    meta.sign === '-'
+                      ? ArrowUpRight
+                      : meta.sign === '+'
+                        ? ArrowDownLeft
+                        : ArrowLeftRight;
+                  const iconColor =
+                    meta.sign === '-'
+                      ? colors.danger
+                      : meta.sign === '+'
+                        ? colors.success
+                        : colors.moduleFinance;
+                  const metaParts = [
+                    `业务日 ${txn.bizDate}`,
+                    `余额 ¥${fmtMoney(txn.balanceAfter)}`,
+                    txn.operatorName ? `经办 ${txn.operatorName}` : undefined,
+                  ].filter(Boolean);
+
+                  return (
+                    <React.Fragment key={txn.id}>
+                      {idx > 0 ? <Separator /> : null}
+                      <RecordRow
+                        icon={RowIcon}
+                        iconColor={iconColor}
+                        title={txn.remark || meta.label}
+                        badge={txn.remark ? { label: meta.label, tone: meta.tone } : undefined}
+                        primaryValue={`${meta.sign}¥ ${fmtMoney(txn.amount)}`}
+                        primaryValueTone={
+                          meta.sign === '-' ? 'danger' : meta.sign === '+' ? 'success' : 'default'
+                        }
+                        meta={metaParts.join(' · ')}
+                        metaRight={fmtDateTime(txn.createdAt)}
+                        showChevron={false}
+                      />
+                    </React.Fragment>
+                  );
+                })
+              )}
+            </SectionCard>
+
+            {items.length > 0 ? (
+              query.hasNextPage ? (
+                <Button
+                  size="sm"
+                  variant="tonal"
+                  className="self-center rounded-full px-6"
+                  loading={query.isFetchingNextPage}
+                  onPress={() => void query.fetchNextPage()}
+                >
+                  加载更多
+                </Button>
+              ) : (
+                <Text variant="caption" tone="tertiary" tabular className="py-1 text-center">
+                  已显示全部 {total} 笔
+                </Text>
+              )
+            ) : null}
+          </>
+        )}
+      </View>
     </ScreenScaffold>
   );
 }

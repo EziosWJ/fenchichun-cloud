@@ -1,20 +1,38 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { View, type ScrollViewInstance } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, FlaskConical, Plus } from 'lucide-react-native';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { FlaskConical, Trash2 } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
-import { Button, Input, SegmentedControl, type SegmentedOption, Separator, Text } from '@/components/ui';
+import {
+  Button,
+  Input,
+  SegmentedControl,
+  Separator,
+  type SegmentedOption,
+} from '@/components/ui';
 import {
   BottomSheetModal,
+  DetailHero,
+  FloatingActionButton,
+  FloatingActionDock,
+  FormChoiceRow,
+  FormInputRow,
+  FormRow,
+  GroupedList,
+  HeroFormStage,
   PageHeader,
+  RecordRow,
   ScreenScaffold,
+  SearchableSelect,
   SearchBar,
-  SectionHeader,
+  SectionCard,
   StatusBadge,
+  type FormChoiceOption,
+  type SelectOption,
 } from '@/components/shared';
 import { safeBack } from '@/components/navigation';
-import { EmptyState, ErrorState, LoadingState, OfflineBanner, toast } from '@/components/feedback';
+import { ConfirmDialog, OfflineBanner, toast } from '@/components/feedback';
 import { fmtDateTime } from '@/features/finance/format';
 import { DeductionPreview } from '@/features/grain-intake/DeductionPreview';
 import {
@@ -23,7 +41,6 @@ import {
   fetchTripDefaults,
   fetchUnlinkedInspections,
   formatGrainStageLabel,
-  getGrainStageTone,
   sanitizeDecimalInput,
   validateLabMetrics,
   voidInspection,
@@ -34,14 +51,23 @@ import {
   fetchWeighbridgeParties,
   fetchWeighbridgeSites,
 } from '@/features/weighbridge/api';
+import { useFormErrorScroll } from '@/hooks/useFormErrorScroll';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
 
 type LabTab = 'trips' | 'unlinked';
 
-const TAB_OPTIONS: SegmentedOption<LabTab>[] = [
+const TAB_OPTIONS: readonly SegmentedOption<LabTab>[] = [
   { value: 'trips', label: '流转单化验' },
   { value: 'unlinked', label: '未绑定独立化验单' },
 ];
+
+const CONCLUSION_OPTIONS: readonly FormChoiceOption<'accept' | 'reject'>[] = [
+  { value: 'accept', label: '接收', tone: 'success' },
+  { value: 'reject', label: '拒收', tone: 'danger' },
+];
+
+const PAGE_SIZE = 20;
 
 export default function GrainLabWorkbenchScreen() {
   const router = useRouter();
@@ -52,9 +78,318 @@ export default function GrainLabWorkbenchScreen() {
   const [tab, setTab] = useState<LabTab>('trips');
   const [keyword, setKeyword] = useState('');
 
-  // 录入化验弹窗（trip 不为空时为流转单录入，为空时为独立录入）
   const [formOpen, setFormOpen] = useState(false);
   const [targetTrip, setTargetTrip] = useState<GrainTrip | null>(null);
+
+  const [voidTarget, setVoidTarget] = useState<LabInspection | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+
+  const tripsQuery = useInfiniteQuery({
+    queryKey: ['app-lab-trips', keyword],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      fetchGrainTrips({
+        page: pageParam,
+        pageSize: PAGE_SIZE,
+        keyword,
+        method: 'lab',
+        order: 'inspection_first',
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, p) => sum + p.items.length, 0);
+      return loaded < lastPage.total ? allPages.length + 1 : undefined;
+    },
+    enabled: !formOpen && tab === 'trips',
+  });
+
+  const unlinkedQuery = useQuery({
+    queryKey: ['app-lab-unlinked-list', keyword],
+    queryFn: () => fetchUnlinkedInspections({ keyword }),
+    enabled: !formOpen && tab === 'unlinked',
+  });
+
+  const invalidateAll = () => {
+    void qc.invalidateQueries({ queryKey: ['app-lab-trips'] });
+    void qc.invalidateQueries({ queryKey: ['app-lab-unlinked-list'] });
+    void qc.invalidateQueries({ queryKey: ['app-grain-trips'] });
+    void qc.invalidateQueries({ queryKey: ['app-grain-trip-detail'] });
+  };
+
+  const voidMutation = useMutation({
+    mutationFn: () => voidInspection(voidTarget!.id, voidTarget!.version, voidReason.trim()),
+    onSuccess: () => {
+      setVoidTarget(null);
+      setVoidReason('');
+      toast.success('化验单已作废');
+      invalidateAll();
+    },
+    onError: (err: Error) => toast.error('作废失败', err.message),
+  });
+
+  if (formOpen) {
+    return (
+      <LabInspectionFormView
+        key={targetTrip ? `trip-${targetTrip.id}` : 'standalone'}
+        targetTrip={targetTrip}
+        isOffline={isOffline}
+        onClose={() => {
+          setFormOpen(false);
+          setTargetTrip(null);
+        }}
+        onSaved={() => {
+          setFormOpen(false);
+          setTargetTrip(null);
+          invalidateAll();
+        }}
+      />
+    );
+  }
+
+  const tripItems = tripsQuery.data?.pages.flatMap((p) => p.items) ?? [];
+  const tripTotal = tripsQuery.data?.pages[0]?.total ?? 0;
+  const unlinkedItems = unlinkedQuery.data?.items ?? [];
+  const unlinkedTotal = unlinkedQuery.data?.total ?? unlinkedItems.length;
+
+  const renderTripRow = ({ item: trip }: { item: GrainTrip }) => {
+    const hasInsp = Boolean(trip.inspectionId || trip.effectiveInspectionId);
+    const mainKey = trip.mainStage || trip.stage || 'in_progress';
+    const badge = hasInsp
+      ? {
+          label: trip.inspectionConclusion === 'reject' ? '已化验·拒收' : '已化验·接收',
+          tone: (trip.inspectionConclusion === 'reject' ? 'danger' : 'success') as
+            | 'danger'
+            | 'success',
+        }
+      : { label: '待化验', tone: 'warning' as const };
+
+    const canRecord = !hasInsp && !trip.exitedAt && !trip.cancelledAt;
+
+    return (
+      <RecordRow
+        icon={FlaskConical}
+        iconColor={
+          hasInsp
+            ? trip.inspectionConclusion === 'reject'
+              ? colors.danger
+              : colors.success
+            : colors.moduleSite
+        }
+        title={trip.plate}
+        badge={badge}
+        subtitle={`${trip.materialName || trip.materialCode} · ${trip.partyName || '未核实供应商'}`}
+        meta={`${trip.number} · ${trip.siteCode} · ${formatGrainStageLabel(mainKey, trip.inspectionMethod)}`}
+        metaRight={fmtDateTime(trip.createdAt)}
+        footer={
+          canRecord ? (
+            <View className="flex-row pt-0.5">
+              <Button
+                size="sm"
+                variant="tonal"
+                className="rounded-full"
+                textClassName="text-brand-text"
+                disabled={isOffline}
+                onPress={() => {
+                  setTargetTrip(trip);
+                  setFormOpen(true);
+                }}
+              >
+                录入化验
+              </Button>
+            </View>
+          ) : undefined
+        }
+        onPress={() => router.push(`/grain-intake/trips/${trip.id}` as Href)}
+      />
+    );
+  };
+
+  const renderUnlinkedRow = ({ item: ins }: { item: LabInspection }) => (
+    <RecordRow
+      icon={FlaskConical}
+      iconColor={ins.conclusion === 'accept' ? colors.success : colors.danger}
+      title={ins.plate}
+      badge={{
+        label: ins.conclusion === 'accept' ? '接收' : '拒收',
+        tone: ins.conclusion === 'accept' ? 'success' : 'danger',
+      }}
+      primaryValue={ins.moisture ? `${ins.moisture}%` : undefined}
+      subtitle={`${ins.materialName || ins.materialCode} · ${ins.partyName || '未填供应商'}`}
+      meta={`${ins.number} · 容量 ${ins.bulkDensity || '-'} g/L`}
+      metaRight={fmtDateTime(ins.confirmedAt || ins.createdAt || '')}
+      showChevron={false}
+      footer={
+        <View className="flex-row pt-0.5">
+          <Button
+            size="sm"
+            variant="tonal"
+            className="rounded-full"
+            leftIcon={<Trash2 size={13} color={colors.dangerForeground} />}
+            textClassName="text-danger-foreground"
+            disabled={isOffline}
+            onPress={() => {
+              setVoidReason('');
+              setVoidTarget(ins);
+            }}
+          >
+            作废
+          </Button>
+        </View>
+      }
+    />
+  );
+
+  return (
+    <ScreenScaffold
+      branded
+      scroll={false}
+      header={
+        <PageHeader
+          variant="sticky"
+          tone="navy"
+          title="原粮化验"
+          onBack={() => safeBack(router)}
+        />
+      }
+      stickySubHeader={
+        <View className="gap-2 pb-1.5">
+          <SearchBar
+            appearance="navy"
+            value={keyword}
+            onChangeText={setKeyword}
+            placeholder="搜车牌、流转单号、化验单号"
+          />
+          <SegmentedControl
+            variant="navy"
+            options={TAB_OPTIONS}
+            value={tab}
+            onChange={setTab}
+          />
+        </View>
+      }
+      floatingAction={
+        <FloatingActionButton
+          label="独立录化验"
+          disabled={isOffline}
+          onPress={() => {
+            setTargetTrip(null);
+            setFormOpen(true);
+          }}
+        />
+      }
+      banner={isOffline ? <OfflineBanner /> : null}
+    >
+      {tab === 'trips' ? (
+        <GroupedList
+          data={tripItems}
+          keyExtractor={(item) => String(item.id)}
+          renderItem={renderTripRow}
+          loading={tripsQuery.isLoading}
+          error={
+            tripsQuery.isError
+              ? tripsQuery.error instanceof Error
+                ? tripsQuery.error.message
+                : '请稍后重试'
+              : null
+          }
+          errorTitle="加载化验流转单失败"
+          onRetry={() => void tripsQuery.refetch()}
+          refreshing={tripsQuery.isRefetching && !tripsQuery.isFetchingNextPage}
+          onRefresh={() => void tripsQuery.refetch()}
+          hasNextPage={tripsQuery.hasNextPage}
+          fetchingNextPage={tripsQuery.isFetchingNextPage}
+          onEndReached={() => void tripsQuery.fetchNextPage()}
+          total={tripTotal}
+          unit="车"
+          emptyTitle="暂无需要化验的流转单"
+          emptyActionLabel={keyword ? '清空搜索' : undefined}
+          onEmptyAction={keyword ? () => setKeyword('') : undefined}
+          hasFab
+        />
+      ) : (
+        <GroupedList
+          data={unlinkedItems}
+          keyExtractor={(item) => String(item.id)}
+          renderItem={renderUnlinkedRow}
+          loading={unlinkedQuery.isLoading}
+          error={
+            unlinkedQuery.isError
+              ? unlinkedQuery.error instanceof Error
+                ? unlinkedQuery.error.message
+                : '请稍后重试'
+              : null
+          }
+          errorTitle="加载独立化验单失败"
+          onRetry={() => void unlinkedQuery.refetch()}
+          refreshing={unlinkedQuery.isRefetching}
+          onRefresh={() => void unlinkedQuery.refetch()}
+          total={unlinkedTotal}
+          unit="张"
+          emptyTitle="暂无未绑定流转单的化验单"
+          emptyActionLabel={keyword ? '清空搜索' : undefined}
+          onEmptyAction={keyword ? () => setKeyword('') : undefined}
+          hasFab
+        />
+      )}
+
+      <BottomSheetModal
+        visible={voidTarget !== null}
+        title={`作废化验单 ${voidTarget?.number ?? ''}`}
+        onClose={() => setVoidTarget(null)}
+        footer={
+          <View className="flex-row gap-3">
+            <Button
+              label="取消"
+              variant="tonal"
+              size="sm"
+              className="flex-1 rounded-full"
+              disabled={voidMutation.isPending}
+              onPress={() => setVoidTarget(null)}
+            />
+            <Button
+              label="确认作废"
+              variant="destructive"
+              size="sm"
+              className="flex-[1.5] rounded-full"
+              disabled={!voidReason.trim() || voidMutation.isPending}
+              loading={voidMutation.isPending}
+              onPress={() => voidMutation.mutate()}
+            />
+          </View>
+        }
+      >
+        <View className="pb-2">
+          <Input
+            label="作废原因 *"
+            placeholder="请填写作废原因"
+            value={voidReason}
+            onChangeText={setVoidReason}
+            multiline
+            clearable
+          />
+        </View>
+      </BottomSheetModal>
+    </ScreenScaffold>
+  );
+}
+
+type LabFieldKey = 'site' | 'plate' | 'material' | 'moisture' | 'bulkDensity' | 'reason';
+
+function LabInspectionFormView({
+  targetTrip,
+  isOffline,
+  onClose,
+  onSaved,
+}: {
+  targetTrip: GrainTrip | null;
+  isOffline: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const scrollRef = useRef<ScrollViewInstance | null>(null);
+  const { registerSection, registerField, scrollToFirstError } = useFormErrorScroll(scrollRef);
+
+  const isStandalone = targetTrip === null;
+
   const [siteDraft, setSiteDraft] = useState<string | undefined>();
   const [plate, setPlate] = useState('');
   const [materialCode, setMaterialCode] = useState('');
@@ -64,85 +399,130 @@ export default function GrainLabWorkbenchScreen() {
   const [conclusion, setConclusion] = useState<'accept' | 'reject'>('accept');
   const [reason, setReason] = useState('');
   const [remark, setRemark] = useState('');
-  const [picker, setPicker] = useState<'site' | 'material' | 'party' | null>(null);
-  const [pickerSearch, setPickerSearch] = useState('');
-
-  // 作废独立化验单
-  const [voidTarget, setVoidTarget] = useState<LabInspection | null>(null);
-  const [voidReason, setVoidReason] = useState('');
-
-  const tripsQuery = useQuery({
-    queryKey: ['app-lab-trips', keyword],
-    queryFn: () =>
-      fetchGrainTrips({
-        page: 1,
-        pageSize: 30,
-        keyword,
-        method: 'lab',
-        order: 'inspection_first',
-      }),
-    enabled: tab === 'trips',
-  });
-
-  const unlinkedQuery = useQuery({
-    queryKey: ['app-lab-unlinked-list', keyword],
-    queryFn: () => fetchUnlinkedInspections({ keyword }),
-    enabled: tab === 'unlinked',
-  });
+  const [touched, setTouched] = useState<Partial<Record<LabFieldKey, boolean>>>({});
+  const [submitted, setSubmitted] = useState(false);
 
   const defaultsQuery = useQuery({
     queryKey: ['app-grain-trip-defaults'],
     queryFn: fetchTripDefaults,
-    enabled: formOpen && targetTrip === null,
+    enabled: isStandalone,
   });
   const sitesQuery = useQuery({
     queryKey: ['wb-sites'],
     queryFn: fetchWeighbridgeSites,
-    enabled: formOpen && targetTrip === null,
+    enabled: isStandalone,
   });
   const materialsQuery = useQuery({
     queryKey: ['wb-materials'],
     queryFn: fetchWeighbridgeMaterials,
-    enabled: formOpen && targetTrip === null,
+    enabled: isStandalone,
   });
   const partiesQuery = useQuery({
     queryKey: ['wb-parties'],
     queryFn: fetchWeighbridgeParties,
-    enabled: formOpen && targetTrip === null,
+    enabled: isStandalone,
   });
 
   const siteCode = siteDraft ?? defaultsQuery.data?.siteCode ?? '';
 
-  const invalidateAll = () => {
-    void qc.invalidateQueries({ queryKey: ['app-lab-trips'] });
-    void qc.invalidateQueries({ queryKey: ['app-lab-unlinked-list'] });
-    void qc.invalidateQueries({ queryKey: ['app-grain-trips'] });
-    void qc.invalidateQueries({ queryKey: ['app-grain-trip-detail'] });
-  };
+  const siteOptions = useMemo<SelectOption<string>[]>(
+    () =>
+      (sitesQuery.data ?? [])
+        .filter((s) => s.enabled)
+        .map((s) => ({
+          value: s.code,
+          label: s.name,
+          subtitle: s.code,
+          keywords: [s.name, s.code],
+        })),
+    [sitesQuery.data],
+  );
 
-  const openForTrip = (trip: GrainTrip) => {
-    setTargetTrip(trip);
-    setMoisture('');
-    setBulkDensity('');
-    setConclusion('accept');
-    setReason('');
-    setRemark('');
-    setFormOpen(true);
-  };
+  const materialOptions = useMemo<SelectOption<string>[]>(
+    () =>
+      (materialsQuery.data ?? [])
+        .filter((m) => m.enabled && m.inspectionMethod !== 'visual')
+        .map((m) => ({
+          value: m.code,
+          label: m.name,
+          subtitle: m.code,
+          keywords: [m.name, m.code],
+        })),
+    [materialsQuery.data],
+  );
 
-  const openStandalone = () => {
-    setTargetTrip(null);
-    setSiteDraft(undefined);
-    setPlate('');
-    setMaterialCode('');
-    setPartyCode('');
-    setMoisture('');
-    setBulkDensity('');
-    setConclusion('accept');
-    setReason('');
-    setRemark('');
-    setFormOpen(true);
-  };
+  const partyOptions = useMemo<SelectOption<string>[]>(
+    () =>
+      (partiesQuery.data ?? [])
+        .filter((p) => p.enabled && p.isSupplier !== false)
+        .map((p) => ({
+          value: p.code,
+          label: p.name,
+          subtitle: p.code,
+          keywords: [p.name, p.code],
+        })),
+    [partiesQuery.data],
+  );
+
+  const selectedSite = (sitesQuery.data ?? []).find((s) => s.code === siteCode);
+  const selectedMaterial = (materialsQuery.data ?? []).find((m) => m.code === materialCode);
+  const selectedParty = (partiesQuery.data ?? []).find((p) => p.code === partyCode);
+
+  const dirty =
+    (isStandalone &&
+      (siteDraft !== undefined ||
+        plate.trim() !== '' ||
+        materialCode !== '' ||
+        partyCode !== '')) ||
+    moisture !== '' ||
+    bulkDensity !== '' ||
+    conclusion !== 'accept' ||
+    reason.trim() !== '' ||
+    remark.trim() !== '';
+
+  const { requestLeave, confirmDialogProps } = useUnsavedChangesGuard({
+    dirty,
+    onLeave: onClose,
+  });
+
+  const metricValidation = validateLabMetrics(moisture, bulkDensity);
+
+  const fieldErrors = useMemo<Partial<Record<LabFieldKey, string>>>(() => {
+    const next: Partial<Record<LabFieldKey, string>> = {};
+    if (isStandalone) {
+      if (!siteCode.trim()) next.site = '请选择厂区';
+      if (!plate.trim()) next.plate = '请输入车牌号';
+      if (!materialCode.trim()) next.material = '请选择化验粮种';
+    }
+    if (!moisture.trim()) {
+      next.moisture = '请输入水分（%）';
+    } else if (metricValidation.moistureError) {
+      next.moisture = metricValidation.moistureError;
+    }
+    if (!bulkDensity.trim()) {
+      next.bulkDensity = '请输入容量（g/L）';
+    } else if (metricValidation.bulkDensityError) {
+      next.bulkDensity = metricValidation.bulkDensityError;
+    }
+    if (conclusion === 'reject' && !reason.trim()) {
+      next.reason = '请填写拒收原因';
+    }
+    return next;
+  }, [
+    isStandalone,
+    siteCode,
+    plate,
+    materialCode,
+    moisture,
+    bulkDensity,
+    metricValidation.moistureError,
+    metricValidation.bulkDensityError,
+    conclusion,
+    reason,
+  ]);
+
+  const visibleError = (key: LabFieldKey) =>
+    submitted || touched[key] ? fieldErrors[key] : undefined;
 
   const createMutation = useMutation({
     mutationFn: () => {
@@ -170,433 +550,237 @@ export default function GrainLabWorkbenchScreen() {
       });
     },
     onSuccess: (res) => {
-      setFormOpen(false);
       toast.success('化验结果已生效', res.number);
-      invalidateAll();
+      onSaved();
     },
     onError: (err: Error) => toast.error('提交化验失败', err.message),
   });
 
-  const voidMutation = useMutation({
-    mutationFn: () => voidInspection(voidTarget!.id, voidTarget!.version, voidReason.trim()),
-    onSuccess: () => {
-      setVoidTarget(null);
-      setVoidReason('');
-      toast.success('化验单已作废');
-      invalidateAll();
-    },
-    onError: (err: Error) => toast.error('作废失败', err.message),
-  });
-
-  const siteName = useMemo(
-    () => sitesQuery.data?.find((s) => s.code === siteCode)?.name || siteCode || '请选择厂区',
-    [sitesQuery.data, siteCode],
-  );
-  const materialName = useMemo(
-    () => materialsQuery.data?.find((m) => m.code === materialCode)?.name || materialCode || '请选择化验粮种',
-    [materialsQuery.data, materialCode],
-  );
-  const partyName = useMemo(
-    () => partiesQuery.data?.find((p) => p.code === partyCode)?.name || (partyCode || '待核实（选填）'),
-    [partiesQuery.data, partyCode],
-  );
-
-  const pickerItems = useMemo(() => {
-    const q = pickerSearch.trim().toLowerCase();
-    if (picker === 'site') {
-      return (sitesQuery.data ?? [])
-        .filter((s) => s.enabled && (!q || s.name.toLowerCase().includes(q) || s.code.toLowerCase().includes(q)))
-        .map((s) => ({ code: s.code, label: `${s.name}（${s.code}）` }));
+  const handleSubmit = () => {
+    setSubmitted(true);
+    const errorKeys = Object.keys(fieldErrors) as LabFieldKey[];
+    if (errorKeys.length > 0) {
+      scrollToFirstError(errorKeys);
+      toast.warning('请完善必填项', fieldErrors[errorKeys[0]!] ?? '请检查表单输入');
+      return;
     }
-    if (picker === 'material') {
-      return (materialsQuery.data ?? [])
-        .filter(
-          (m) =>
-            m.enabled &&
-            m.inspectionMethod !== 'visual' &&
-            (!q || m.name.toLowerCase().includes(q) || m.code.toLowerCase().includes(q)),
-        )
-        .map((m) => ({ code: m.code, label: m.name }));
-    }
-    if (picker === 'party') {
-      return (partiesQuery.data ?? [])
-        .filter(
-          (p) =>
-            p.enabled &&
-            p.isSupplier !== false &&
-            (!q || p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q)),
-        )
-        .map((p) => ({ code: p.code, label: p.name }));
-    }
-    return [];
-  }, [picker, pickerSearch, sitesQuery.data, materialsQuery.data, partiesQuery.data]);
+    createMutation.mutate();
+  };
 
-  const activeQuery = tab === 'trips' ? tripsQuery : unlinkedQuery;
-  const tripItems = tripsQuery.data?.items ?? [];
-  const unlinkedItems = unlinkedQuery.data?.items ?? [];
-
-  const metricValidation = validateLabMetrics(moisture, bulkDensity);
-  const canSubmitForm =
-    metricValidation.valid &&
-    (conclusion !== 'reject' || Boolean(reason.trim())) &&
-    (targetTrip !== null || Boolean(siteCode.trim() && plate.trim() && materialCode.trim())) &&
-    !createMutation.isPending;
-
-  return (
-    <ScreenScaffold
-      scroll
-      refreshing={activeQuery.isRefetching}
-      onRefresh={() => void activeQuery.refetch()}
-      banner={isOffline ? <OfflineBanner /> : null}
-    >
-      <PageHeader
-        title="原粮化验"
-        onBack={() => safeBack(router)}
-        rightSlot={
-          <Button size="sm" variant="primary" disabled={isOffline} onPress={openStandalone}>
-            <View className="flex-row items-center gap-1">
-              <Plus size={14} color={colors.brandForeground} />
-              <Text variant="caption" className="font-semibold text-brand-foreground">
-                独立录化验
-              </Text>
-            </View>
-          </Button>
-        }
-      />
-
-      <SearchBar
-        value={keyword}
-        onChangeText={setKeyword}
-        placeholder="搜车牌、流转单号、化验单号..."
-        className="mb-3"
-      />
-
-      <SegmentedControl
-        variant="brand"
-        options={TAB_OPTIONS}
-        value={tab}
-        onChange={setTab}
-        className="mb-4"
-      />
-
-      {activeQuery.isLoading ? (
-        <LoadingState message="正在加载化验列表..." />
-      ) : activeQuery.isError ? (
-        <ErrorState
-          title="加载失败"
-          message={activeQuery.error instanceof Error ? activeQuery.error.message : '请稍后重试'}
-          onRetry={() => void activeQuery.refetch()}
-        />
-      ) : tab === 'trips' ? (
-        tripItems.length === 0 ? (
-          <EmptyState
-            title="暂无需要化验的流转单"
-            description="车辆未建流转单时，可直接点击右上角“独立录化验”。"
-          />
-        ) : (
-          <View className="gap-3 pb-6">
-            <SectionHeader
-              title="待化验流转单"
-              action={
-                <View className="rounded-full bg-warning-subtle px-2 py-0.5">
-                  <Text variant="caption" tone="warning" tabular>
-                    共 {tripItems.length} 车
-                  </Text>
-                </View>
-              }
-            />
-            <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-              {tripItems.map((trip, idx) => {
-                const hasInsp = Boolean(trip.inspectionId || trip.effectiveInspectionId);
-                const mainKey = trip.mainStage || trip.stage || 'in_progress';
-                return (
-                  <React.Fragment key={trip.id}>
-                    {idx > 0 ? <Separator /> : null}
-                    <View className="gap-2 p-4">
-                      <Pressable
-                        onPress={() => router.push(`/grain-intake/trips/${trip.id}` as Href)}
-                        accessibilityRole="button"
-                        className="gap-2 active:opacity-80"
-                      >
-                        <View className="flex-row items-center justify-between gap-2">
-                          <View className="flex-1 flex-row items-center gap-2">
-                            <Text variant="title-sm" tabular>{trip.plate}</Text>
-                            {hasInsp ? (
-                              <StatusBadge
-                                label={trip.inspectionConclusion === 'reject' ? '已化验·拒收' : '已化验·接收'}
-                                tone={trip.inspectionConclusion === 'reject' ? 'danger' : 'success'}
-                              />
-                            ) : (
-                              <StatusBadge label="待化验" tone="warning" />
-                            )}
-                            <StatusBadge
-                              label={formatGrainStageLabel(mainKey, trip.inspectionMethod)}
-                              tone={getGrainStageTone(mainKey, trip.exitedAt)}
-                            />
-                          </View>
-                          <ChevronRight size={16} color={colors.foregroundTertiary} />
-                        </View>
-                        <Text variant="body-sm" className="font-medium">
-                          {trip.materialName || trip.materialCode} · {trip.partyName || '未核实供应商'}
-                        </Text>
-                      </Pressable>
-                      <View className="flex-row items-center justify-between">
-                        <Text variant="caption" tone="secondary" tabular>
-                          {trip.number} · {trip.siteCode} · {fmtDateTime(trip.createdAt)}
-                        </Text>
-                        {!hasInsp && !trip.exitedAt && !trip.cancelledAt ? (
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            disabled={isOffline}
-                            onPress={() => openForTrip(trip)}
-                          >
-                            录入化验
-                          </Button>
-                        ) : null}
-                      </View>
-                    </View>
-                  </React.Fragment>
-                );
-              })}
-            </View>
-          </View>
-        )
-      ) : unlinkedItems.length === 0 ? (
-        <EmptyState
-          title="暂无未绑定流转单的化验单"
-          description="点击右上角“独立录化验”可在流转单登记前提前录入化验结果。"
-        />
-      ) : (
-        <View className="gap-3 pb-6">
-          <SectionHeader
-            title="未绑定独立化验单"
-            action={
-              <View className="rounded-full bg-surface-secondary px-2 py-0.5">
-                <Text variant="caption" tone="secondary" tabular>
-                  共 {unlinkedItems.length} 张
-                </Text>
-              </View>
-            }
-          />
-          <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-            {unlinkedItems.map((ins, idx) => (
-              <React.Fragment key={ins.id}>
-                {idx > 0 ? <Separator /> : null}
-                <View className="gap-2 p-4">
-                  <View className="flex-row items-center justify-between gap-2">
-                    <View className="flex-row items-center gap-2">
-                      <FlaskConical size={16} color={colors.brandForeground} />
-                      <Text variant="title-sm" tabular>{ins.plate}</Text>
-                      <StatusBadge
-                        label={ins.conclusion === 'accept' ? '接收' : '拒收'}
-                        tone={ins.conclusion === 'accept' ? 'success' : 'danger'}
-                      />
-                    </View>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={isOffline}
-                      onPress={() => {
-                        setVoidReason('');
-                        setVoidTarget(ins);
-                      }}
-                    >
-                      作废
-                    </Button>
-                  </View>
-                  <Text variant="body-sm">
-                    {ins.materialName || ins.materialCode} · {ins.partyName || '未填供应商'}
-                  </Text>
-                  <Text variant="caption" tone="secondary" tabular>
-                    {ins.number} · 水分 {ins.moisture}% · 容量 {ins.bulkDensity} g/L · {fmtDateTime(ins.confirmedAt || ins.createdAt || '')}
-                  </Text>
-                </View>
-              </React.Fragment>
-            ))}
-          </View>
-        </View>
-      )}
-
-      {/* 录入化验弹窗 */}
-      <BottomSheetModal
-        visible={formOpen}
-        title={targetTrip ? `录入化验 · ${targetTrip.plate}` : '独立录入化验单'}
-        onClose={() => setFormOpen(false)}
-      >
-        <View className="gap-3 pb-4">
-          {targetTrip ? (
-            <View className="rounded-xl border border-border bg-surface-secondary p-3">
-              <Text variant="body-sm" className="font-semibold">
-                {targetTrip.number} · {targetTrip.materialName}
-              </Text>
-              <Text variant="caption" tone="secondary">
-                厂区 {targetTrip.siteCode} · 供应商 {targetTrip.partyName || '待核实'}
-              </Text>
-            </View>
-          ) : (
-            <>
-              <View className="gap-1">
-                <Text variant="caption" tone="secondary">厂区 *</Text>
-                <Pressable
-                  onPress={() => {
-                    setPickerSearch('');
-                    setPicker('site');
-                  }}
-                  className="rounded-xl border border-border bg-surface-secondary px-3 py-2.5"
-                >
-                  <Text variant="body-sm">{siteName}</Text>
-                </Pressable>
-              </View>
-              <Input
-                label="车牌号 *"
-                placeholder="例如：晋A12345"
-                autoCapitalize="characters"
-                value={plate}
-                onChangeText={setPlate}
+  const formBody = (
+    <View className="-mt-4 gap-3">
+      {isStandalone ? (
+        <SectionCard contentPadding="none" onLayout={registerSection('meta')}>
+          <SearchableSelect
+            title="选择化验粮种"
+            placeholder="请选择化验粮种"
+            searchPlaceholder="搜索粮种名称或编码"
+            options={materialOptions}
+            value={materialCode || undefined}
+            loading={materialsQuery.isLoading}
+            error={visibleError('material')}
+            onChange={(val) => {
+              setMaterialCode(val ?? '');
+              setTouched((prev) => ({ ...prev, material: true }));
+            }}
+            renderTrigger={({ open }) => (
+              <FormRow
+                label="化验粮种"
+                required
+                value={selectedMaterial?.name || materialCode || undefined}
+                placeholder="请选择"
+                error={visibleError('material')}
+                onLayout={registerField('material', 'meta')}
+                onPress={open}
               />
-              <View className="gap-1">
-                <Text variant="caption" tone="secondary">粮种 *</Text>
-                <Pressable
-                  onPress={() => {
-                    setPickerSearch('');
-                    setPicker('material');
-                  }}
-                  className="rounded-xl border border-border bg-surface-secondary px-3 py-2.5"
-                >
-                  <Text variant="body-sm">{materialName}</Text>
-                </Pressable>
-              </View>
-              <View className="gap-1">
-                <Text variant="caption" tone="secondary">供应商（选填）</Text>
-                <Pressable
-                  onPress={() => {
-                    setPickerSearch('');
-                    setPicker('party');
-                  }}
-                  className="rounded-xl border border-border bg-surface-secondary px-3 py-2.5"
-                >
-                  <Text variant="body-sm">{partyName}</Text>
-                </Pressable>
-              </View>
-            </>
-          )}
-
-          <Input
-            label="水分（%）*"
-            keyboardType="decimal-pad"
-            placeholder="0 - 100，例如 14.50"
-            value={moisture}
-            error={metricValidation.moistureError}
-            onChangeText={(text) => setMoisture(sanitizeDecimalInput(text))}
-          />
-          <DeductionPreview
-            materialCode={targetTrip?.materialCode ?? materialCode}
-            moisture={moisture}
-            enabled={conclusion === 'accept'}
-          />
-          <Input
-            label="容量（g/L）*"
-            keyboardType="decimal-pad"
-            placeholder="大于 0，例如 750"
-            value={bulkDensity}
-            error={metricValidation.bulkDensityError}
-            onChangeText={(text) => setBulkDensity(sanitizeDecimalInput(text))}
+            )}
           />
 
-          <View className="flex-row gap-2">
-            <Button
-              size="sm"
-              className="flex-1"
-              variant={conclusion === 'accept' ? 'primary' : 'outline'}
-              onPress={() => setConclusion('accept')}
-            >
-              接收
-            </Button>
-            <Button
-              size="sm"
-              className="flex-1"
-              variant={conclusion === 'reject' ? 'destructive' : 'outline'}
-              onPress={() => setConclusion('reject')}
-            >
-              拒收
-            </Button>
-          </View>
+          <Separator />
 
-          {conclusion === 'reject' ? (
-            <Input
-              label="拒收原因 *"
+          <SearchableSelect
+            title="选择供应商"
+            placeholder="待核实（选填）"
+            searchPlaceholder="搜索供应商名称或编码"
+            options={partyOptions}
+            value={partyCode || undefined}
+            loading={partiesQuery.isLoading}
+            clearable
+            onChange={(val) => setPartyCode(val ?? '')}
+            renderTrigger={({ open }) => (
+              <FormRow
+                label="供应商"
+                value={selectedParty?.name || partyCode || undefined}
+                placeholder="待核实（选填）"
+                onPress={open}
+              />
+            )}
+          />
+        </SectionCard>
+      ) : null}
+
+      <SectionCard contentPadding="none" onLayout={registerSection('metrics')}>
+        <FormInputRow
+          label="水分（%）"
+          required
+          keyboardType="decimal-pad"
+          placeholder="0 - 100，例如 14.50"
+          value={moisture}
+          onChangeText={(text) => setMoisture(sanitizeDecimalInput(text))}
+          onBlur={() => setTouched((prev) => ({ ...prev, moisture: true }))}
+          error={visibleError('moisture')}
+          onLayout={registerField('moisture', 'metrics')}
+          className="tabular-nums"
+        />
+
+        <Separator />
+
+        <FormInputRow
+          label="容量（g/L）"
+          required
+          keyboardType="decimal-pad"
+          placeholder="大于 0，例如 750"
+          value={bulkDensity}
+          onChangeText={(text) => setBulkDensity(sanitizeDecimalInput(text))}
+          onBlur={() => setTouched((prev) => ({ ...prev, bulkDensity: true }))}
+          error={visibleError('bulkDensity')}
+          onLayout={registerField('bulkDensity', 'metrics')}
+          className="tabular-nums"
+        />
+
+        <Separator />
+
+        <FormChoiceRow
+          label="检验结论"
+          required
+          options={CONCLUSION_OPTIONS}
+          value={conclusion}
+          onChange={setConclusion}
+        />
+
+        {conclusion === 'reject' ? (
+          <>
+            <Separator />
+            <FormInputRow
+              label="拒收原因"
+              required
               placeholder="请填写拒收原因"
               value={reason}
               onChangeText={setReason}
+              onBlur={() => setTouched((prev) => ({ ...prev, reason: true }))}
+              error={visibleError('reason')}
+              onLayout={registerField('reason', 'metrics')}
+              multiline
             />
-          ) : null}
-          <Input label="备注（选填）" placeholder="补充说明" value={remark} onChangeText={setRemark} />
+          </>
+        ) : null}
 
-          <Button
-            variant="primary"
-            disabled={!canSubmitForm}
-            loading={createMutation.isPending}
-            onPress={() => createMutation.mutate()}
-          >
-            确认提交并生效
-          </Button>
-        </View>
-      </BottomSheetModal>
+        <Separator />
 
-      {/* 选择器 */}
-      <BottomSheetModal
-        visible={picker !== null}
-        title={picker === 'site' ? '选择厂区' : picker === 'material' ? '选择粮种' : '选择供应商'}
-        onClose={() => setPicker(null)}
-      >
-        <View className="gap-3 pb-4">
-          <Input placeholder="输入关键词筛选..." value={pickerSearch} onChangeText={setPickerSearch} />
-          <View className="overflow-hidden rounded-xl border border-border bg-surface">
-            {pickerItems.length === 0 ? (
-              <View className="p-4">
-                <Text variant="body-sm" tone="tertiary">暂无匹配选项</Text>
-              </View>
-            ) : (
-              pickerItems.slice(0, 40).map((item, idx) => (
-                <React.Fragment key={item.code}>
-                  {idx > 0 ? <Separator /> : null}
-                  <Pressable
-                    onPress={() => {
-                      if (picker === 'site') setSiteDraft(item.code);
-                      if (picker === 'material') setMaterialCode(item.code);
-                      if (picker === 'party') setPartyCode(item.code);
-                      setPicker(null);
-                    }}
-                    className="p-3.5 active:bg-surface-secondary"
-                  >
-                    <Text variant="body-sm">{item.label}</Text>
-                  </Pressable>
-                </React.Fragment>
-              ))
-            )}
-          </View>
-        </View>
-      </BottomSheetModal>
+        <FormInputRow
+          label="备注"
+          placeholder="选填"
+          value={remark}
+          onChangeText={setRemark}
+          multiline
+        />
+      </SectionCard>
 
-      {/* 作废独立化验单弹窗 */}
-      <BottomSheetModal
-        visible={voidTarget !== null}
-        title={`作废化验单 ${voidTarget?.number ?? ''}`}
-        onClose={() => setVoidTarget(null)}
-      >
-        <View className="gap-3 pb-4">
-          <Input placeholder="请填写作废原因" value={voidReason} onChangeText={setVoidReason} />
-          <Button
-            variant="destructive"
-            disabled={!voidReason.trim()}
-            loading={voidMutation.isPending}
-            onPress={() => voidMutation.mutate()}
-          >
-            确认作废
-          </Button>
-        </View>
-      </BottomSheetModal>
+      <DeductionPreview
+        materialCode={targetTrip?.materialCode ?? materialCode}
+        moisture={moisture}
+        enabled={conclusion === 'accept'}
+      />
+    </View>
+  );
+
+  return (
+    <ScreenScaffold
+      branded
+      scroll
+      scrollRef={scrollRef}
+      maxWidth="form"
+      footerStyle="dock"
+      header={
+        <PageHeader
+          variant="sticky"
+          tone="navy"
+          title={targetTrip ? '录入化验结果' : '独立化验录入'}
+          onBack={requestLeave}
+        />
+      }
+      footer={
+        <FloatingActionDock
+          primary={{
+            label: '确认提交并生效',
+            icon: 'check',
+            loading: createMutation.isPending,
+            disabled: isOffline || createMutation.isPending,
+            onPress: handleSubmit,
+          }}
+        />
+      }
+      banner={isOffline ? <OfflineBanner /> : null}
+    >
+      {isStandalone ? (
+        <SearchableSelect
+          title="选择厂区"
+          placeholder="请选择厂区"
+          searchPlaceholder="搜索厂区名称或编码"
+          options={siteOptions}
+          value={siteCode || undefined}
+          loading={sitesQuery.isLoading}
+          error={visibleError('site')}
+          onChange={(val) => {
+            setSiteDraft(val ?? '');
+            setTouched((prev) => ({ ...prev, site: true }));
+          }}
+          renderTrigger={({ open: openSite }) => (
+            <>
+              <HeroFormStage
+                label="车牌号"
+                required
+                value={plate}
+                onChangeText={setPlate}
+                onBlur={() => setTouched((prev) => ({ ...prev, plate: true }))}
+                placeholder="晋K·88219"
+                autoCapitalize="characters"
+                error={visibleError('plate')}
+                onLayout={registerField('plate')}
+                pill={{
+                  label: '厂区',
+                  value: selectedSite?.name || siteCode,
+                  placeholder: '请选择厂区',
+                  onPress: openSite,
+                  error: visibleError('site'),
+                }}
+              />
+              {formBody}
+            </>
+          )}
+        />
+      ) : (
+        <>
+          <DetailHero
+            eyebrow={`${targetTrip.number} · ${targetTrip.siteCode}`}
+            title={targetTrip.plate}
+            statusSlot={
+              <StatusBadge
+                variant="frosted"
+                label={targetTrip.materialName || targetTrip.materialCode}
+                tone="info"
+              />
+            }
+            metrics={[
+              { label: '送货物料', value: targetTrip.materialName || targetTrip.materialCode },
+              { label: '供应商', value: targetTrip.partyName || '待核实' },
+            ]}
+          />
+          {formBody}
+        </>
+      )}
+
+      <ConfirmDialog {...confirmDialogProps} />
     </ScreenScaffold>
   );
 }

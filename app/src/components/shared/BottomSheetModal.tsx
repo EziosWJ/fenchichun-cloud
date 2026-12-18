@@ -44,11 +44,15 @@ export function BottomSheetModal({
           onPress={(e) => e.stopPropagation()}
           style={{ paddingBottom: Math.max(insets.bottom, 16) }}
           className={cn(
-            'max-h-[85%] w-full self-center rounded-t-2xl border-t border-border bg-surface-elevated md:max-w-form',
+            'max-h-[85%] w-full self-center rounded-t-3xl bg-surface-elevated shadow-xl dark:border-t dark:border-border/60 md:max-w-form',
             className,
           )}
         >
-          <View className="flex-row items-center justify-between gap-3 px-5 pb-3 pt-4">
+          <View className="items-center pb-1 pt-2.5">
+            <View className="h-1 w-10 rounded-full bg-border-strong/50" />
+          </View>
+
+          <View className="flex-row items-center justify-between gap-3 px-5 pb-3 pt-1.5">
             <View className="flex-1">
               <Text variant="title-sm" className="font-semibold">
                 {title}
@@ -64,13 +68,13 @@ export function BottomSheetModal({
               accessibilityRole="button"
               accessibilityLabel="关闭"
               hitSlop={8}
-              className="min-h-[40px] min-w-[40px] items-center justify-center rounded-xl active:bg-surface-secondary"
+              className="h-9 w-9 items-center justify-center rounded-full bg-surface-secondary active:opacity-75"
             >
-              <X size={20} color={colors.foregroundSecondary} />
+              <X size={18} color={colors.foregroundSecondary} />
             </Pressable>
           </View>
 
-          <Separator />
+          <Separator className="opacity-60" />
 
           {scrollable ? (
             <ScrollView
@@ -85,10 +89,7 @@ export function BottomSheetModal({
           )}
 
           {footer ? (
-            <>
-              <Separator />
-              <View className="px-5 pt-3">{footer}</View>
-            </>
+            <View className="border-t border-border/50 px-5 pt-3">{footer}</View>
           ) : null}
         </Pressable>
       </Pressable>

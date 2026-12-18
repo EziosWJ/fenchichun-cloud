@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { Text } from '@/components/ui';
+import { cn, Text } from '@/components/ui';
 import { fetchDeductionPreview } from '@/features/grain-intake/api';
 import type { DeductionEvaluation } from '@/features/grain-intake/types';
 import { normalizeApiError } from '@/services/api';
@@ -50,6 +50,8 @@ export interface DeductionPreviewProps {
   moisture: string;
   /** 拒收时不产生扣减，传 false 隐藏预览。 */
   enabled?: boolean;
+  /** 嵌入白底抽屉或卡片内时开启，使用柔和次级底色；默认独立微影白卡。 */
+  embedded?: boolean;
 }
 
 /**
@@ -60,6 +62,7 @@ export function DeductionPreview({
   materialCode,
   moisture,
   enabled = true,
+  embedded = false,
 }: DeductionPreviewProps) {
   const [previewMoisture, setPreviewMoisture] = useState('');
 
@@ -135,7 +138,11 @@ export function DeductionPreview({
 
   return (
     <View
-      className="rounded-xl border border-border bg-surface-secondary px-3 py-2.5"
+      className={cn(
+        embedded
+          ? 'rounded-xl bg-surface-secondary px-3.5 py-3'
+          : 'rounded-2xl bg-surface p-4 shadow-sm dark:border dark:border-border/60 dark:shadow-none',
+      )}
       accessibilityLabel="水分扣减预览"
     >
       <View className="mb-1.5 flex-row items-center justify-between gap-2">
@@ -143,7 +150,7 @@ export function DeductionPreview({
           水分扣减
         </Text>
         {ready && !preview.isFetching && !preview.isError ? (
-          <Text variant="caption" tone={items.length > 0 ? 'brand' : 'secondary'}>
+          <Text variant="caption" tone={items.length > 0 ? 'brand' : 'secondary'} tabular>
             {items.length > 0 ? `已匹配 ${items.length} 项` : '未匹配规则'}
           </Text>
         ) : null}

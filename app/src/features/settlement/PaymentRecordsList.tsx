@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native';
 import { AlertCircle, ChevronRight } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
 import { Separator, Text } from '@/components/ui';
-import { StatusBadge } from '@/components/shared';
+import { SectionCard, StatusBadge } from '@/components/shared';
 import {
   groupPaymentsByDay,
   money,
@@ -43,15 +43,15 @@ function PaymentRecordRow({
       className="min-h-[56px] gap-1.5 px-4 py-3.5 active:bg-surface-secondary"
     >
       <View className="flex-row items-center justify-between gap-2">
-        <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-2">
-          <Text variant="body-strong" numberOfLines={1}>
+        <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
+          <Text variant="body-strong" numberOfLines={1} className="font-semibold">
             {payment.name}
           </Text>
           <StatusBadge label={paymentStatusLabel(payment)} tone={statusTone(payment.state)} />
           {payment.changed ? <StatusBadge label="磅单已变化" tone="danger" /> : null}
         </View>
         <View className="flex-none flex-row items-center gap-1">
-          <Text variant="title-sm" tabular className="font-bold">
+          <Text variant="title-sm" tabular className="font-semibold">
             {money(totalAmount)}
           </Text>
           <ChevronRight size={16} color={c.foregroundTertiary} />
@@ -74,7 +74,7 @@ function PaymentRecordRow({
       </View>
 
       {metaParts.length > 0 ? (
-        <Text variant="caption" tone="secondary" tabular>
+        <Text variant="caption" tone="tertiary" tabular>
           {metaParts.join(' · ')}
         </Text>
       ) : null}
@@ -105,9 +105,9 @@ function PaymentDayCard({
   onPressPayment: (payment: Payment) => void;
 }) {
   return (
-    <View className="overflow-hidden rounded-xl border border-border bg-surface">
-      <View className="flex-row items-center justify-between gap-3 bg-surface-secondary px-4 py-3">
-        <Text variant="body-sm" className="font-semibold">
+    <SectionCard contentPadding="none">
+      <View className="flex-row items-center justify-between gap-3 bg-surface-secondary/70 px-4 py-2.5">
+        <Text variant="body-sm" tabular className="font-semibold">
           {group.label}
         </Text>
         <Text variant="caption" tone="secondary" tabular>
@@ -116,19 +116,19 @@ function PaymentDayCard({
       </View>
       {group.payments.map((payment, index) => (
         <React.Fragment key={payment.id}>
-          {index > 0 ? <Separator className="mx-4" /> : null}
+          {index > 0 ? <Separator /> : null}
           <PaymentRecordRow payment={payment} onPress={() => onPressPayment(payment)} />
         </React.Fragment>
       ))}
-    </View>
+    </SectionCard>
   );
 }
 
-/** 员工端付款记录：按磅单结算日期分组，每组一张卡，组头汇总当日单数与金额。 */
+/** 员工端付款记录：按磅单结算日期分组，每组一张无边框微影卡，组头汇总当日单数与金额。 */
 export function PaymentRecordsList({ payments, onPressPayment }: PaymentRecordsListProps) {
   const groups = useMemo(() => groupPaymentsByDay(payments), [payments]);
   return (
-    <View className="gap-4">
+    <View className="gap-3">
       {groups.map((group) => (
         <PaymentDayCard
           key={group.day || 'unknown'}

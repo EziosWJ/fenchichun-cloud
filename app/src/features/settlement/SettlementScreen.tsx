@@ -1,18 +1,27 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ChevronRight } from 'lucide-react-native';
+import { ChevronRight, Users } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
 import { Button, SegmentedControl, Separator, Text } from '@/components/ui';
-import { PageHeader, ScreenScaffold, SectionHeader, StatusBadge } from '@/components/shared';
+import {
+  FilterBar,
+  PageHeader,
+  RecordRow,
+  ScreenScaffold,
+  SectionCard,
+  StatusBadge,
+  type FilterChipOption,
+} from '@/components/shared';
 import { safeBack } from '@/components/navigation';
-import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, OfflineBanner } from '@/components/feedback';
 import { useBeijingDayKey } from '@/features/weighbridge/time';
 import {
   groupCustomerTicketsByDate,
   groupTicketsByMonth,
   money,
   monthDayLabel,
+  settlementDateRangeLabel,
   shortMonthDay,
   status,
   statusTone,
@@ -21,11 +30,10 @@ import {
 import type { Ticket } from './types';
 import { PaymentDetailSheet } from './PaymentDetailSheet';
 import {
-  SettlementFilterBar,
   SettlementFilterSheet,
   type SettlementFilters,
 } from './SettlementFilterSheet';
-import { CustomerSummaryRow, SummaryCard } from './SummaryCard';
+import { SummaryCard } from './SummaryCard';
 import { useEmployeeSettlement } from './useEmployeeSettlement';
 
 const TICKET_FILTERS = ['all', 'open', 'unpriced', 'pending', 'paid'] as const;
@@ -115,13 +123,37 @@ export default function SettlementScreen() {
     setTab(next);
   };
 
+  const primaryTabs = useMemo<readonly FilterChipOption<'total' | 'tickets'>[]>(
+    () => [
+      { value: 'total', label: '汇总' },
+      {
+        value: 'tickets',
+        label: (ticketCounts.open ?? 0) > 0 ? `磅单(${ticketCounts.open})` : '磅单',
+      },
+    ],
+    [ticketCounts.open],
+  );
+
+  const activeFilterCount = (filters.party ? 1 : 0) + (filters.from || filters.to ? 1 : 0);
+  const partyLabel = filters.party
+    ? (data?.parties.find((p) => p.code === filters.party)?.name ?? filters.party)
+    : '';
+  const filterSummary = [
+    partyLabel ? `客户：${partyLabel}` : '',
+    filters.from || filters.to
+      ? settlementDateRangeLabel(filters.from, filters.to, businessToday)
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   const renderTicket = (t: Ticket, rowIndex: number, showUnitPrice = false) => {
     const canOpenPayment = t.paymentId > 0;
     const rowInner = (
       <>
         <View className="flex-row items-center justify-between gap-2">
-          <View className="flex-1 flex-row flex-wrap items-center gap-2">
-            <Text variant="body-strong" tabular>
+          <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
+            <Text variant="body-strong" tabular className="font-semibold">
               {t.plate}
             </Text>
             <StatusBadge
@@ -131,7 +163,7 @@ export default function SettlementScreen() {
           </View>
           <View className="flex-row items-center gap-1">
             {t.cents ? (
-              <Text variant="body-strong" tabular>
+              <Text variant="body-strong" tabular className="font-semibold">
                 {money(t.amount)}
               </Text>
             ) : null}
@@ -171,51 +203,64 @@ export default function SettlementScreen() {
 
   return (
     <ScreenScaffold
+      branded
       scroll
-      refreshing={q.isFetching}
+      refreshing={q.isFetching && !q.isPending}
       onRefresh={() => void q.refetch()}
-      contentClassName="gap-3"
+      header={
+        <PageHeader
+          variant="sticky"
+          tone="navy"
+          title="酒糟账务汇总"
+          onBack={() => safeBack(router)}
+        />
+      }
+      stickySubHeader={
+        <View className="pb-0.5">
+          <FilterBar
+            tone="navy"
+            options={primaryTabs}
+            value={tab}
+            onChange={changeTab}
+            onOpenFilterSheet={() => setFilterSheetOpen(true)}
+            activeFilterCount={activeFilterCount}
+          />
+        </View>
+      }
+      banner={isOffline ? <OfflineBanner message="当前离线，联网后才能刷新或核对" /> : null}
+      contentClassName="gap-3 pt-3"
     >
-      <PageHeader title="酒糟账务汇总" onBack={() => safeBack(router)} />
-
-      {isOffline ? <OfflineBanner message="当前离线，联网后才能刷新或核对" /> : null}
       {q.error ? <ErrorState message={q.error.message} onRetry={() => void q.refetch()} /> : null}
-      {q.isPending ? <LoadingState /> : null}
+      {q.isPending ? <ListSkeleton count={4} showIcon={false} /> : null}
 
       {data ? (
         <>
-          <SegmentedControl
-            value={tab}
-            options={[
-              { value: 'total', label: '汇总' },
-              {
-                value: 'tickets',
-                label: '磅单',
-                badge: (ticketCounts.open ?? 0) > 0 ? ticketCounts.open : undefined,
-              },
-            ]}
-            onChange={changeTab}
-          />
-
           {!data.start ? (
-            <View className="rounded-xl border border-warning-border bg-warning-subtle px-3.5 py-2.5">
+            <View className="rounded-2xl bg-warning-subtle px-4 py-3">
               <Text variant="body-sm" tone="warning">
                 财务尚未启用结算
               </Text>
             </View>
           ) : null}
 
-          <SettlementFilterBar
-            filters={filters}
-            parties={data.parties}
-            showPartyFilter
-            today={businessToday}
-            onChange={applyFilters}
-            onOpenSheet={() => setFilterSheetOpen(true)}
-          />
+          {filterSummary ? (
+            <View className="flex-row items-center gap-2 px-1">
+              <Text variant="caption" tone="secondary" numberOfLines={1} className="flex-1">
+                已筛选：{filterSummary}
+              </Text>
+              <Pressable
+                onPress={() => applyFilters({ party: '', from: '', to: '' })}
+                accessibilityRole="button"
+              >
+                <Text variant="caption" tone="brand" className="font-semibold">
+                  清除
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           {tab === 'total' ? (
-            <View className="gap-4">
+            <View className="gap-3">
               <SummaryCard
                 summary={data.total}
                 days={data.days}
@@ -230,29 +275,38 @@ export default function SettlementScreen() {
                 }
               />
 
-              <View>
-                <SectionHeader title="各客户账务" />
-                <View className="rounded-2xl border border-border bg-surface px-4">
-                  {data.summary.length === 0 ? (
+              <SectionCard
+                title="各客户账务"
+                icon={Users}
+                meta={data.summary.length > 0 ? `${data.summary.length} 家` : undefined}
+                contentPadding="none"
+              >
+                {data.summary.length === 0 ? (
+                  <View className="px-4 py-2">
                     <EmptyState title="暂无客户账务" />
-                  ) : (
-                    data.summary.map((s, index) => (
-                      <React.Fragment key={s.party}>
-                        {index > 0 ? <Separator /> : null}
-                        <CustomerSummaryRow
-                          summary={s}
-                          onPress={() => openCustomerDetail(s.party)}
-                        />
-                      </React.Fragment>
-                    ))
-                  )}
-                </View>
-              </View>
+                  </View>
+                ) : (
+                  data.summary.map((s, index) => (
+                    <React.Fragment key={s.party}>
+                      {index > 0 ? <Separator /> : null}
+                      <RecordRow
+                        title={s.name}
+                        alertBadge={s.overdue > 0 ? { label: '有逾期', tone: 'danger' } : undefined}
+                        primaryValue={`待付 ${money(s.open)}`}
+                        primaryValueTone={s.open > 0 ? 'brand' : 'default'}
+                        meta={`${s.count} 车 · ${tons(s.kg)} · 待确认 ${money(s.pending)} · 已结清 ${money(s.paid)}`}
+                        onPress={() => openCustomerDetail(s.party)}
+                      />
+                    </React.Fragment>
+                  ))
+                )}
+              </SectionCard>
             </View>
           ) : (
             <View className="gap-3">
               <SegmentedControl
                 scrollable
+                variant="surface"
                 size="sm"
                 value={ticketFilter}
                 onChange={(v) => {
@@ -270,17 +324,14 @@ export default function SettlementScreen() {
               />
 
               {slicedTickets.length === 0 ? (
-                <View className="overflow-hidden rounded-2xl border border-border bg-surface px-4">
+                <SectionCard>
                   <EmptyState title="暂无磅单" />
-                </View>
+                </SectionCard>
               ) : singleCustomer ? (
                 <View className="gap-3">
                   {customerMonths.map((month) => (
-                    <View
-                      key={month.month}
-                      className="overflow-hidden rounded-2xl border border-border bg-surface"
-                    >
-                      <View className="flex-row flex-wrap items-center justify-between gap-2 bg-surface-secondary px-4 py-2.5">
+                    <SectionCard key={month.month} contentPadding="none">
+                      <View className="flex-row flex-wrap items-center justify-between gap-2 bg-surface-secondary/70 px-4 py-2.5">
                         <Text variant="body-sm" className="font-semibold">
                           {month.label}
                         </Text>
@@ -294,7 +345,7 @@ export default function SettlementScreen() {
                         <React.Fragment key={day.day}>
                           {dayIndex > 0 ? <Separator /> : null}
                           <View className="px-4 pb-2">
-                            <View className="my-3 flex-row flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-subtle px-3 py-2.5">
+                            <View className="my-3 flex-row flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-subtle px-3 py-2">
                               <Text variant="body-sm" tone="brand" tabular className="font-semibold">
                                 {monthDayLabel(day.day)}
                               </Text>
@@ -307,15 +358,15 @@ export default function SettlementScreen() {
                           </View>
                         </React.Fragment>
                       ))}
-                    </View>
+                    </SectionCard>
                   ))}
                 </View>
               ) : (
-                <View className="overflow-hidden rounded-2xl border border-border bg-surface px-4">
+                <SectionCard contentPadding="none">
                   {groupedTickets.map((month, monthIndex) => (
                     <View key={month.month}>
                       {monthIndex > 0 ? <Separator /> : null}
-                      <View className="-mx-4 flex-row flex-wrap items-center justify-between gap-2 bg-surface-secondary px-4 py-2.5">
+                      <View className="flex-row flex-wrap items-center justify-between gap-2 bg-surface-secondary/70 px-4 py-2.5">
                         <Text variant="body-sm" className="font-semibold">
                           {month.label}
                         </Text>
@@ -325,48 +376,51 @@ export default function SettlementScreen() {
                         </Text>
                       </View>
 
-                      {month.parties.map((customer, customerIndex) => (
-                        <View key={customer.party}>
-                          {customerIndex > 0 ? <Separator /> : null}
-                          <View className="flex-row flex-wrap items-center justify-between gap-2 py-3">
-                            <Text variant="body-strong" numberOfLines={1} className="flex-1">
-                              {customer.name}
-                            </Text>
-                            <Text variant="caption" tone="secondary" tabular>
-                              {customer.count} 车 · {tons(customer.totalKg)}
-                              {customer.totalAmount > 0
-                                ? ` · ${money(customer.totalAmount)}`
-                                : ''}
-                            </Text>
-                          </View>
-
-                          {customer.batches.map((batch, batchIndex) => (
-                            <View key={`${batch.day}/${batch.cents}`}>
-                              {batchIndex > 0 ? <Separator /> : null}
-                              <View className="flex-row flex-wrap items-center justify-between gap-2 py-2">
-                                <Text variant="caption" tone="secondary" className="font-medium">
-                                  {shortMonthDay(batch.day)} ·{' '}
-                                  {batch.cents ? `${money(batch.cents)}/吨` : '待定价'}
-                                </Text>
-                                <Text variant="caption" tone="secondary" tabular>
-                                  {batch.tickets.length} 车 · {tons(batch.totalKg)}
-                                  {batch.cents ? ` · ${money(batch.totalAmount)}` : ''}
-                                </Text>
-                              </View>
-                              {batch.tickets.map((t, rowIndex) => renderTicket(t, rowIndex))}
+                      <View className="px-4">
+                        {month.parties.map((customer, customerIndex) => (
+                          <View key={customer.party}>
+                            {customerIndex > 0 ? <Separator /> : null}
+                            <View className="flex-row flex-wrap items-center justify-between gap-2 py-3">
+                              <Text variant="body-strong" numberOfLines={1} className="flex-1">
+                                {customer.name}
+                              </Text>
+                              <Text variant="caption" tone="secondary" tabular>
+                                {customer.count} 车 · {tons(customer.totalKg)}
+                                {customer.totalAmount > 0
+                                  ? ` · ${money(customer.totalAmount)}`
+                                  : ''}
+                              </Text>
                             </View>
-                          ))}
-                        </View>
-                      ))}
+
+                            {customer.batches.map((batch, batchIndex) => (
+                              <View key={`${batch.day}/${batch.cents}`}>
+                                {batchIndex > 0 ? <Separator /> : null}
+                                <View className="flex-row flex-wrap items-center justify-between gap-2 py-2">
+                                  <Text variant="caption" tone="secondary" tabular className="font-medium">
+                                    {shortMonthDay(batch.day)} ·{' '}
+                                    {batch.cents ? `${money(batch.cents)}/吨` : '待定价'}
+                                  </Text>
+                                  <Text variant="caption" tone="secondary" tabular>
+                                    {batch.tickets.length} 车 · {tons(batch.totalKg)}
+                                    {batch.cents ? ` · ${money(batch.totalAmount)}` : ''}
+                                  </Text>
+                                </View>
+                                {batch.tickets.map((t, rowIndex) => renderTicket(t, rowIndex))}
+                              </View>
+                            ))}
+                          </View>
+                        ))}
+                      </View>
                     </View>
                   ))}
-                </View>
+                </SectionCard>
               )}
 
               {filteredTickets.length > ticketLimit ? (
                 <Button
                   label="加载更多"
-                  variant="secondary"
+                  variant="tonal"
+                  className="rounded-full"
                   onPress={() => setTicketLimit((prev) => prev + 30)}
                 />
               ) : null}

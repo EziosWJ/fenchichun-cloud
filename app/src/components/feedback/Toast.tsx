@@ -12,18 +12,11 @@ import {
   type ToastTone,
 } from './toastStore';
 
-const TONE_CONTAINER: Record<ToastTone, string> = {
-  success: 'border-success-border bg-success-subtle',
-  info: 'border-info-border bg-info-subtle',
-  warning: 'border-warning-border bg-warning-subtle',
-  error: 'border-danger-border bg-danger-subtle',
-};
-
-const TONE_TITLE: Record<ToastTone, 'success' | 'info' | 'warning' | 'danger'> = {
-  success: 'success',
-  info: 'info',
-  warning: 'warning',
-  error: 'danger',
+const TONE_ICON_BG: Record<ToastTone, string> = {
+  success: 'bg-success-subtle',
+  info: 'bg-info-subtle',
+  warning: 'bg-warning-subtle',
+  error: 'bg-danger-subtle',
 };
 
 export function useToast() {
@@ -40,18 +33,18 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const renderIcon = (tone: ToastTone) => {
     switch (tone) {
       case 'success':
-        return <CheckCircle2 size={18} color={colors.successForeground} />;
+        return <CheckCircle2 size={17} color={colors.successForeground} />;
       case 'warning':
-        return <AlertTriangle size={18} color={colors.warningForeground} />;
+        return <AlertTriangle size={17} color={colors.warningForeground} />;
       case 'error':
-        return <XCircle size={18} color={colors.dangerForeground} />;
+        return <XCircle size={17} color={colors.dangerForeground} />;
       default:
-        return <Info size={18} color={colors.infoForeground} />;
+        return <Info size={17} color={colors.infoForeground} />;
     }
   };
 
   return (
-    <View className="flex-1">
+    <View className="flex-1" style={{ flex: 1 }}>
       {children}
       {items.length > 0 ? (
         <View
@@ -65,18 +58,18 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 key={item.id}
                 onPress={() => dismissToast(item.id)}
                 accessibilityRole="alert"
-                className={cn(
-                  'flex-row items-start gap-2.5 rounded-xl border px-3.5 py-3 shadow-sm',
-                  TONE_CONTAINER[item.tone],
-                )}
+                className="flex-row items-center gap-3 rounded-2xl bg-surface-elevated px-3.5 py-3 shadow-md dark:border dark:border-border/60"
               >
-                <View className="mt-0.5">{renderIcon(item.tone)}</View>
+                <View
+                  className={cn(
+                    'h-8 w-8 items-center justify-center rounded-full',
+                    TONE_ICON_BG[item.tone],
+                  )}
+                >
+                  {renderIcon(item.tone)}
+                </View>
                 <View className="flex-1">
-                  <Text
-                    variant="body-sm"
-                    tone={TONE_TITLE[item.tone]}
-                    className="font-semibold"
-                  >
+                  <Text variant="body-sm" className="font-semibold">
                     {item.title}
                   </Text>
                   {item.message ? (
@@ -90,7 +83,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="关闭提示"
-                  className="p-0.5"
+                  className="p-1"
                 >
                   <X size={15} color={colors.foregroundTertiary} />
                 </Pressable>

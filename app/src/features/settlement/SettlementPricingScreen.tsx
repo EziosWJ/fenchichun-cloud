@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { Text } from '@/components/ui';
 import { PageHeader, ScreenScaffold } from '@/components/shared';
 import { safeBack } from '@/components/navigation';
-import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, OfflineBanner } from '@/components/feedback';
 import { PricingView } from './PricingView';
 import { useEmployeeSettlement } from './useEmployeeSettlement';
 
@@ -14,21 +14,28 @@ export default function SettlementPricingScreen() {
 
   return (
     <ScreenScaffold
+      branded
       scroll
-      refreshing={q.isFetching}
+      refreshing={q.isFetching && !q.isPending}
       onRefresh={() => void q.refetch()}
-      contentClassName="gap-3"
+      header={
+        <PageHeader
+          variant="sticky"
+          tone="navy"
+          title="酒糟定价"
+          onBack={() => safeBack(router)}
+        />
+      }
+      banner={isOffline ? <OfflineBanner message="当前离线，联网后才能修改单价" /> : null}
+      contentClassName="gap-3 pt-3"
     >
-      <PageHeader title="酒糟定价" onBack={() => safeBack(router)} />
-
-      {isOffline ? <OfflineBanner message="当前离线，联网后才能修改单价" /> : null}
       {q.error ? <ErrorState message={q.error.message} onRetry={() => void q.refetch()} /> : null}
-      {q.isPending ? <LoadingState /> : null}
+      {q.isPending ? <ListSkeleton count={4} showIcon={false} /> : null}
 
       {data ? (
         <>
           {!data.start ? (
-            <View className="rounded-xl border border-warning-border bg-warning-subtle px-3.5 py-2.5">
+            <View className="rounded-2xl bg-warning-subtle px-4 py-3">
               <Text variant="body-sm" tone="warning">
                 财务尚未启用结算
               </Text>

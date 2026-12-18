@@ -65,7 +65,7 @@ export function SummaryCard({
   );
 
   return (
-    <View className="gap-3 rounded-2xl border border-border bg-surface p-4">
+    <View className="gap-3 rounded-2xl bg-surface p-4 shadow-sm dark:border dark:border-border/60 dark:shadow-none">
       <View className="gap-1">
         {title ? (
           <Text variant="body-strong" className="mb-0.5">
@@ -90,12 +90,12 @@ export function SummaryCard({
           <Pressable
             accessibilityRole="button"
             onPress={onPressOverdue}
-            className="flex-row items-center justify-between gap-2 rounded-xl border border-danger-border bg-danger-subtle px-3 py-2.5 active:opacity-80"
+            className="flex-row items-center justify-between gap-2 rounded-xl bg-danger-subtle px-3 py-2.5 active:opacity-80"
           >
             {overdueContent}
           </Pressable>
         ) : (
-          <View className="flex-row items-center justify-between gap-2 rounded-xl border border-danger-border bg-danger-subtle px-3 py-2.5">
+          <View className="flex-row items-center justify-between gap-2 rounded-xl bg-danger-subtle px-3 py-2.5">
             {overdueContent}
           </View>
         )

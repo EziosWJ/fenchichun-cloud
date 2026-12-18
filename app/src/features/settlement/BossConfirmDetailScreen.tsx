@@ -1,10 +1,22 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react-native';
+import { AlertTriangle, CheckCircle2, FileText, ReceiptText } from 'lucide-react-native';
 import { useThemeColors } from '@/design-system';
 import { Button, Input, Text } from '@/components/ui';
-import { BottomSheetModal, PageHeader, ScreenScaffold, StatusBadge } from '@/components/shared';
+import {
+  BottomSheetModal,
+  DetailHero,
+  FloatingActionDock,
+  KeyValueGroup,
+  PageHeader,
+  ScreenScaffold,
+  SectionCard,
+  StatusBadge,
+  StepDots,
+  type KeyValueItem,
+  type StepDotItem,
+} from '@/components/shared';
 import { safeBack } from '@/components/navigation';
 import {
   ConfirmDialog,
@@ -27,7 +39,6 @@ import {
 } from './format';
 import { RemoteProofGallery } from './ProofGallery';
 import { SettlementBreakdown } from './SettlementBreakdown';
-import { StepProgressBar } from './StepProgressBar';
 import { useEmployeeSettlement } from './useEmployeeSettlement';
 import type { Ticket } from './types';
 
@@ -67,64 +78,101 @@ export default function BossConfirmDetailScreen() {
   const createdClock = payment ? beijingClockOf(payment.createdAt) : '';
   const confirmedDate = payment?.confirmedAt ? beijingDateOf(payment.confirmedAt) : '';
   const confirmedClock = payment?.confirmedAt ? beijingClockOf(payment.confirmedAt) : '';
+  const createdText = createdDate ? `${createdDate}${createdClock ? ` ${createdClock}` : ''}` : '';
+  const confirmedText = confirmedDate
+    ? `${confirmedDate}${confirmedClock ? ` ${confirmedClock}` : ''}`
+    : '';
 
   const canAct = Boolean(data?.access.confirm && payment?.state === 'submitted');
   const trimmedReason = reason.trim();
   const reasonLength = Array.from(trimmedReason).length;
   const reasonTooLong = reasonLength > MAX_REMARK_LENGTH;
 
-  const stepState = payment
-    ? payment.state === 'paid'
-      ? { currentStep: 2, completed: true, rejected: false }
+  const stepDots: StepDotItem[] = !payment
+    ? []
+    : payment.state === 'paid'
+      ? [
+          { label: '客户提交', state: 'done' },
+          { label: '收款确认', state: 'done' },
+          { label: '财务记账', state: 'done' },
+        ]
       : payment.state === 'confirmed'
-        ? { currentStep: 2, completed: false, rejected: false }
+        ? [
+            { label: '客户提交', state: 'done' },
+            { label: '收款确认', state: 'done' },
+            { label: '财务记账', state: 'pending' },
+          ]
         : payment.state === 'returned' || payment.state === 'withdrawn'
-          ? { currentStep: 1, completed: false, rejected: true }
-          : { currentStep: 1, completed: false, rejected: false }
-    : null;
+          ? [
+              { label: '客户提交', state: 'done' },
+              { label: payment.state === 'returned' ? '已退回' : '已撤回', state: 'danger' },
+              { label: '财务记账', state: 'pending' },
+            ]
+          : [
+              { label: '客户提交', state: 'done' },
+              { label: '收款确认', state: 'pending' },
+              { label: '财务记账', state: 'pending' },
+            ];
+
+  const infoItems: KeyValueItem[] = !payment
+    ? []
+    : [
+        { label: '客户名称', value: payment.name },
+        { label: '提交时间', value: createdText || '—', tabular: true },
+        { label: '客户备注', value: payment.remark?.trim() || undefined, hideIfEmpty: true },
+        { label: '确认人', value: payment.confirmedByName || undefined, hideIfEmpty: true },
+        { label: '确认时间', value: confirmedText || undefined, tabular: true, hideIfEmpty: true },
+        {
+          label: '退回原因',
+          value: payment.reason || undefined,
+          tone: 'danger',
+          hideIfEmpty: true,
+        },
+      ];
+
+  const showHero = Boolean(data?.access.confirm && payment && !q.isPending && !q.error);
 
   return (
     <ScreenScaffold
+      branded={showHero}
       scroll
+      footerStyle="dock"
       refreshing={q.isFetching}
       onRefresh={() => void q.refetch()}
-      contentClassName="gap-3"
+      header={
+        <PageHeader
+          variant="sticky"
+          tone={showHero ? 'navy' : 'default'}
+          bordered={showHero}
+          title="收款确认"
+          onBack={handleBack}
+        />
+      }
       footer={
         canAct && payment ? (
-          <View className="gap-2">
-            {payment.changed ? (
-              <Text variant="caption" tone="danger">
-                磅单已变化，请核对后退回
-              </Text>
-            ) : null}
-            <View className="flex-row gap-3">
-              <Button
-                variant="outline"
-                size="lg"
-                label="退回"
-                className="flex-1"
-                disabled={disabled}
-                onPress={() => {
-                  setReason('');
-                  setReturnOpen(true);
-                }}
-              />
-              <Button
-                size="lg"
-                label="确认收款"
-                className="flex-1"
-                loading={mutation.isPending}
-                disabled={disabled || payment.changed}
-                onPress={() => setConfirmOpen(true)}
-              />
-            </View>
-          </View>
+          <FloatingActionDock
+            hint={payment.changed ? '磅单已变化，请核对后退回' : undefined}
+            secondary={{
+              label: '退回',
+              destructive: true,
+              disabled,
+              onPress: () => {
+                setReason('');
+                setReturnOpen(true);
+              },
+            }}
+            primary={{
+              label: '确认收款',
+              icon: 'check',
+              loading: mutation.isPending,
+              disabled: disabled || payment.changed,
+              onPress: () => setConfirmOpen(true),
+            }}
+          />
         ) : undefined
       }
+      banner={isOffline ? <OfflineBanner message="当前离线，联网后才能确认收款或退回" /> : null}
     >
-      <PageHeader title="收款确认" onBack={handleBack} />
-
-      {isOffline ? <OfflineBanner message="当前离线，联网后才能确认收款或退回" /> : null}
       {q.error ? <ErrorState message={q.error.message} onRetry={() => void q.refetch()} /> : null}
       {q.isPending ? <LoadingState /> : null}
 
@@ -138,100 +186,84 @@ export default function BossConfirmDetailScreen() {
         />
       ) : null}
 
-      {data?.access.confirm && payment && stepState ? (
+      {showHero && payment ? (
         <>
-          <StepProgressBar
-            steps={['客户提交', '收款确认', '财务记账']}
-            currentStep={stepState.currentStep}
-            completed={stepState.completed}
-            rejected={stepState.rejected}
+          <DetailHero
+            eyebrow={createdText ? `提交于 ${createdText}` : undefined}
+            title={payment.name}
+            primaryLabel="收款金额"
+            primaryValue={money(totalAmount)}
+            statusSlot={
+              <>
+                <StatusBadge
+                  variant="frosted"
+                  label={paymentStatusLabel(payment)}
+                  tone={statusTone(payment.state)}
+                />
+                {payment.changed ? (
+                  <StatusBadge variant="frosted" label="磅单已变化" tone="danger" />
+                ) : null}
+              </>
+            }
+            alertText={payment.changed ? '磅单已变化，请核对后退回' : undefined}
+            metrics={[
+              { label: '总重量', value: tons(totalKg) },
+              { label: '关联车次', value: `${payment.lines.length} 车` },
+              { label: '付款凭证', value: `${proofIds.length} 张` },
+            ]}
           />
 
-          <View className="gap-2 border-y border-border bg-surface px-4 py-4">
-            <View className="flex-row items-center justify-between gap-2">
-              <Text variant="title-sm" className="flex-1" numberOfLines={1}>
-                {payment.name}
-              </Text>
-              <StatusBadge
-                label={paymentStatusLabel(payment)}
-                tone={statusTone(payment.state)}
+          <View className="-mt-4 gap-3">
+            <SectionCard>
+              <StepDots items={stepDots} />
+            </SectionCard>
+
+            {payment.changed ? (
+              <View className="flex-row items-center gap-2 rounded-2xl bg-danger-subtle px-4 py-3">
+                <AlertTriangle size={16} color={c.dangerForeground} />
+                <Text variant="body-sm" tone="danger" className="flex-1">
+                  磅单已变化，请核对后退回
+                </Text>
+              </View>
+            ) : null}
+
+            {(payment.state === 'confirmed' || payment.state === 'paid') &&
+            (confirmedText || payment.confirmedByName) ? (
+              <View className="flex-row items-center gap-2 rounded-2xl bg-success-subtle px-4 py-3">
+                <CheckCircle2 size={16} color={c.successForeground} />
+                <Text variant="body-sm" tone="success" tabular className="flex-1">
+                  {[
+                    '收款已确认',
+                    payment.confirmedByName ? `确认人 ${payment.confirmedByName}` : '',
+                    confirmedText,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              </View>
+            ) : null}
+
+            <SectionCard title="付款信息" icon={FileText}>
+              <KeyValueGroup divided items={infoItems} />
+            </SectionCard>
+
+            <SectionCard>
+              <RemoteProofGallery proofIds={proofIds} title="付款凭证" />
+            </SectionCard>
+
+            <SectionCard
+              title="关联磅单"
+              icon={ReceiptText}
+              meta={`${payment.lines.length} 车`}
+            >
+              <SettlementBreakdown
+                rows={payment.lines}
+                title=""
+                flat
+                collapsible={false}
+                onPressTicket={setPreviewTicket}
               />
-            </View>
-            <View className="flex-row flex-wrap items-end justify-between gap-x-3 gap-y-1">
-              <Text variant="display" tabular>
-                {money(totalAmount)}
-              </Text>
-              <Text variant="title" tabular>
-                {tons(totalKg)}
-              </Text>
-            </View>
-            <Text variant="caption" tone="secondary" tabular>
-              {[
-                `${payment.lines.length} 车`,
-                createdDate ? `提交时间 ${createdDate}${createdClock ? ` ${createdClock}` : ''}` : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </Text>
-          </View>
-
-          {payment.changed ? (
-            <View className="flex-row items-center gap-2 border-y border-danger-border bg-danger-subtle px-4 py-3">
-              <AlertTriangle size={16} color={c.dangerForeground} />
-              <Text variant="body-sm" tone="danger" className="flex-1">
-                磅单已变化，请核对后退回
-              </Text>
-            </View>
-          ) : null}
-
-          {(payment.state === 'confirmed' || payment.state === 'paid') &&
-          (confirmedDate || payment.confirmedByName) ? (
-            <View className="flex-row items-center gap-2 border-y border-success-border bg-success-subtle px-4 py-3">
-              <CheckCircle2 size={16} color={c.successForeground} />
-              <Text variant="body-sm" tone="success" tabular className="flex-1">
-                {[
-                  '收款已确认',
-                  payment.confirmedByName ? `确认人 ${payment.confirmedByName}` : '',
-                  confirmedDate ? `${confirmedDate}${confirmedClock ? ` ${confirmedClock}` : ''}` : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </Text>
-            </View>
-          ) : null}
-
-          {payment.reason ? (
-            <View className="gap-1 border-y border-warning-border bg-warning-subtle px-4 py-3">
-              <Text variant="caption" tone="warning">
-                退回原因
-              </Text>
-              <Text variant="body-sm" tone="warning">
-                {payment.reason}
-              </Text>
-            </View>
-          ) : null}
-
-          {payment.remark?.trim() ? (
-            <View className="gap-1 border-y border-border bg-surface px-4 py-3.5">
-              <Text variant="caption" tone="secondary">
-                客户备注
-              </Text>
-              <Text variant="body-sm">{payment.remark.trim()}</Text>
-            </View>
-          ) : null}
-
-          <View className="border-y border-border bg-surface px-4 py-4">
-            <RemoteProofGallery proofIds={proofIds} title="付款凭证" />
-          </View>
-
-          <View className="border-y border-border bg-surface px-4 py-3.5">
-            <SettlementBreakdown
-              rows={payment.lines}
-              title={`关联磅单 · ${payment.lines.length} 车`}
-              flat
-              collapsible={false}
-              onPressTicket={setPreviewTicket}
-            />
+            </SectionCard>
           </View>
         </>
       ) : null}
@@ -260,12 +292,12 @@ export default function BossConfirmDetailScreen() {
               }
             }}
             footer={
-              <View className="flex-row gap-3 pb-1">
+              <View className="flex-row gap-3">
                 <Button
-                  variant="secondary"
-                  size="lg"
+                  variant="tonal"
+                  size="sm"
                   label="取消"
-                  className="flex-1"
+                  className="flex-1 rounded-full"
                   disabled={mutation.isPending}
                   onPress={() => {
                     setReturnOpen(false);
@@ -274,9 +306,9 @@ export default function BossConfirmDetailScreen() {
                 />
                 <Button
                   variant="destructive"
-                  size="lg"
+                  size="sm"
                   label="确认退回"
-                  className="flex-1"
+                  className="flex-[1.5] rounded-full"
                   loading={mutation.isPending}
                   disabled={disabled || !trimmedReason || reasonTooLong}
                   onPress={() => {

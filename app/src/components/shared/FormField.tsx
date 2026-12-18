@@ -1,5 +1,5 @@
 import React from 'react';
-import { View } from 'react-native';
+import { View, type LayoutChangeEvent } from 'react-native';
 import { cn, Text } from '@/components/ui';
 
 export interface FormFieldProps {
@@ -7,6 +7,7 @@ export interface FormFieldProps {
   required?: boolean;
   description?: string;
   error?: string;
+  onLayout?: (event: LayoutChangeEvent) => void;
   children: React.ReactNode;
   className?: string;
 }
@@ -16,11 +17,12 @@ export function FormField({
   required = false,
   description,
   error,
+  onLayout,
   children,
   className,
 }: FormFieldProps) {
   return (
-    <View className={cn('gap-1.5', className)}>
+    <View onLayout={onLayout} className={cn('gap-1.5', className)}>
       <View className="flex-row items-center gap-1">
         <Text variant="body-sm" className="font-medium">
           {label}

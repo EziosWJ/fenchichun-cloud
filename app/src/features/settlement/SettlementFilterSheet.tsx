@@ -172,11 +172,12 @@ function FilterSheetContent({
       title={title}
       onClose={onClose}
       footer={
-        <View className="flex-row gap-2 pb-1">
+        <View className="flex-row gap-3">
           <Button
             label="清空"
-            variant="secondary"
-            className="flex-1"
+            variant="tonal"
+            size="sm"
+            className="flex-1 rounded-full"
             onPress={() => {
               onApply({ party: '', from: '', to: '' });
               onClose();
@@ -184,7 +185,8 @@ function FilterSheetContent({
           />
           <Button
             label="应用"
-            className="flex-1"
+            size="sm"
+            className="flex-[1.5] rounded-full"
             onPress={() => {
               onApply(draft);
               onClose();
@@ -224,10 +226,10 @@ function FilterSheetContent({
                   accessibilityState={{ selected }}
                   onPress={() => setDraft((prev) => ({ ...prev, from: opt.from, to: opt.to }))}
                   className={cn(
-                    'min-h-[40px] items-center justify-center rounded-full border px-4',
+                    'min-h-[40px] items-center justify-center rounded-full px-4',
                     selected
-                      ? 'border-brand-text/40 bg-brand-subtle'
-                      : 'border-border bg-surface active:bg-surface-secondary',
+                      ? 'bg-brand-subtle'
+                      : 'bg-surface-secondary active:opacity-80',
                   )}
                 >
                   <Text

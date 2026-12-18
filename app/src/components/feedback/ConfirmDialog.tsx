@@ -49,30 +49,32 @@ export function ConfirmDialog({
       >
         <Pressable
           onPress={(e) => e.stopPropagation()}
-          className="w-full max-w-form rounded-2xl border border-border bg-surface-elevated p-5"
+          className="w-full max-w-form rounded-3xl bg-surface-elevated p-6 shadow-xl dark:border dark:border-border/60"
         >
           <View className="flex-row items-start gap-3">
             {destructive ? (
-              <View className="mt-0.5 rounded-full bg-danger-subtle p-2">
+              <View className="mt-0.5 h-10 w-10 items-center justify-center rounded-full bg-danger-subtle">
                 <AlertTriangle size={20} color={colors.dangerForeground} />
               </View>
             ) : null}
             <View className="flex-1">
-              <Text variant="title-sm">{title}</Text>
-              <Text variant="body-sm" tone="secondary" className="mt-2">
+              <Text variant="title-sm" className="font-semibold">
+                {title}
+              </Text>
+              <Text variant="body-sm" tone="secondary" className="mt-2 leading-5">
                 {description}
               </Text>
             </View>
           </View>
 
-          <View className="mt-5 flex-row justify-end gap-3">
+          <View className="mt-6 flex-row gap-3">
             <Button
               label={cancelLabel}
-              variant="secondary"
+              variant="tonal"
               size="sm"
               disabled={loading}
               onPress={onCancel}
-              className="min-w-[88px]"
+              className="flex-1 rounded-full"
             />
             <Button
               label={confirmLabel}
@@ -80,7 +82,7 @@ export function ConfirmDialog({
               size="sm"
               loading={loading}
               onPress={onConfirm}
-              className="min-w-[88px]"
+              className="flex-1 rounded-full"
             />
           </View>
         </Pressable>

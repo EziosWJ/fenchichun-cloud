@@ -1,10 +1,19 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { Bell, Mail, ShieldCheck, ReceiptText } from 'lucide-react-native';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Text, SegmentedControl } from '@/components/ui';
-import { ScreenScaffold, PageHeader, BottomSheetModal } from '@/components/shared';
+import { Bell, CheckCheck, Mail, ReceiptText, ShieldCheck } from 'lucide-react-native';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Button, SegmentedControl, Text } from '@/components/ui';
+import {
+  BottomSheetModal,
+  FilterBar,
+  GroupedList,
+  PageHeader,
+  RecordRow,
+  ScreenScaffold,
+  type FilterChipOption,
+  type OverflowAction,
+} from '@/components/shared';
 import { safeBack } from '@/components/navigation';
 import { ActionRow } from '@/components/shared/ActionRow';
 import { ErrorState, LoadingState, OfflineBanner, toast } from '@/components/feedback';
@@ -27,11 +36,31 @@ interface Message {
   isRead: boolean;
   target?: string;
 }
+
 interface Inbox {
   records: Message[];
   unreadCount: number;
   total: number;
 }
+
+type MessageCategory = '' | 'business' | 'notice' | 'system';
+
+const PAGE_SIZE = 20;
+
+const CATEGORY_TABS: readonly FilterChipOption<MessageCategory>[] = [
+  { value: '', label: '全部' },
+  { value: 'business', label: '业务' },
+  { value: 'notice', label: '公告' },
+  { value: 'system', label: '系统' },
+];
+
+function formatCategoryLabel(category: string): string | undefined {
+  if (category === 'business') return '业务消息';
+  if (category === 'notice') return '通知公告';
+  if (category === 'system') return '系统消息';
+  return undefined;
+}
+
 function useInbox(pageSize = 3, page = 1, category = '', unread = false) {
   const { sessionVersion, user } = useAuthStore();
   const customer = user?.appIdentity === 'customer';
@@ -47,6 +76,7 @@ function useInbox(pageSize = 3, page = 1, category = '', unread = false) {
   });
   return { query, customer, path };
 }
+
 export function MessageBell({ color }: { color?: string }) {
   const router = useRouter();
   const c = useThemeColors();
@@ -70,6 +100,7 @@ export function MessageBell({ color }: { color?: string }) {
     </Pressable>
   );
 }
+
 function Rows({ list, open }: { list: Message[]; open: (m: Message) => void }) {
   const c = useThemeColors();
   return list.length ? (
@@ -92,6 +123,7 @@ function Rows({ list, open }: { list: Message[]; open: (m: Message) => void }) {
     </Text>
   );
 }
+
 export function CustomerActivity() {
   const router = useRouter();
   const { query: q } = useInbox();
@@ -117,27 +149,50 @@ export function CustomerActivity() {
 
 export function Messages() {
   const router = useRouter();
+  const colors = useThemeColors();
   const { open } = useLocalSearchParams<{ open?: string }>();
   const client = useQueryClient();
   const { user, sessionVersion, refreshContext } = useAuthStore();
   const { isOffline } = useNetworkStatus();
-  const [category, select] = useState('');
-  const [unread, toggle] = useState(false);
-  const [page, turn] = useState(1);
+  const [category, setCategory] = useState<MessageCategory>('');
+  const [unread, setUnread] = useState(false);
   const [detail, show] = useState<Message>();
-  const { query: q, path, customer } = useInbox(20, page, category, unread);
+
+  const customer = user?.appIdentity === 'customer';
+  const path = customer ? '/grain-settlement/messages' : '/app/messages';
+
+  const query = useInfiniteQuery({
+    queryKey: ['messages', sessionVersion, user?.customerParty, 'list', category, unread],
+    initialPageParam: 1,
+    enabled: !!user,
+    queryFn: ({ pageParam }) =>
+      get<Inbox>(path, { pageSize: PAGE_SIZE, page: pageParam, category, unread }),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.records.length, 0);
+      return loaded < lastPage.total ? allPages.length + 1 : undefined;
+    },
+    refetchOnReconnect: 'always',
+    refetchOnWindowFocus: 'always',
+    retry: false,
+    staleTime: 15000,
+  });
+
   const read = useMutation({
     mutationFn: (m?: Pick<Message, 'source' | 'id'>) =>
       m
         ? post<Message>(path + '/' + m.source + '/' + m.id + '/read', {}, { idempotencyKey: true })
         : post<void>(path + '/read-all', {}, { idempotencyKey: true }).then(() => undefined),
     onSuccess: (m) => {
-      if (m) show(m);
-      else turn(1);
+      if (m) {
+        show(m);
+      } else {
+        toast.success('已全部标为已读');
+      }
     },
     onError: (e) => toast.error(e.message),
     onSettled: () => client.invalidateQueries({ queryKey: ['messages', sessionVersion] }),
   });
+
   const initial = React.useRef(open);
   const mutate = read.mutate;
   React.useEffect(() => {
@@ -147,6 +202,7 @@ export function Messages() {
       if (id > 0) mutate({ source: 'settlement', id });
     }
   }, [customer, mutate, isOffline]);
+
   const follow = useMutation({
     mutationFn: async (target: string) => {
       const match = /^(ticket|payment)\/([1-9]\d*)$/.exec(target);
@@ -155,7 +211,9 @@ export function Messages() {
         if (
           data.access.customer &&
           data.access.party === user?.customerParty &&
-          (match[1] === 'ticket' ? data.tickets : data.payments)?.some((t) => t.id === Number(match[2]))
+          (match[1] === 'ticket' ? data.tickets : data.payments)?.some(
+            (t) => t.id === Number(match[2]),
+          )
         )
           return (
             (match[1] === 'payment'
@@ -184,86 +242,158 @@ export function Messages() {
     onError: (e) => {
       show(undefined);
       toast.warning(e.message);
-      if (!isOffline && useAuthStore.getState().sessionVersion === sessionVersion) void refreshContext();
+      if (!isOffline && useAuthStore.getState().sessionVersion === sessionVersion) {
+        void refreshContext();
+      }
     },
   });
-  const tabs = [
-    { value: '', label: '全部' },
-    { value: 'business', label: '业务消息' },
-    { value: 'notice', label: '通知公告' },
-    { value: 'system', label: '系统消息' },
-  ];
-  return (
-    <ScreenScaffold
-      scroll
-      onRefresh={() => void q.refetch()}
-      refreshing={q.isRefetching}
-      contentClassName="gap-2"
-    >
-      <PageHeader
-        title="消息中心"
-        onBack={() => safeBack(router)}
-        rightSlot={
-          <Button
-            variant="ghost"
-            disabled={!q.data?.unreadCount || isOffline || read.isPending}
-            label="全部已读"
-            onPress={() => mutate(undefined)}
-          />
-        }
-      />
-      {isOffline ? <OfflineBanner message="离线，联网后可查看详情" /> : null}
-      {!customer ? (
-        <SegmentedControl
-          scrollable
-          value={category}
-          options={tabs}
-          onChange={(v) => {
-            select(v);
-            turn(1);
-          }}
-        />
-      ) : null}
-      <Button
-        label={unread ? '显示全部' : '仅看未读'}
-        variant="ghost"
+
+  const items = useMemo(
+    () => query.data?.pages.flatMap((page) => page.records) ?? [],
+    [query.data],
+  );
+  const total = query.data?.pages[0]?.total ?? 0;
+  const unreadCount = query.data?.pages[0]?.unreadCount ?? 0;
+
+  const overflowActions = useMemo<OverflowAction[]>(
+    () => [
+      {
+        key: 'read-all',
+        label: '全部标为已读',
+        icon: CheckCheck,
+        disabled: !unreadCount || isOffline || read.isPending,
+        onPress: () => mutate(undefined),
+      },
+    ],
+    [unreadCount, isOffline, read.isPending, mutate],
+  );
+
+  const readScopeOptions = useMemo(
+    () => [
+      { value: 'all' as const, label: '全部消息' },
+      {
+        value: 'unread' as const,
+        label: '仅看未读',
+        badge: unreadCount > 0 ? (unreadCount > 99 ? '99+' : unreadCount) : undefined,
+      },
+    ],
+    [unreadCount],
+  );
+
+  const renderMessageRow = ({ item: m }: { item: Message }) => {
+    const icon =
+      m.category === 'business' ? ReceiptText : m.category === 'system' ? ShieldCheck : Mail;
+    const iconColor =
+      m.category === 'business'
+        ? colors.moduleSite
+        : m.category === 'system'
+          ? colors.moduleStats
+          : colors.moduleFinance;
+
+    return (
+      <RecordRow
+        icon={icon}
+        iconColor={iconColor}
+        title={m.title}
+        badge={!m.isRead ? { label: '未读', tone: 'danger' } : undefined}
+        subtitle={m.content}
+        meta={!customer ? formatCategoryLabel(m.category) : undefined}
+        metaRight={fmtDateTime(m.publishedAt)}
         onPress={() => {
-          toggle(!unread);
-          turn(1);
+          if (!read.isPending && !isOffline) mutate(m);
         }}
       />
-      {q.error ? (
-        <ErrorState message={q.error.message} onRetry={() => void q.refetch()} />
-      ) : q.data ? (
-        <View className="bg-surface rounded-2xl px-4">
-          <Rows
-            list={q.data.records}
-            open={(m) => {
-              if (!read.isPending && !isOffline) mutate(m);
-            }}
+    );
+  };
+
+  return (
+    <ScreenScaffold
+      branded
+      scroll={false}
+      header={
+        <PageHeader
+          variant="sticky"
+          tone="navy"
+          title="消息中心"
+          onBack={() => safeBack(router)}
+          actions={overflowActions}
+        />
+      }
+      stickySubHeader={
+        <View className="gap-2 pb-1">
+          <SegmentedControl
+            variant="navy"
+            size="sm"
+            value={unread ? 'unread' : 'all'}
+            options={readScopeOptions}
+            onChange={(v) => setUnread(v === 'unread')}
           />
+          {!customer ? (
+            <FilterBar
+              tone="navy"
+              options={CATEGORY_TABS}
+              value={category}
+              onChange={setCategory}
+            />
+          ) : null}
         </View>
-      ) : q.isLoading ? (
-        <LoadingState />
-      ) : null}
-      {page > 1 ? <Button label="上一页" variant="ghost" onPress={() => turn(page - 1)} /> : null}
-      {page * 20 < (q.data?.total ?? 0) ? (
-        <Button label="下一页" variant="ghost" onPress={() => turn(page + 1)} />
-      ) : null}
-      <BottomSheetModal visible={!!detail} title={detail?.title ?? ''} onClose={() => show(undefined)}>
+      }
+      banner={isOffline ? <OfflineBanner message="离线，联网后可查看详情" /> : null}
+    >
+      <GroupedList
+        data={items}
+        keyExtractor={(item) => `${item.source}-${item.id}`}
+        renderItem={renderMessageRow}
+        loading={query.isLoading}
+        error={
+          query.isError
+            ? query.error instanceof Error
+              ? query.error.message
+              : '请检查网络后重试'
+            : null
+        }
+        errorTitle="加载消息失败"
+        onRetry={() => void query.refetch()}
+        refreshing={query.isRefetching && !query.isFetchingNextPage}
+        onRefresh={() => void query.refetch()}
+        hasNextPage={query.hasNextPage}
+        fetchingNextPage={query.isFetchingNextPage}
+        onEndReached={() => void query.fetchNextPage()}
+        total={total}
+        unit="条"
+        emptyTitle={unread ? '暂无未读消息' : '暂无消息'}
+        emptyActionLabel={category || unread ? '重置筛选' : undefined}
+        onEmptyAction={
+          category || unread
+            ? () => {
+                setCategory('');
+                setUnread(false);
+              }
+            : undefined
+        }
+      />
+
+      <BottomSheetModal
+        visible={!!detail}
+        title={detail?.title ?? ''}
+        subtitle={detail ? fmtDateTime(detail.publishedAt) : undefined}
+        onClose={() => show(undefined)}
+        footer={
+          detail?.target ? (
+            <Button
+              className="rounded-full"
+              label="查看业务"
+              disabled={isOffline}
+              loading={follow.isPending}
+              onPress={() => follow.mutate(detail.target!)}
+            />
+          ) : undefined
+        }
+      >
         {detail ? (
-          <View className="gap-4 pb-6">
-            <Text tone="secondary">{fmtDateTime(detail.publishedAt)}</Text>
-            <Text>{detail.content}</Text>
-            {detail.target ? (
-              <Button
-                label="查看业务"
-                disabled={isOffline}
-                loading={follow.isPending}
-                onPress={() => follow.mutate(detail.target!)}
-              />
-            ) : null}
-          </View>
+          <Text variant="body" className="pb-2 leading-6">
+            {detail.content}
+          </Text>
         ) : null}
       </BottomSheetModal>
     </ScreenScaffold>

@@ -175,8 +175,8 @@ export function SettlementBreakdown({
       <View
         className={
           flat
-            ? 'gap-3 border-y border-border bg-surface px-4 py-4'
-            : 'gap-3 rounded-2xl border border-border bg-surface p-4'
+            ? 'gap-3 bg-surface px-4 py-4'
+            : 'gap-3 rounded-2xl bg-surface p-4 shadow-sm dark:border dark:border-border/60 dark:shadow-none'
         }
       >
         <View className="flex-row items-baseline justify-between gap-2">
@@ -216,8 +216,10 @@ export function SettlementBreakdown({
 
   return (
     <View className="gap-2">
-      <SectionHeader title={title} className="mb-0" action={toggleAction} />
-      <View className={flat ? undefined : 'rounded-xl border border-border bg-surface px-3.5'}>
+      {title || toggleAction ? (
+        <SectionHeader title={title} className="mb-0" action={toggleAction} />
+      ) : null}
+      <View className={flat ? undefined : 'rounded-2xl bg-surface px-4 shadow-sm dark:border dark:border-border/60 dark:shadow-none'}>
         {segmentList}
       </View>
     </View>

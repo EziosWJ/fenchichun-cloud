@@ -3,6 +3,8 @@ export type { ButtonProps } from './Button';
 export { Card } from './Card';
 export type { CardProps } from './Card';
 export { cn } from './cn';
+export { getFieldBoxClass } from './fieldStyles';
+export type { FieldAppearance, FieldBoxClassOptions } from './fieldStyles';
 export { Input } from './Input';
 export type { InputProps } from './Input';
 export { SegmentedControl } from './SegmentedControl';

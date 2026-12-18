@@ -27,7 +27,6 @@ import {
   fetchPaymentRequests,
 } from '@/features/finance/api';
 import { fmtMoney } from '@/features/finance/format';
-import { brand } from '@/generated/branding/brand';
 
 const labels: Partial<Record<ModuleId, string>> = {
   'finance-approvals': '待我审批',
@@ -266,10 +265,7 @@ export default function WorkspaceScreen() {
       onRefresh={refresh}
     >
       <BrandHeader
-        title={[user.nickname || user.username, user.roles.map((r) => r.roleName).join('、')]
-          .filter(Boolean)
-          .join(' · ')}
-        subtitle={[brand.brandName, user.dept?.deptName].filter(Boolean).join('　/　')}
+        title={user.nickname || user.username}
         right={<MessageBell color={c.onNavy} />}
       >
         {loading ? (
