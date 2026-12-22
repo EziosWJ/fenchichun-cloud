@@ -95,6 +95,43 @@ describe('客户对账页面', () => {
     expect(screen.getAllByText('客户甲临时登记 / T-P-1120')).toHaveLength(2);
   });
 
+  it('过磅单明细日期允许选择账期外的跨月范围', async () => {
+    analytics.statementDetail.mockResolvedValue({
+      siteCode: 'F001', siteName: '一厂', partyCode: 'C-P-0001', partyName: '客户甲',
+      direction: 'outbound', from: '2026-12-01', to: '2026-12-31',
+      ...totals, materials: [], daily: [],
+    });
+    weighing.tickets.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 10 });
+
+    renderWithProviders(<StatementDetailPage />, {
+      route: '/analytics/reconciliation/detail?siteCode=F001&partyCode=C-P-0001&direction=outbound&from=2026-12-01&to=2026-12-31',
+      path: '/analytics/reconciliation/detail',
+    });
+    await screen.findByRole('heading', { level: 2, name: /客户甲.*C-P-0001/ }, { timeout: 5_000 });
+    await waitFor(() => expect(weighing.tickets).toHaveBeenCalledWith(expect.objectContaining({
+      from: '2026-12-01', to: '2026-12-31',
+    })));
+
+    const range = document.querySelector('.ant-picker-range') as HTMLElement;
+    expect(range).not.toBeNull();
+    fireEvent.mouseDown(range);
+    fireEvent.click(range);
+    await waitFor(() => expect(document.querySelector('[title="2026-12-10"]')).not.toBeNull());
+    fireEvent.click(document.querySelectorAll('.ant-picker-dropdown .ant-picker-header-prev-btn')[0] as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[title="2026-11-15"]')).not.toBeNull());
+
+    const november = document.querySelector('[title="2026-11-15"]') as HTMLElement;
+    expect(november.className).not.toContain('ant-picker-cell-disabled');
+    fireEvent.click(november);
+    const december = document.querySelector('[title="2026-12-10"]') as HTMLElement;
+    expect(december.className).not.toContain('ant-picker-cell-disabled');
+    fireEvent.click(december);
+
+    await waitFor(() => expect(weighing.tickets).toHaveBeenCalledWith(expect.objectContaining({
+      from: '2026-11-15', to: '2026-12-10',
+    })));
+  });
+
   it('展开对账单后按 ESC 收起', async () => {
     weighing.sites.mockResolvedValue([]);
     weighing.materials.mockResolvedValue([]);

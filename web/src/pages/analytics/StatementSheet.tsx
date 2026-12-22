@@ -830,10 +830,6 @@ export function StatementSheet({
                   allowClear={false}
                   format="MM-DD"
                   placeholder={['开始', '结束']}
-                  disabledDate={(current) =>
-                    Boolean(from && current.isBefore(dayjs(from), 'day')) ||
-                    Boolean(to && current.isAfter(dayjs(to), 'day'))
-                  }
                   onChange={(values) => {
                     if (!values?.[0] || !values[1]) return;
                     setTicketFrom(values[0].format('YYYY-MM-DD'));
