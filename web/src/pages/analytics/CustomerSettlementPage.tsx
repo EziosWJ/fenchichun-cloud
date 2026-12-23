@@ -693,6 +693,14 @@ export default function CustomerSettlementPage() {
                     loading={requestsQuery.isLoading}
                     dataSource={requestsQuery.data?.records ?? []}
                     columns={requestColumns}
+                    onRow={(row) => ({
+                      onClick: (event) => {
+                        if ((event.target as HTMLElement).closest('button, a, input')) return;
+                        setActiveRequestId(row.id);
+                        setVoucherFiles([]);
+                      },
+                      style: { cursor: 'pointer' },
+                    })}
                     pagination={{ current: requestPage, pageSize: 20, total: requestsQuery.data?.total ?? 0, onChange: setRequestPage }}
                   />
                 </Space>

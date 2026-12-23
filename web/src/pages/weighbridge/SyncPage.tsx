@@ -375,6 +375,13 @@ export default function SyncPage() {
           loading={list.isLoading}
           onRefresh={() => { void list.refetch(); void sitesQuery.refetch(); }}
           emptyDescription={list.isError ? '单据加载失败' : '该厂区暂无已同步单据'}
+          onRow={(row) => ({
+            onClick: (event) => {
+              if ((event.target as HTMLElement).closest('button, a, input')) return;
+              setDetailQuery({ siteCode: row.siteCode, ticketNo: row.ticket.ticketNo });
+            },
+            style: { cursor: 'pointer' },
+          })}
         />
       </>
     ) : null,

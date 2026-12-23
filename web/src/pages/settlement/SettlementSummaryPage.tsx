@@ -346,6 +346,13 @@ export default function SettlementSummaryPage() {
           loading={q.isFetching}
           scroll={{ x: 1450 }}
           onChange={handleTableChange}
+          onRow={(row) => ({
+            onClick: (event) => {
+              if ((event.target as HTMLElement).closest('button, a, input')) return;
+              if (row.open > 0) openStatement(row);
+            },
+            style: { cursor: row.open > 0 ? 'pointer' : undefined },
+          })}
           pagination={{
             current: state.page,
             pageSize: state.pageSize,

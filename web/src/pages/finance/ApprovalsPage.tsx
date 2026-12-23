@@ -123,6 +123,14 @@ export default function ApprovalsPage() {
         onPageChange={(p) => setPage(p)}
         onRefresh={() => void query.refetch()}
         refreshing={query.isFetching}
+        onRow={(record) => ({
+          onClick: (event) => {
+            if ((event.target as HTMLElement).closest('button, a, input')) return;
+            setActiveTask(record);
+            setComment('');
+          },
+          style: { cursor: 'pointer' },
+        })}
       />
 
       <Drawer

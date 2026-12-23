@@ -248,6 +248,13 @@ export default function PartiesPage() {
         refreshing={parties.isFetching}
         title={`${analyticsDirectionLabel(direction)}汇总`}
         emptyDescription="当前期间没有符合条件的有效过磅单"
+        onRow={(row) => ({
+          onClick: (event) => {
+            if ((event.target as HTMLElement).closest('button, a, input')) return;
+            setSelected(row);
+          },
+          style: { cursor: 'pointer' },
+        })}
       />
       <Drawer
         title={selected ? `${selected.partyName}（${selected.partyCode}）` : '供收方详情'}

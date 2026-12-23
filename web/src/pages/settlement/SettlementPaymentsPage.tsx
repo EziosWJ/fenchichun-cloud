@@ -280,6 +280,13 @@ export default function SettlementPaymentsPage() {
           dataSource={filteredPayments}
           loading={q.isFetching}
           rowClassName={(r) => (r.changed ? styles.changedRow : '')}
+          onRow={(row) => ({
+            onClick: (event) => {
+              if ((event.target as HTMLElement).closest('button, a, input')) return;
+              selectPayment(row.id);
+            },
+            style: { cursor: 'pointer' },
+          })}
           scroll={{ x: 1120 }}
           pagination={{
             current: state.page,
