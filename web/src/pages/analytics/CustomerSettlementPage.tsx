@@ -25,10 +25,9 @@ import { useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
 import { downloadBlob } from '../../features/analytics/download';
 import { downloadFile, uploadFiles } from '../../features/files/api';
-import { materials, parties } from '../../features/weighbridge/api';
+import { materials, parties, type Material } from '../../features/weighbridge/api';
 import {
   csApprove,
-  csCreatePrice,
   csCreateRequest,
   csLedger,
   csLedgerExport,
@@ -39,6 +38,7 @@ import {
   csRequests,
   csRankings,
   csTickets,
+  csUpdatePrice,
   csWithdraw,
   type CSDirection,
   type CSLedgerRow,
@@ -213,9 +213,6 @@ export default function CustomerSettlementPage() {
         materialCode: string;
         materialName: string;
         weight: number;
-        gross: number;
-        tare: number;
-        deduction: number;
         count: number;
       }
     >();
@@ -224,9 +221,6 @@ export default function CustomerSettlementPage() {
       const current = map.get(key);
       if (current) {
         current.weight += ticket.weightMilliTonne;
-        current.gross += ticket.grossMilliTonne ?? 0;
-        current.tare += ticket.tareMilliTonne ?? 0;
-        current.deduction += ticket.deductionMilliTonne ?? 0;
         current.count += 1;
       } else
         map.set(key, {
@@ -234,9 +228,6 @@ export default function CustomerSettlementPage() {
           materialCode: ticket.materialCode,
           materialName: ticket.materialName,
           weight: ticket.weightMilliTonne,
-          gross: ticket.grossMilliTonne ?? 0,
-          tare: ticket.tareMilliTonne ?? 0,
-          deduction: ticket.deductionMilliTonne ?? 0,
           count: 1,
         });
     });
@@ -257,9 +248,6 @@ export default function CustomerSettlementPage() {
         unitPriceCents: number;
         count: number;
         weight: number;
-        gross: number;
-        tare: number;
-        deduction: number;
         amountCents: number;
       }
     >();
@@ -276,9 +264,6 @@ export default function CustomerSettlementPage() {
           unitPriceCents: priceCents,
           count: 0,
           weight: 0,
-          gross: 0,
-          tare: 0,
-          deduction: 0,
           amountCents: 0,
         } as const);
       groups.set(key, {
@@ -286,9 +271,6 @@ export default function CustomerSettlementPage() {
         unitPriceCents: priceCents,
         count: current.count + 1,
         weight: current.weight + ticket.weightMilliTonne,
-        gross: current.gross + (ticket.grossMilliTonne ?? 0),
-        tare: current.tare + (ticket.tareMilliTonne ?? 0),
-        deduction: current.deduction + (ticket.deductionMilliTonne ?? 0),
         amountCents: current.amountCents + lineAmountCents(ticket.weightMilliTonne, priceCents),
       });
     });
@@ -298,9 +280,6 @@ export default function CustomerSettlementPage() {
   }, [selectedTickets, prices, priceInputs]);
 
   const totalWeight = selectedTickets.reduce((sum, item) => sum + item.weightMilliTonne, 0);
-  const totalGross = selectedTickets.reduce((sum, item) => sum + (item.grossMilliTonne ?? 0), 0);
-  const totalTare = selectedTickets.reduce((sum, item) => sum + (item.tareMilliTonne ?? 0), 0);
-  const totalDeduction = selectedTickets.reduce((sum, item) => sum + (item.deductionMilliTonne ?? 0), 0);
   const totalAmountCents = selectedTickets.reduce((sum, ticket) => {
     const key = keyOf(ticket.businessDate, ticket.materialCode);
     return sum + lineAmountCents(ticket.weightMilliTonne, priceCentsOf(key));
@@ -369,10 +348,7 @@ export default function CustomerSettlementPage() {
     { title: '入库单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 124 },
     { title: '名称', key: 'material', width: 150, render: (_, row) => `${row.materialName}${row.materialSpec ? ` / ${row.materialSpec}` : ''}` },
     { title: '单位', key: 'unit', width: 50, render: () => '吨' },
-    { title: '毛重(吨)', key: 'gross', align: 'right', width: 82, render: (_, row) => weightText(row.grossMilliTonne ?? 0) },
-    { title: '皮重(吨)', key: 'tare', align: 'right', width: 82, render: (_, row) => weightText(row.tareMilliTonne ?? 0) },
-    { title: '扣除(吨)', key: 'deduction', align: 'right', width: 78, render: (_, row) => weightText(row.deductionMilliTonne ?? 0) },
-    { title: '入库数量(吨)', key: 'weight', align: 'right', width: 100, render: (_, row) => weightText(row.weightMilliTonne) },
+    { title: '结算重量(吨)', key: 'weight', align: 'right', width: 110, render: (_, row) => weightText(row.weightMilliTonne) },
     {
       title: '单价(元/吨)',
       key: 'price',
@@ -404,26 +380,79 @@ export default function CustomerSettlementPage() {
   ];
 
   // 单价维护
-  const [pricePage, setPricePage] = useState(1);
   const [priceDate, setPriceDate] = useState<Dayjs>(dayjs());
-  const [priceMaterial, setPriceMaterial] = useState<string | undefined>();
-  const [priceValue, setPriceValue] = useState<number | null>(null);
+  const priceDateValue = priceDate.format('YYYY-MM-DD');
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, number | null>>({});
+  const [pricePending, setPricePending] = useState<{
+    code: string;
+    name: string;
+    value: number;
+    saved: number | null;
+  } | null>(null);
+  const [priceSaving, setPriceSaving] = useState(false);
   const pricesQuery = useQuery({
-    queryKey: ['cs-price-list', pricePage],
-    queryFn: () => csPrices({ page: pricePage, pageSize: 20 }),
+    queryKey: ['cs-price-list', priceDateValue],
+    queryFn: () => csPrices({ from: priceDateValue, to: priceDateValue, page: 1, pageSize: 100 }),
   });
-  const savePrice = async () => {
-    if (!priceMaterial || priceValue == null) {
-      message.error('请选择日期、物料并填写单价');
+  const materialRows = useMemo<Material[]>(
+    () => [...(materialsQuery.data ?? [])].sort((left, right) => left.code.localeCompare(right.code)),
+    [materialsQuery.data],
+  );
+  const priceByMaterial = useMemo(() => {
+    const map = new Map<string, CSPrice>();
+    for (const price of pricesQuery.data?.records ?? []) {
+      if (price.priceDate === priceDateValue) map.set(price.materialCode, price);
+    }
+    return map;
+  }, [pricesQuery.data, priceDateValue]);
+  const removePriceDraft = (code: string) => {
+    setPriceDrafts((prev) => {
+      const next = { ...prev };
+      delete next[code];
+      return next;
+    });
+  };
+  const handlePriceBlur = (material: Material) => {
+    if (pricePending || !(material.code in priceDrafts)) return;
+    const raw = priceDrafts[material.code];
+    if (raw == null) {
+      removePriceDraft(material.code);
       return;
     }
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 0) {
+      removePriceDraft(material.code);
+      return;
+    }
+    const rounded = Number(value.toFixed(2));
+    const savedPrice = priceByMaterial.get(material.code);
+    const savedValue = savedPrice ? savedPrice.unitPriceCents / 100 : null;
+    if (savedValue != null && Math.abs(savedValue - rounded) < 0.0001) {
+      removePriceDraft(material.code);
+      return;
+    }
+    setPriceDrafts((prev) => ({ ...prev, [material.code]: rounded }));
+    setPricePending({ code: material.code, name: material.name, value: rounded, saved: savedValue });
+  };
+  const confirmPriceSave = async () => {
+    if (!pricePending || priceSaving) return;
+    setPriceSaving(true);
     try {
-      await csCreatePrice({ priceDate: priceDate.format('YYYY-MM-DD'), materialCode: priceMaterial, unitPrice: Number(priceValue) });
-      message.success('单价已保存');
-      setPriceValue(null);
+      await csUpdatePrice({
+        priceDate: priceDateValue,
+        materialCode: pricePending.code,
+        unitPrice: pricePending.value,
+      });
+      message.success(pricePending.saved == null ? '单价已保存' : '单价已修改');
+      removePriceDraft(pricePending.code);
+      setPricePending(null);
       await invalidateSettlementQueries();
     } catch (error) {
       message.error(error instanceof Error ? error.message : '保存失败');
+      removePriceDraft(pricePending.code);
+      setPricePending(null);
+    } finally {
+      setPriceSaving(false);
     }
   };
 
@@ -717,10 +746,7 @@ export default function CustomerSettlementPage() {
                       <>
                         <Space wrap style={{ marginBottom: 12 }}>
                           <Tag color="blue">已选 {selectedTickets.length} 笔</Tag>
-                          <Tag>总毛重 {weightText(totalGross)} 吨</Tag>
-                          <Tag>总皮重 {weightText(totalTare)} 吨</Tag>
-                          <Tag>总扣除 {weightText(totalDeduction)} 吨</Tag>
-                          <Tag color="green">入库数量合计 {weightText(totalWeight)} 吨</Tag>
+                          <Tag color="green">结算重量合计 {weightText(totalWeight)} 吨</Tag>
                           <Tag color="gold">本次结账金额 {totalAmount} 元</Tag>
                           <Tag color={allPricesReady ? 'success' : 'warning'}>
                             {allPricesReady ? '对账正确' : '待完善单价'}
@@ -741,7 +767,6 @@ export default function CustomerSettlementPage() {
                           size="small"
                           pagination={false}
                           dataSource={groupSummaries}
-                          scroll={{ x: 980 }}
                           columns={[
                             { title: '日期', dataIndex: 'date', key: 'date', width: 110 },
                             { title: '物料', key: 'material', render: (_, row) => `${row.materialName}（${row.materialCode}）` },
@@ -753,10 +778,7 @@ export default function CustomerSettlementPage() {
                               render: (_, row) => (row.unitPriceCents > 0 ? amountText(row.unitPriceCents) : '待填写'),
                             },
                             { title: '笔数', dataIndex: 'count', key: 'count', align: 'right', width: 70 },
-                            { title: '毛重(吨)', key: 'gross', align: 'right', width: 100, render: (_, row) => weightText(row.gross) },
-                            { title: '皮重(吨)', key: 'tare', align: 'right', width: 100, render: (_, row) => weightText(row.tare) },
-                            { title: '扣除(吨)', key: 'deduction', align: 'right', width: 100, render: (_, row) => weightText(row.deduction) },
-                            { title: '入库数量(吨)', key: 'weight', align: 'right', width: 120, render: (_, row) => weightText(row.weight) },
+                            { title: '结算重量(吨)', key: 'weight', align: 'right', width: 120, render: (_, row) => weightText(row.weight) },
                             { title: '金额(元)', key: 'amount', align: 'right', width: 115, render: (_, row) => amountText(row.amountCents) },
                           ]}
                           summary={() => (
@@ -768,18 +790,9 @@ export default function CustomerSettlementPage() {
                                 <strong>{selectedTickets.length}</strong>
                               </Table.Summary.Cell>
                               <Table.Summary.Cell index={4} align="right">
-                                <strong>{weightText(totalGross)}</strong>
-                              </Table.Summary.Cell>
-                              <Table.Summary.Cell index={5} align="right">
-                                <strong>{weightText(totalTare)}</strong>
-                              </Table.Summary.Cell>
-                              <Table.Summary.Cell index={6} align="right">
-                                <strong>{weightText(totalDeduction)}</strong>
-                              </Table.Summary.Cell>
-                              <Table.Summary.Cell index={7} align="right">
                                 <strong>{weightText(totalWeight)}</strong>
                               </Table.Summary.Cell>
-                              <Table.Summary.Cell index={8} align="right">
+                              <Table.Summary.Cell index={5} align="right">
                                 <strong>{totalAmount}</strong>
                               </Table.Summary.Cell>
                             </Table.Summary.Row>
@@ -808,31 +821,63 @@ export default function CustomerSettlementPage() {
               label: '单价维护',
               children: (
                 <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-                  <Space wrap>
-                    <DatePicker value={priceDate} onChange={(value) => { if (value) setPriceDate(value); }} />
-                    <Select
-                      showSearch
-                      optionFilterProp="label"
-                      placeholder="物料"
-                      style={{ width: 220 }}
-                      value={priceMaterial}
-                      onChange={setPriceMaterial}
-                      options={(materialsQuery.data ?? []).map((item) => ({ label: `${item.name} / ${item.spec}（${item.code}）`, value: item.code }))}
-                    />
-                    <InputNumber min={0} precision={2} placeholder="单价(元/吨)" value={priceValue} onChange={(value) => setPriceValue(value == null ? null : Number(value))} />
-                    <Button type="primary" disabled={!can('customer-settlement:price')} onClick={() => void savePrice()}>保存单价</Button>
-                  </Space>
-                  <Table
-                    rowKey={(row) => `${row.priceDate}-${row.materialCode}`}
+                  <DatePicker
+                    value={priceDate}
+                    onChange={(value) => {
+                      if (!value) return;
+                      setPriceDate(value);
+                      setPriceDrafts({});
+                      setPricePending(null);
+                    }}
+                  />
+                  <Table<Material>
+                    rowKey="code"
                     size="small"
-                    loading={pricesQuery.isLoading}
-                    dataSource={pricesQuery.data?.records ?? []}
-                    pagination={{ current: pricePage, pageSize: 20, total: pricesQuery.data?.total ?? 0, onChange: setPricePage }}
+                    loading={materialsQuery.isLoading || pricesQuery.isLoading}
+                    dataSource={materialRows}
+                    pagination={false}
                     columns={[
-                      { title: '日期', dataIndex: 'priceDate', key: 'priceDate' },
-                      { title: '物料编码', dataIndex: 'materialCode', key: 'materialCode' },
-                      { title: '物料名称', dataIndex: 'materialName', key: 'materialName' },
-                      { title: '单价(元/吨)', dataIndex: 'unitPrice', key: 'unitPrice', align: 'right' },
+                      { title: '物料编码', dataIndex: 'code', key: 'code', width: 140 },
+                      {
+                        title: '物料名称',
+                        dataIndex: 'name',
+                        key: 'name',
+                        render: (name: string, row) => (row.enabled ? name : <Tag>{name} · 停用</Tag>),
+                      },
+                      { title: '规格', dataIndex: 'spec', key: 'spec', render: (spec: string) => spec || '-' },
+                      {
+                        title: '单价(元/吨)',
+                        key: 'unitPrice',
+                        width: 180,
+                        render: (_, material) => {
+                          const saved = priceByMaterial.get(material.code);
+                          const hasDraft = material.code in priceDrafts;
+                          const value = hasDraft
+                            ? priceDrafts[material.code]
+                            : saved
+                              ? saved.unitPriceCents / 100
+                              : null;
+                          return (
+                            <InputNumber
+                              min={0}
+                              precision={2}
+                              step={0.01}
+                              placeholder="未维护"
+                              disabled={!can('customer-settlement:price')}
+                              value={value}
+                              onChange={(next) =>
+                                setPriceDrafts((prev) => ({
+                                  ...prev,
+                                  [material.code]: next == null ? null : Number(next),
+                                }))
+                              }
+                              onBlur={() => handlePriceBlur(material)}
+                              onPressEnter={(event) => (event.target as HTMLInputElement).blur()}
+                              style={{ width: 140 }}
+                            />
+                          );
+                        },
+                      },
                     ]}
                   />
                 </Space>
@@ -1060,15 +1105,12 @@ export default function CustomerSettlementPage() {
               size="small"
               pagination={false}
               dataSource={detail.items ?? []}
-              scroll={{ x: 860 }}
+              scroll={{ x: 760 }}
               columns={[
                 { title: '日期', dataIndex: 'businessDate', key: 'businessDate', width: 100 },
                 { title: '入库单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 130 },
                 { title: '名称', dataIndex: 'materialName', key: 'materialName' },
-                { title: '毛重', key: 'gross', align: 'right', render: (_, row) => weightText(row.grossMilliTonne ?? 0) },
-                { title: '皮重', key: 'tare', align: 'right', render: (_, row) => weightText(row.tareMilliTonne ?? 0) },
-                { title: '扣除', key: 'deduction', align: 'right', render: (_, row) => weightText(row.deductionMilliTonne ?? 0) },
-                { title: '入库数量', key: 'weight', align: 'right', render: (_, row) => weightText(row.weightMilliTonne) },
+                { title: '结算重量', key: 'weight', align: 'right', render: (_, row) => weightText(row.weightMilliTonne) },
                 { title: '单价', dataIndex: 'unitPrice', key: 'unitPrice', align: 'right' },
                 { title: '金额', dataIndex: 'amount', key: 'amount', align: 'right' },
               ]}
@@ -1145,6 +1187,28 @@ export default function CustomerSettlementPage() {
         }}
       >
         <Input.TextArea rows={4} value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} placeholder="驳回原因" />
+      </Modal>
+
+      <Modal
+        open={pricePending != null}
+        title={pricePending?.saved == null ? '确认保存单价' : '确认修改单价'}
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={priceSaving}
+        onCancel={() => {
+          if (priceSaving) return;
+          if (pricePending) removePriceDraft(pricePending.code);
+          setPricePending(null);
+        }}
+        onOk={() => void confirmPriceSave()}
+      >
+        <Typography.Text>
+          {pricePending
+            ? pricePending.saved == null
+              ? `确认保存 ${priceDateValue} ${pricePending.name} 单价为 ${pricePending.value.toFixed(2)} 元/吨？`
+              : `确认将 ${priceDateValue} ${pricePending.name} 单价从 ${pricePending.saved.toFixed(2)} 修改为 ${pricePending.value.toFixed(2)} 元/吨？`
+            : null}
+        </Typography.Text>
       </Modal>
 
       {resubmitTarget ? (

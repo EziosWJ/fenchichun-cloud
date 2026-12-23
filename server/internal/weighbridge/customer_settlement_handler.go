@@ -102,6 +102,27 @@ func (h *Handler) csCreatePrice(c *gin.Context) {
 	csResult(c, value, err)
 }
 
+// csUpdatePrice godoc
+// @Summary 按日期与物料新增或修改单价
+// @Tags 客户结算
+// @Security BearerAuth
+// @Param request body CSPriceInput true "日期、物料与单价"
+// @Success 200 {object} ApiEnvelope
+// @Router /api/v1/customer-settlement/prices [put]
+func (h *Handler) csUpdatePrice(c *gin.Context) {
+	actor, ok := csActor(c)
+	if !ok {
+		return
+	}
+	var in CSPriceInput
+	if err := bindStrict(c, &in); err != nil {
+		csResult(c, nil, ErrInvalid)
+		return
+	}
+	value, err := h.service.CSUpdatePrice(c.Request.Context(), in, actor)
+	csResult(c, value, err)
+}
+
 // csTickets godoc
 // @Summary 查询客户可结算过磅单
 // @Tags 客户结算

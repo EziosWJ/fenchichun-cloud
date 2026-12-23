@@ -4286,6 +4286,24 @@ paths:
       summary: 维护日期与物料单价
       tags:
       - 客户结算
+    put:
+      parameters:
+      - description: 日期、物料与单价
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/weighbridge.CSPriceInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/weighbridge.ApiEnvelope'
+      security:
+      - BearerAuth: []
+      summary: 按日期与物料新增或修改单价
+      tags:
+      - 客户结算
   /api/v1/customer-settlement/requests:
     get:
       responses: {}

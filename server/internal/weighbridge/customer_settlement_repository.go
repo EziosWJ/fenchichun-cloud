@@ -170,6 +170,52 @@ func (r *Repository) CSCreatePrice(ctx context.Context, in CSPriceInput, actor i
 	return created, err
 }
 
+func (r *Repository) CSUpdatePrice(ctx context.Context, in CSPriceInput, actor int64) (CSPrice, error) {
+	date, ok := csNormalizeDate(in.PriceDate)
+	material := strings.TrimSpace(in.MaterialCode)
+	if !ok || material == "" || len(material) > 64 {
+		return CSPrice{}, ErrInvalid
+	}
+	cents, ok := csPriceCents(in.UnitPrice)
+	if !ok {
+		return CSPrice{}, fmt.Errorf("%w: 单价必须为非负且最多两位小数", ErrInvalid)
+	}
+	var out CSPrice
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing []int64
+		if err := tx.Raw(`SELECT unit_price_cents FROM cs_material_daily_price WHERE price_date = ?::date AND material_code = ? FOR UPDATE`, date, material).Scan(&existing).Error; err != nil {
+			return err
+		}
+		if len(existing) == 0 {
+			if err := tx.Exec(`INSERT INTO cs_material_daily_price (price_date, material_code, unit_price_cents, created_by) VALUES (?::date, ?, ?, ?)`, date, material, cents, actor).Error; err != nil {
+				return err
+			}
+		} else if existing[0] != cents {
+			var ticketNos []string
+			if err := tx.Table("wb_cloud_ticket t").Select("t.ticket_no").
+				Where("t.status = 'valid' AND t.material_code = ?", material).
+				Where("("+statementBusinessTime+" AT TIME ZONE 'Asia/Shanghai')::date = ?::date", date).
+				Order("t.ticket_no ASC").Limit(5).Pluck("t.ticket_no", &ticketNos).Error; err != nil {
+				return err
+			}
+			if len(ticketNos) > 0 {
+				return &CSConflictError{Message: fmt.Sprintf("修改单价将与过磅单 %s 矛盾，不允许修改", strings.Join(ticketNos, "、"))}
+			}
+			if err := tx.Exec(`UPDATE cs_material_daily_price SET unit_price_cents = ?, created_by = ? WHERE price_date = ?::date AND material_code = ?`, cents, actor, date, material).Error; err != nil {
+				return err
+			}
+		}
+		var materialName string
+		_ = tx.Table("wb_cloud_material").Select("name").Where("code = ?", material).Scan(&materialName).Error
+		if materialName == "" {
+			materialName = material
+		}
+		out = CSPrice{PriceDate: date, MaterialCode: material, MaterialName: materialName, UnitPrice: centsToMoney(cents), UnitPriceCents: cents}
+		return tx.Table("cs_material_daily_price").Where("price_date = ?::date AND material_code = ?", date, material).Pluck("created_at", &out.CreatedAt).Error
+	})
+	return out, err
+}
+
 func csPriceLockedError(db *gorm.DB, date, material string) error {
 	nos := make([]string, 0, 5)
 	_ = db.Table("wb_cloud_ticket t").Select("t.ticket_no").

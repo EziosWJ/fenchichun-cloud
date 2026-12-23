@@ -3,7 +3,7 @@ import { Image, Modal, Platform, Pressable, ScrollView, View } from 'react-nativ
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, RefreshCw } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp, RefreshCw } from 'lucide-react-native';
 import { buildApiPrefixUrl } from '@/config/env';
 import { useThemeColors } from '@/design-system';
 import { Button, Card, Input, SegmentedControl, type SegmentedOption, Text } from '@/components/ui';
@@ -190,6 +190,8 @@ export default function CustomerSettlementScreen() {
   const [acting, setActing] = useState(false);
   const actingRef = useRef(false);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [showItems, setShowItems] = useState(false);
+  const [showEvents, setShowEvents] = useState(false);
   const [remoteVoucherUris, setRemoteVoucherUris] = useState<Record<number, string>>({});
   const [editOpen, setEditOpen] = useState(false);
   const [editPage, setEditPage] = useState(1);
@@ -241,6 +243,8 @@ export default function CustomerSettlementScreen() {
     setVoucherDrafts([]);
     setCameraOpen(false);
     setPreviewIndex(null);
+    setShowItems(false);
+    setShowEvents(false);
     setEditOpen(false);
   };
 
@@ -250,6 +254,8 @@ export default function CustomerSettlementScreen() {
     setRejectReason('');
     setPaymentMethod('银行转账');
     setPreviewIndex(null);
+    setShowItems(false);
+    setShowEvents(false);
     setEditOpen(false);
     setSelectedId(item.id);
   };
@@ -638,20 +644,6 @@ export default function CustomerSettlementScreen() {
               支付：{detail.paidByName || '-'} · {fmtDateTime(detail.paidAt)} · {detail.paymentMethod || '银行转账'}
             </Text>
           ) : null}
-          {detail.items?.map((item) => (
-            <View key={item.id} className="rounded-xl bg-surface-secondary px-3 py-2">
-              <View className="flex-row items-center justify-between gap-2">
-                <Text variant="caption" className="font-medium">{item.ticketNo}</Text>
-                <Text variant="caption" tone="secondary">{item.businessDate}</Text>
-              </View>
-              <View className="mt-1 flex-row items-center justify-between gap-2">
-                <Text variant="caption" tone="secondary">
-                  {item.materialName} · 毛重 {weightText(item.grossMilliTonne ?? 0)} · 皮重 {weightText(item.tareMilliTonne ?? 0)} · 扣除 {weightText(item.deductionMilliTonne ?? 0)} · 入库数量 {weightText(item.weightMilliTonne)}
-                </Text>
-                <Text variant="caption" tone="secondary">单价 {item.unitPrice} · {item.amount} 元</Text>
-              </View>
-            </View>
-          ))}
           {activeActions}
           {detail.status === 'APPROVED' && can('customer-settlement:cashier') ? (
             <View className="gap-2 rounded-xl border border-border p-3">
@@ -666,21 +658,27 @@ export default function CustomerSettlementScreen() {
                 value={paymentMethod}
                 onChange={setPaymentMethod}
               />
-              <View className="flex-row flex-wrap gap-2">
+              <View className="flex-row gap-2">
                 <Button
                   label="拍摄凭证"
                   variant="secondary"
+                  size="sm"
+                  className="flex-1 px-1"
                   disabled={voucherDrafts.length >= 5 || paying || uploading}
                   onPress={() => setCameraOpen(true)}
                 />
                 <Button
                   label="选择图片"
                   variant="secondary"
+                  size="sm"
+                  className="flex-1 px-1"
                   disabled={voucherDrafts.length >= 5 || paying || uploading}
                   onPress={() => void pickAlbum()}
                 />
                 <Button
                   label={paying ? '支付中…' : '完成支付'}
+                  size="sm"
+                  className="flex-1 px-1"
                   loading={paying}
                   disabled={voucherDrafts.length === 0 || uploading}
                   onPress={() => void submitPay()}
@@ -712,31 +710,81 @@ export default function CustomerSettlementScreen() {
               </View>
             </View>
           ) : null}
-          {(detail.events ?? []).map((event) => {
-            const meta = EVENT_META[event.action] ?? {
-              label: event.action,
-              pill: 'bg-surface-secondary',
-              text: 'text-foreground-secondary',
-            };
-            return (
-              <View
-                key={event.id}
-                className="flex-row items-start gap-2 rounded-xl bg-surface-secondary px-3 py-2"
-              >
-                <View className={`rounded-md px-2 py-0.5 ${meta.pill}`}>
-                  <Text variant="caption" className={`font-medium ${meta.text}`}>
-                    {meta.label}
-                  </Text>
+          <View className="flex-row gap-2">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={showItems ? '收起明细' : '展开明细'}
+              onPress={() => setShowItems((prev) => !prev)}
+              className="flex-1 flex-row items-center justify-between rounded-xl border border-border px-3 py-2 active:bg-surface-secondary"
+            >
+              <Text variant="caption" className="font-medium">
+                明细 {detail.totalCount} 笔
+              </Text>
+              {showItems ? (
+                <ChevronUp size={16} color={colors.foregroundSecondary} />
+              ) : (
+                <ChevronDown size={16} color={colors.foregroundSecondary} />
+              )}
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={showEvents ? '收起流转记录' : '展开流转记录'}
+              onPress={() => setShowEvents((prev) => !prev)}
+              className="flex-1 flex-row items-center justify-between rounded-xl border border-border px-3 py-2 active:bg-surface-secondary"
+            >
+              <Text variant="caption" className="font-medium">
+                流转记录 {(detail.events ?? []).length} 条
+              </Text>
+              {showEvents ? (
+                <ChevronUp size={16} color={colors.foregroundSecondary} />
+              ) : (
+                <ChevronDown size={16} color={colors.foregroundSecondary} />
+              )}
+            </Pressable>
+          </View>
+          {showItems
+            ? detail.items?.map((item) => (
+                <View key={item.id} className="rounded-xl bg-surface-secondary px-3 py-2">
+                  <View className="flex-row items-center justify-between gap-2">
+                    <Text variant="caption" className="font-medium">{item.ticketNo}</Text>
+                    <Text variant="caption" tone="secondary">{item.businessDate}</Text>
+                  </View>
+                  <View className="mt-1 flex-row items-center justify-between gap-2">
+                    <Text variant="caption" tone="secondary">
+                      {item.materialName} · 结算重量 {weightText(item.weightMilliTonne)}
+                    </Text>
+                    <Text variant="caption" tone="secondary">单价 {item.unitPrice} · {item.amount} 元</Text>
+                  </View>
                 </View>
-                <View className="flex-1">
-                  <Text variant="caption" tone="secondary">
-                    {fmtDateTime(event.createdAt)} · {event.actorName || '系统'}
-                  </Text>
-                  <Text variant="caption">{event.message || event.action}</Text>
-                </View>
-              </View>
-            );
-          })}
+              ))
+            : null}
+          {showEvents
+            ? (detail.events ?? []).map((event) => {
+                const meta = EVENT_META[event.action] ?? {
+                  label: event.action,
+                  pill: 'bg-surface-secondary',
+                  text: 'text-foreground-secondary',
+                };
+                return (
+                  <View
+                    key={event.id}
+                    className="flex-row items-start gap-2 rounded-xl bg-surface-secondary px-3 py-2"
+                  >
+                    <View className={`rounded-md px-2 py-0.5 ${meta.pill}`}>
+                      <Text variant="caption" className={`font-medium ${meta.text}`}>
+                        {meta.label}
+                      </Text>
+                    </View>
+                    <View className="flex-1">
+                      <Text variant="caption" tone="secondary">
+                        {fmtDateTime(event.createdAt)} · {event.actorName || '系统'}
+                      </Text>
+                      <Text variant="caption">{event.message || event.action}</Text>
+                    </View>
+                  </View>
+                );
+              })
+            : null}
         </Card>
       ) : null}
 

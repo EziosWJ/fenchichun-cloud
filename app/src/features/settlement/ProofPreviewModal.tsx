@@ -87,7 +87,7 @@ export function ProofPreviewModal({
       statusBarTranslucent
       onRequestClose={handleClose}
     >
-      <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-black/90">
+      <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-black">
         <View className="flex-row items-center justify-between gap-3 px-4 py-3">
           <View className="flex-1">
             <Text variant="body-strong" style={{ color: c.onNavy }} numberOfLines={1}>

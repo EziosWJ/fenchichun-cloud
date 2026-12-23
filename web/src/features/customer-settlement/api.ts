@@ -1,4 +1,4 @@
-import { get, getBlob, post } from '../../lib/api/client';
+import { get, getBlob, post, put } from '../../lib/api/client';
 
 export type CSDirection = 'inbound' | 'outbound';
 export type CSRequestStatus = 'PENDING' | 'REJECTED' | 'APPROVED' | 'PAID' | 'WITHDRAWN';
@@ -212,6 +212,8 @@ const base = '/customer-settlement';
 export const csPrices = (params: Record<string, unknown>) => get<CSPricePage>(`${base}/prices`, params);
 export const csCreatePrice = (input: { priceDate: string; materialCode: string; unitPrice: number }) =>
   post<CSPrice>(`${base}/prices`, input);
+export const csUpdatePrice = (input: { priceDate: string; materialCode: string; unitPrice: number }) =>
+  put<CSPrice>(`${base}/prices`, input);
 export const csTickets = (params: Record<string, unknown>) => get<CSTicketPage>(`${base}/tickets`, params);
 export const csCreateRequest = (input: {
   partyCode: string;

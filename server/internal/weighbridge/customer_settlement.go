@@ -382,6 +382,10 @@ func (s *Service) CSCreatePrice(ctx context.Context, in CSPriceInput, actor int6
 	return s.store.CSCreatePrice(ctx, in, actor)
 }
 
+func (s *Service) CSUpdatePrice(ctx context.Context, in CSPriceInput, actor int64) (CSPrice, error) {
+	return s.store.CSUpdatePrice(ctx, in, actor)
+}
+
 func (s *Service) CSTickets(ctx context.Context, q CSTicketQuery) (CSTicketPage, error) {
 	return s.store.CSTickets(ctx, q)
 }

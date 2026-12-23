@@ -525,6 +525,36 @@ const docTemplate = `{
                 "summary": "查询日期与物料单价",
                 "responses": {}
             },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "客户结算"
+                ],
+                "summary": "按日期与物料新增或修改单价",
+                "parameters": [
+                    {
+                        "description": "日期、物料与单价",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/weighbridge.CSPriceInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/weighbridge.ApiEnvelope"
+                        }
+                    }
+                }
+            },
             "post": {
                 "security": [
                     {

@@ -229,10 +229,7 @@ export function CustomerSettlementResubmitDrawer({
       width: 150,
       render: (_, row) => `${row.materialName}${row.materialSpec ? ` / ${row.materialSpec}` : ''}`,
     },
-    { title: '毛重(吨)', key: 'gross', align: 'right', width: 86, render: (_, row) => weightText(row.grossMilliTonne ?? 0) },
-    { title: '皮重(吨)', key: 'tare', align: 'right', width: 86, render: (_, row) => weightText(row.tareMilliTonne ?? 0) },
-    { title: '扣除(吨)', key: 'deduction', align: 'right', width: 82, render: (_, row) => weightText(row.deductionMilliTonne ?? 0) },
-    { title: '结算重量(吨)', key: 'weight', align: 'right', width: 108, render: (_, row) => weightText(row.weightMilliTonne) },
+    { title: '结算重量(吨)', key: 'weight', align: 'right', width: 118, render: (_, row) => weightText(row.weightMilliTonne) },
     {
       title: '单价(元/吨)',
       key: 'price',
@@ -371,7 +368,7 @@ export function CustomerSettlementResubmitDrawer({
               pagination={false}
               dataSource={selectedTickets}
               columns={selectedColumns}
-              scroll={{ x: 920 }}
+              scroll={{ x: 760 }}
             />
           )}
         </Card>

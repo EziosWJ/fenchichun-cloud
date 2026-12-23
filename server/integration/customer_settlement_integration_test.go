@@ -90,6 +90,17 @@ func TestPostgresCustomerSettlementFlow(t *testing.T) {
 	if _, err := svc.CSCreatePrice(ctx, weighbridge.CSPriceInput{PriceDate: "2025-02-01", MaterialCode: "C-M-0006", UnitPrice: 2.60}, 501); !asConflict(err) {
 		t.Fatalf("duplicate price should conflict: %v", err)
 	}
+	createdByUpdate, err := svc.CSUpdatePrice(ctx, weighbridge.CSPriceInput{PriceDate: "2025-02-10", MaterialCode: "C-M-0006", UnitPrice: 2.00}, 501)
+	if err != nil || createdByUpdate.UnitPriceCents != 200 {
+		t.Fatalf("update price insert: %+v %v", createdByUpdate, err)
+	}
+	updatedPrice, err := svc.CSUpdatePrice(ctx, weighbridge.CSPriceInput{PriceDate: "2025-02-10", MaterialCode: "C-M-0006", UnitPrice: 2.10}, 501)
+	if err != nil || updatedPrice.UnitPriceCents != 210 {
+		t.Fatalf("update price modify: %+v %v", updatedPrice, err)
+	}
+	if _, err := svc.CSUpdatePrice(ctx, weighbridge.CSPriceInput{PriceDate: "2025-02-01", MaterialCode: "C-M-0006", UnitPrice: 2.60}, 501); !asConflict(err) {
+		t.Fatalf("modifying price with related ticket should conflict: %v", err)
+	}
 	first, err := svc.CSCreateRequest(ctx, weighbridge.CSCreateRequestInput{
 		PartyCode: "CS1", PartyName: "客户甲", Direction: "outbound",
 		TicketIDs: []int64{ticketIDs[0], ticketIDs[1]},

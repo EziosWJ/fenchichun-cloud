@@ -80,6 +80,7 @@ func RegisterManagementRoutes(authenticated gin.IRouter, handler *Handler, authz
 	authenticated.GET("/weighbridge/statements/parties/detail/export", auth.WithPermission(authz, handler.statementDetailExport, "weighbridge:analytics:statement")...)
 	authenticated.GET("/customer-settlement/prices", auth.WithPermission(authz, handler.csPrices, "customer-settlement:view")...)
 	authenticated.POST("/customer-settlement/prices", auth.WithPermission(authz, handler.csCreatePrice, "customer-settlement:price")...)
+	authenticated.PUT("/customer-settlement/prices", auth.WithPermission(authz, handler.csUpdatePrice, "customer-settlement:price")...)
 	authenticated.GET("/customer-settlement/tickets", auth.WithPermission(authz, handler.csTickets, "customer-settlement:view")...)
 	authenticated.GET("/customer-settlement/requests", auth.WithPermission(authz, handler.csRequests, "customer-settlement:view")...)
 	authenticated.POST("/customer-settlement/requests", auth.WithPermission(authz, handler.csCreateRequest, "customer-settlement:request")...)
