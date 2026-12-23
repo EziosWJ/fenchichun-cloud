@@ -17,10 +17,24 @@ export interface StatementParty extends StatementTotals {
   lastIssuedAt: string;
   firstBusinessDate: string;
   lastBusinessDate: string;
+  settledTicketCount: number;
+  settledWeightMilliTonne: number;
+  unsettledTicketCount: number;
+  unsettledWeightMilliTonne: number;
+  settledAmountCents: number;
+  settledAmount: string;
+  unsettledAmountCents: number;
+  unsettledAmount: string;
 }
 
 export interface StatementPageSummary extends StatementTotals {
   partyCount: number;
+  settledTicketCount: number;
+  settledWeightMilliTonne: number;
+  unsettledTicketCount: number;
+  unsettledWeightMilliTonne: number;
+  settledAmountCents: number;
+  unsettledAmountCents: number;
 }
 
 export interface StatementFreshness {

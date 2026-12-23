@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   DatePicker,
+  Descriptions,
   Drawer,
   Input,
   InputNumber,
@@ -20,23 +21,27 @@ import type { UploadFile } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
+import { useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
+import { downloadBlob } from '../../features/analytics/download';
 import { downloadFile, uploadFiles } from '../../features/files/api';
 import { materials, parties } from '../../features/weighbridge/api';
 import {
   csApprove,
   csCreatePrice,
   csCreateRequest,
+  csLedger,
+  csLedgerExport,
   csPay,
   csPrices,
   csReject,
   csRequest,
   csRequests,
   csRankings,
-  csResubmit,
   csTickets,
   csWithdraw,
   type CSDirection,
+  type CSLedgerRow,
   type CSPrice,
   type CSRankingRow,
   type CSRequest,
@@ -44,6 +49,8 @@ import {
   type CSTicket,
 } from '../../features/customer-settlement/api';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { CustomerSettlementResubmitDrawer } from './CustomerSettlementResubmitDrawer';
+import styles from './CustomerSettlementPage.module.css';
 
 const { RangePicker } = DatePicker;
 
@@ -73,16 +80,32 @@ function amountText(cents: number): string {
   return (cents / 100).toFixed(2);
 }
 
+const LEDGER_STATUS_LABEL: Record<string, { text: string; color: string }> = {
+  UNSETTLED: { text: '未结算', color: 'default' },
+  ...STATUS_LABEL,
+};
+
+const PAYMENT_METHOD_OPTIONS = ['银行转账', '现金', '承兑汇票', '其他'].map((value) => ({
+  label: value,
+  value,
+}));
+
 export default function CustomerSettlementPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
+  const [searchParams] = useSearchParams();
+  const queryParty = searchParams.get('partyCode') ?? undefined;
+  const queryDirection: CSDirection = searchParams.get('direction') === 'outbound' ? 'outbound' : 'inbound';
+  const queryTab = searchParams.get('tab') ?? '';
   const permissions = useAuthStore((state) => state.permissions);
   const can = (code: string) => permissions.includes(code);
-  const [tab, setTab] = useState('settle');
+  const [tab, setTab] = useState(
+    ['settle', 'prices', 'requests', 'rankings', 'ledger'].includes(queryTab) ? queryTab : 'settle',
+  );
 
   // 客户结算
-  const [direction, setDirection] = useState<CSDirection>('inbound');
-  const [partyCode, setPartyCode] = useState<string | undefined>();
+  const [direction, setDirection] = useState<CSDirection>(queryDirection);
+  const [partyCode, setPartyCode] = useState<string | undefined>(queryParty);
   const [ticketStatus, setTicketStatus] = useState('UNSETTLED');
   const [ticketRange, setTicketRange] = useState<[Dayjs, Dayjs]>([
     dayjs().startOf('month'),
@@ -396,6 +419,8 @@ export default function CustomerSettlementPage() {
   const [rejectTarget, setRejectTarget] = useState<number | null>(null);
   const [voucherFiles, setVoucherFiles] = useState<UploadFile[]>([]);
   const [paying, setPaying] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState('银行转账');
+  const [resubmitTarget, setResubmitTarget] = useState<CSRequest | null>(null);
 
   const refreshRequests = async () => {
     await qc.invalidateQueries({ queryKey: ['cs-requests'] });
@@ -431,9 +456,10 @@ export default function CustomerSettlementPage() {
         message.error(uploaded.failed[0]?.message ?? '支付凭证上传失败');
         return;
       }
-      await csPay(activeRequestId, uploaded.succeeded.map((item) => item.id));
+      await csPay(activeRequestId, uploaded.succeeded.map((item) => item.id), paymentMethod);
       message.success('支付已完成');
       setVoucherFiles([]);
+      setPaymentMethod('银行转账');
       await refreshRequests();
     } catch (error) {
       message.error(error instanceof Error ? error.message : '支付失败');
@@ -479,9 +505,111 @@ export default function CustomerSettlementPage() {
   });
   const rankingColumns: ColumnsType<CSRankingRow> = [
     { title: '名称', key: 'name', render: (_, row) => row.name || row.key },
-    { title: '笔数', dataIndex: 'count', key: 'count', align: 'right' },
-    { title: '结算重量(吨)', key: 'weight', align: 'right', render: (_, row) => weightText(row.weightMilliTonne) },
-    { title: '金额(元)', dataIndex: 'amount', key: 'amount', align: 'right' },
+    { title: '已确认笔数', dataIndex: 'count', key: 'count', align: 'right' },
+    { title: '已确认重量(吨)', key: 'weight', align: 'right', render: (_, row) => weightText(row.weightMilliTonne) },
+    { title: '已确认金额(元)', dataIndex: 'amount', key: 'amount', align: 'right' },
+    { title: '已支付金额(元)', dataIndex: 'paidAmount', key: 'paidAmount', align: 'right' },
+    { title: '待审核金额(元)', dataIndex: 'pendingAmount', key: 'pendingAmount', align: 'right' },
+  ];
+
+  // 往来台账
+  const [ledgerPartyCode, setLedgerPartyCode] = useState<string | undefined>(queryParty);
+  const [ledgerDirection, setLedgerDirection] = useState<CSDirection>(queryDirection);
+  const [ledgerRange, setLedgerRange] = useState<[Dayjs, Dayjs] | null>([
+    dayjs().startOf('month'),
+    dayjs().endOf('day'),
+  ]);
+  const [exportingLedger, setExportingLedger] = useState(false);
+  const ledgerFrom = ledgerRange?.[0].format('YYYY-MM-DD') ?? '';
+  const ledgerTo = ledgerRange?.[1].format('YYYY-MM-DD') ?? '';
+  const ledgerQuery = useQuery({
+    queryKey: ['cs-ledger', ledgerPartyCode, ledgerDirection, ledgerFrom, ledgerTo],
+    enabled: Boolean(ledgerPartyCode),
+    queryFn: () =>
+      csLedger({
+        partyCode: ledgerPartyCode,
+        direction: ledgerDirection,
+        from: ledgerFrom || undefined,
+        to: ledgerTo || undefined,
+      }),
+  });
+  const exportLedger = async () => {
+    if (!ledgerPartyCode) {
+      message.error('请选择客户');
+      return;
+    }
+    setExportingLedger(true);
+    try {
+      const blob = await csLedgerExport({
+        partyCode: ledgerPartyCode,
+        direction: ledgerDirection,
+        from: ledgerFrom || undefined,
+        to: ledgerTo || undefined,
+      });
+      downloadBlob(
+        blob,
+        `客户往来台账-${ledgerPartyCode}-${ledgerDirection === 'inbound' ? '入厂' : '出厂'}.csv`,
+      );
+      message.success('往来台账 CSV 已导出');
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '导出失败');
+    } finally {
+      setExportingLedger(false);
+    }
+  };
+  const ledger = ledgerQuery.data;
+  const ledgerColumns: ColumnsType<CSLedgerRow> = [
+    { title: '日期', dataIndex: 'date', key: 'date', width: 104 },
+    {
+      title: '类型',
+      dataIndex: 'rowType',
+      key: 'rowType',
+      width: 76,
+      render: (value: CSLedgerRow['rowType']) =>
+        value === 'payment' ? <Tag color="red">付款</Tag> : <Tag>货款</Tag>,
+    },
+    { title: '过磅单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 140, render: (value?: string) => value || '-' },
+    { title: '付款申请单号', dataIndex: 'requestNo', key: 'requestNo', width: 160, render: (value: string) => value || '-' },
+    {
+      title: '物料',
+      key: 'material',
+      width: 150,
+      render: (_, row) =>
+        row.rowType === 'payment'
+          ? '货款支付'
+          : `${row.materialName ?? ''}${row.materialSpec ? ` / ${row.materialSpec}` : ''}`,
+    },
+    {
+      title: '结算重量(吨)',
+      key: 'weight',
+      align: 'right',
+      width: 120,
+      render: (_, row) => (row.rowType === 'charge' ? weightText(row.weightMilliTonne) : '-'),
+    },
+    {
+      title: '单价(元/吨)',
+      dataIndex: 'unitPrice',
+      key: 'unitPrice',
+      align: 'right',
+      width: 110,
+      render: (value?: string) => value || '-',
+    },
+    { title: '金额(元)', dataIndex: 'amount', key: 'amount', align: 'right', width: 112 },
+    { title: '累计已付(元)', dataIndex: 'paidToDate', key: 'paidToDate', align: 'right', width: 120 },
+    { title: '未结账余额(元)', dataIndex: 'balance', key: 'balance', align: 'right', width: 130 },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      key: 'status',
+      width: 90,
+      render: (value: string) => (
+        <Tag color={LEDGER_STATUS_LABEL[value]?.color ?? 'default'}>
+          {LEDGER_STATUS_LABEL[value]?.text ?? value}
+        </Tag>
+      ),
+    },
+    { title: '付款方式', dataIndex: 'paymentMethod', key: 'paymentMethod', width: 100, render: (value?: string) => value || '-' },
+    { title: '备注', dataIndex: 'remark', key: 'remark', width: 180, render: (value?: string) => value || '-' },
   ];
 
   return (
@@ -732,12 +860,93 @@ export default function CustomerSettlementPage() {
                         { title: '日期', dataIndex: 'date', key: 'date' },
                         { title: '物料', key: 'material', render: (_, row) => `${row.materialName}（${row.materialCode}）` },
                         { title: '单价(元/吨)', dataIndex: 'unitPrice', key: 'unitPrice', align: 'right' },
-                        { title: '笔数', dataIndex: 'count', key: 'count', align: 'right' },
-                        { title: '结算重量(吨)', key: 'weight', align: 'right', render: (_, row) => weightText(row.weightMilliTonne) },
-                        { title: '金额(元)', dataIndex: 'amount', key: 'amount', align: 'right' },
+                        { title: '已确认笔数', dataIndex: 'count', key: 'count', align: 'right' },
+                        { title: '已确认重量(吨)', key: 'weight', align: 'right', render: (_, row) => weightText(row.weightMilliTonne) },
+                        { title: '已确认金额(元)', dataIndex: 'amount', key: 'amount', align: 'right' },
+                        { title: '已支付金额(元)', dataIndex: 'paidAmount', key: 'paidAmount', align: 'right' },
+                        { title: '待审核金额(元)', dataIndex: 'pendingAmount', key: 'pendingAmount', align: 'right' },
                       ]}
                     />
                   </Card>
+                </Space>
+              ),
+            },
+            {
+              key: 'ledger',
+              label: '往来台账',
+              children: (
+                <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+                  <Space wrap>
+                    <Select
+                      style={{ width: 130 }}
+                      value={ledgerDirection}
+                      onChange={(value: CSDirection) => setLedgerDirection(value)}
+                      options={[
+                        { label: '入厂', value: 'inbound' },
+                        { label: '出厂', value: 'outbound' },
+                      ]}
+                    />
+                    <Select
+                      showSearch
+                      optionFilterProp="label"
+                      placeholder="选择客户"
+                      style={{ width: 240 }}
+                      value={ledgerPartyCode}
+                      onChange={setLedgerPartyCode}
+                      options={(partiesQuery.data ?? []).map((party) => ({
+                        label: `${party.name}（${party.code}）`,
+                        value: party.code,
+                      }))}
+                    />
+                    <RangePicker
+                      allowClear
+                      value={ledgerRange}
+                      onChange={(values) => {
+                        if (values?.[0] && values[1]) setLedgerRange([values[0], values[1]]);
+                        else setLedgerRange(null);
+                      }}
+                    />
+                    <Button
+                      onClick={() => void exportLedger()}
+                      loading={exportingLedger}
+                      disabled={!ledgerPartyCode}
+                    >
+                      导出台账 CSV
+                    </Button>
+                  </Space>
+                  {!ledgerPartyCode ? (
+                    <Typography.Text type="secondary">请选择客户</Typography.Text>
+                  ) : (
+                    <>
+                      {ledger ? (
+                        <Space wrap>
+                          <Tag>期初余额 {ledger.summary.openingBalance} 元</Tag>
+                          <Tag>本期笔数 {ledger.summary.chargeCount}</Tag>
+                          <Tag>本期货款 {ledger.summary.chargeAmount} 元</Tag>
+                          <Tag color="blue">本期已付 {ledger.summary.paidAmount} 元</Tag>
+                          <Tag color={ledger.summary.balanced ? 'success' : 'warning'}>
+                            未结账余额 {ledger.summary.closingBalance} 元
+                          </Tag>
+                          <Tag color={ledger.summary.balanced ? 'success' : 'error'}>
+                            {ledger.summary.balanced ? '对账正确' : '存在未结账'}
+                          </Tag>
+                          {ledger.summary.unpricedCount > 0 ? (
+                            <Tag color="warning">单价待维护 {ledger.summary.unpricedCount} 笔</Tag>
+                          ) : null}
+                        </Space>
+                      ) : null}
+                      <Table
+                        rowKey="key"
+                        size="small"
+                        loading={ledgerQuery.isLoading}
+                        dataSource={ledger?.rows ?? []}
+                        columns={ledgerColumns}
+                        pagination={false}
+                        scroll={{ x: 1560 }}
+                        rowClassName={(row) => (row.rowType === 'payment' ? styles.paymentRow : '')}
+                      />
+                    </>
+                  )}
                 </Space>
               ),
             },
@@ -758,7 +967,7 @@ export default function CustomerSettlementPage() {
               )}
               {detail.status === 'REJECTED' && can('customer-settlement:request') && (
                 <>
-                  <Button type="primary" onClick={() => void runAction(() => csResubmit(detail.id), '已重新提交')}>重新提交</Button>
+                  <Button type="primary" onClick={() => setResubmitTarget(detail)}>修改重提</Button>
                   <Button danger onClick={() => void runAction(() => csWithdraw(detail.id), '申请已作废')}>作废</Button>
                 </>
               )}
@@ -777,6 +986,38 @@ export default function CustomerSettlementPage() {
             <Typography.Text>
               {detail.partyName} · {detail.direction === 'inbound' ? '入厂' : '出厂'} · {detail.totalCount} 笔 · {weightText(detail.totalWeightMilliTonne)} 吨 · {detail.totalAmount} 元
             </Typography.Text>
+            <Descriptions
+              size="small"
+              column={2}
+              items={[
+                {
+                  key: 'created',
+                  label: '提交',
+                  children: `${detail.createdByName || '-'} · ${dayjs(detail.createdAt).format('YYYY-MM-DD HH:mm')}`,
+                },
+                {
+                  key: 'approved',
+                  label: detail.status === 'REJECTED' ? '驳回' : '审批',
+                  children: detail.approvedByName
+                    ? `${detail.approvedByName}${detail.approvedAt ? ` · ${dayjs(detail.approvedAt).format('YYYY-MM-DD HH:mm')}` : ''}`
+                    : '-',
+                },
+                ...(detail.paidAt
+                  ? [
+                      {
+                        key: 'paid',
+                        label: '支付',
+                        children: `${detail.paidByName || '-'} · ${dayjs(detail.paidAt).format('YYYY-MM-DD HH:mm')}`,
+                      },
+                      {
+                        key: 'method',
+                        label: '付款方式',
+                        children: detail.paymentMethod || '-',
+                      },
+                    ]
+                  : []),
+              ]}
+            />
             {detail.rejectReason ? <Typography.Text type="danger">驳回原因：{detail.rejectReason}</Typography.Text> : null}
             <Table
               rowKey="id"
@@ -808,7 +1049,15 @@ export default function CustomerSettlementPage() {
                   <Button>选择 PNG/JPG（最多 5 张）</Button>
                 </Upload>
                 <div style={{ marginTop: 12 }}>
-                  <Button type="primary" loading={paying} onClick={() => void payActive()}>完成支付</Button>
+                  <Space wrap>
+                    <Select
+                      style={{ width: 132 }}
+                      value={paymentMethod}
+                      onChange={setPaymentMethod}
+                      options={PAYMENT_METHOD_OPTIONS}
+                    />
+                    <Button type="primary" loading={paying} onClick={() => void payActive()}>完成支付</Button>
+                  </Space>
                 </div>
               </Card>
             ) : null}
@@ -852,6 +1101,21 @@ export default function CustomerSettlementPage() {
       >
         <Input.TextArea rows={4} value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} placeholder="驳回原因" />
       </Modal>
+
+      {resubmitTarget ? (
+        <CustomerSettlementResubmitDrawer
+          key={resubmitTarget.id}
+          request={resubmitTarget}
+          onClose={() => setResubmitTarget(null)}
+          onSubmitted={(updated) => {
+            setResubmitTarget(null);
+            void (async () => {
+              await refreshRequests();
+              setActiveRequestId(updated.id);
+            })();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

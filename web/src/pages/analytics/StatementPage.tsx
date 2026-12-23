@@ -9,10 +9,12 @@ import {
   Popover,
   Segmented,
   Select,
+  Tag,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useQuery } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
+import { useNavigate } from 'react-router-dom';
 import {
   CalendarDays,
   ChevronDown,
@@ -22,6 +24,7 @@ import {
 } from 'lucide-react';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
+import { paths } from '../../config/paths';
 import { useListUrlState } from '../../hooks/useListUrlState';
 import { getApiErrorMessage } from '../../lib/api/errors';
 import {
@@ -111,6 +114,7 @@ function compactDateTime(value: string): string {
 
 export default function StatementPage() {
   const { message } = App.useApp();
+  const navigate = useNavigate();
   const { state, actions } = useListUrlState(config);
   const initialized = useRef(false);
   const [keyword, setKeyword] = useState(state.keyword);
@@ -511,25 +515,74 @@ export default function StatementPage() {
       },
     },
     {
+      title: '结算情况',
+      key: 'settlement',
+      width: 170,
+      render: (_, row) => (
+        <div className={styles.dateRange}>
+          <div>
+            已结算 {tonnes(row.settledWeightMilliTonne)} / 未结算 {tonnes(row.unsettledWeightMilliTonne)}
+          </div>
+          <div className={styles.dateRangeEnd}>
+            {row.settledTicketCount} / {row.unsettledTicketCount} 笔
+            {row.settledTicketCount > 0 ? (
+              <Tag color="blue" style={{ marginLeft: 6 }}>
+                已结算
+              </Tag>
+            ) : (
+              <Tag style={{ marginLeft: 6 }}>未结算</Tag>
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: '结算金额',
+      key: 'settledAmount',
+      align: 'right',
+      width: 150,
+      className: styles.numeric,
+      render: (_, row) => (
+        <div className={styles.dateRange}>
+          <div>已结 ¥ {row.settledAmount}</div>
+          <div className={styles.dateRangeEnd}>未结 ¥ {row.unsettledAmount}</div>
+        </div>
+      ),
+    },
+    {
       title: '',
       key: 'actions',
-      width: 40,
+      width: 122,
       align: 'center',
       render: (_, row) => {
         const open = isSelected(row);
         return (
-          <Button
-            type="text"
-            size="small"
-            className={styles.expandButton}
-            aria-label={open ? '收起对账单' : '查看对账单'}
-            aria-expanded={open}
-            onClick={(event) => {
-              event.stopPropagation();
-              toggleSelected(row);
-            }}
-            icon={open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-          />
+          <div className={styles.rowActions}>
+            <Button
+              type="link"
+              size="small"
+              onClick={(event) => {
+                event.stopPropagation();
+                navigate(
+                  `${paths.analyticsSettlement}?partyCode=${encodeURIComponent(row.partyCode)}&direction=${direction}`,
+                );
+              }}
+            >
+              去结算
+            </Button>
+            <Button
+              type="text"
+              size="small"
+              className={styles.expandButton}
+              aria-label={open ? '收起对账单' : '查看对账单'}
+              aria-expanded={open}
+              onClick={(event) => {
+                event.stopPropagation();
+                toggleSelected(row);
+              }}
+              icon={open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            />
+          </div>
         );
       },
     },
@@ -863,7 +916,7 @@ export default function StatementPage() {
               </Button>
             }
             emptyDescription="当前期间没有符合条件的有效过磅单"
-            scrollX={956}
+            scrollX={1210}
             onRow={(row) => ({
               onClick: () => toggleSelected(row),
               style: { cursor: 'pointer' },

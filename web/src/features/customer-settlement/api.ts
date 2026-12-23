@@ -1,4 +1,4 @@
-import { get, post } from '../../lib/api/client';
+import { get, getBlob, post } from '../../lib/api/client';
 
 export type CSDirection = 'inbound' | 'outbound';
 export type CSRequestStatus = 'PENDING' | 'REJECTED' | 'APPROVED' | 'PAID' | 'WITHDRAWN';
@@ -97,6 +97,7 @@ export interface CSRequest {
   approvedAt?: string;
   paidByName?: string;
   paidAt?: string;
+  paymentMethod: string;
   items?: CSRequestItem[];
   events?: CSRequestEvent[];
 }
@@ -114,6 +115,15 @@ export interface CSRankingRow {
   count: number;
   weightMilliTonne: number;
   amount: string;
+  amountCents: number;
+  paidCount: number;
+  paidWeightMilliTonne: number;
+  paidAmount: string;
+  paidAmountCents: number;
+  pendingCount: number;
+  pendingWeightMilliTonne: number;
+  pendingAmount: string;
+  pendingAmountCents: number;
 }
 
 export interface CSDatePriceRankingRow {
@@ -124,6 +134,15 @@ export interface CSDatePriceRankingRow {
   count: number;
   weightMilliTonne: number;
   amount: string;
+  amountCents: number;
+  paidCount: number;
+  paidWeightMilliTonne: number;
+  paidAmount: string;
+  paidAmountCents: number;
+  pendingCount: number;
+  pendingWeightMilliTonne: number;
+  pendingAmount: string;
+  pendingAmountCents: number;
 }
 
 export interface CSRankings {
@@ -131,6 +150,61 @@ export interface CSRankings {
   materials: CSRankingRow[];
   sites: CSRankingRow[];
   datePrices: CSDatePriceRankingRow[];
+}
+
+export interface CSResubmitInput {
+  ticketIds: number[];
+  prices: { priceDate: string; materialCode: string; unitPrice: number }[];
+}
+
+export interface CSLedgerRow {
+  key: string;
+  rowType: 'charge' | 'payment';
+  date: string;
+  ticketNo?: string;
+  plate?: string;
+  requestId: number;
+  requestNo: string;
+  materialCode?: string;
+  materialName?: string;
+  materialSpec?: string;
+  weightMilliTonne: number;
+  unitPrice?: string;
+  amountCents: number;
+  amount: string;
+  paidToDateCents: number;
+  paidToDate: string;
+  balanceCents: number;
+  balance: string;
+  status: string;
+  paymentMethod?: string;
+  remark?: string;
+}
+
+export interface CSLedgerSummary {
+  chargeCount: number;
+  chargeWeightMilliTonne: number;
+  chargeAmountCents: number;
+  chargeAmount: string;
+  paymentCount: number;
+  paidAmountCents: number;
+  paidAmount: string;
+  openingBalanceCents: number;
+  openingBalance: string;
+  closingBalanceCents: number;
+  closingBalance: string;
+  unpricedCount: number;
+  balanced: boolean;
+}
+
+export interface CSLedger {
+  partyCode: string;
+  partyName: string;
+  direction: CSDirection;
+  from: string;
+  to: string;
+  summary: CSLedgerSummary;
+  rows: CSLedgerRow[];
 }
 
 const base = '/customer-settlement';
@@ -149,9 +223,12 @@ export const csCreateRequest = (input: {
 export const csRequests = (params: Record<string, unknown>) => get<CSRequestPage>(`${base}/requests`, params);
 export const csRequest = (id: number) => get<CSRequest>(`${base}/requests/${id}`);
 export const csWithdraw = (id: number) => post<CSRequest>(`${base}/requests/${id}/withdraw`);
-export const csResubmit = (id: number) => post<CSRequest>(`${base}/requests/${id}/resubmit`);
+export const csResubmit = (id: number, input?: CSResubmitInput) =>
+  post<CSRequest>(`${base}/requests/${id}/resubmit`, input);
 export const csApprove = (id: number) => post<CSRequest>(`${base}/requests/${id}/approve`);
 export const csReject = (id: number, reason: string) => post<CSRequest>(`${base}/requests/${id}/reject`, { reason });
-export const csPay = (id: number, voucherFileIds: number[]) =>
-  post<CSRequest>(`${base}/requests/${id}/pay`, { voucherFileIds });
+export const csPay = (id: number, voucherFileIds: number[], paymentMethod?: string) =>
+  post<CSRequest>(`${base}/requests/${id}/pay`, { voucherFileIds, paymentMethod });
 export const csRankings = (params: Record<string, unknown>) => get<CSRankings>(`${base}/rankings`, params);
+export const csLedger = (params: Record<string, unknown>) => get<CSLedger>(`${base}/ledger`, params);
+export const csLedgerExport = (params: Record<string, unknown>) => getBlob(`${base}/ledger/export`, params);

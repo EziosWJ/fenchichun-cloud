@@ -528,6 +528,19 @@ export function StatementSheet({
       align: 'right',
       render: (_, row) => <strong>{finalNet(row.ticket)}</strong>,
     },
+    {
+      title: '结算状态',
+      key: 'settled',
+      width: 110,
+      render: (_, row) =>
+        row.settled ? (
+          <Tooltip title={row.settledRequestNo ? `申请单 ${row.settledRequestNo}` : undefined}>
+            <Tag color="blue">已结算</Tag>
+          </Tooltip>
+        ) : (
+          <Tag>未结算</Tag>
+        ),
+    },
     { title: '状态', key: 'status', width: 60, render: () => <Tag color="green">有效</Tag> },
   ];
 
@@ -863,7 +876,7 @@ export function StatementSheet({
                 loading={ticketList.isFetching}
                 size="small"
                 tableLayout="fixed"
-                scroll={{ x: 1390 }}
+                scroll={{ x: 1500 }}
                 expandable={{
                   columnWidth: 40,
                   fixed: 'left',

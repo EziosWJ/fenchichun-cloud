@@ -298,6 +298,13 @@
   width: 180px;
 }
 
+.rowActions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
 .unitNote {
   margin-left: 4px;
   color: var(--ant-color-text-tertiary);
