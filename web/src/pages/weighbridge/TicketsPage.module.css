@@ -38,6 +38,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+.clickableRow {
+  cursor: pointer;
+}
+
+.activeRow {
+  cursor: pointer;
+}
+
+.activeRow > td {
+  background: var(--ant-color-primary-bg) !important;
+}
+
 .detail {
   max-height: min(70vh, 720px);
   overflow-y: auto;

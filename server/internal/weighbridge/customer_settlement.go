@@ -83,24 +83,27 @@ type CSPricePage struct {
 }
 
 type CSTicket struct {
-	ID               int64  `json:"id"`
-	TicketNo         string `json:"ticketNo"`
-	Plate            string `json:"plate"`
-	SiteCode         string `json:"siteCode"`
-	SiteName         string `json:"siteName"`
-	PartyCode        string `json:"partyCode"`
-	PartyName        string `json:"partyName"`
-	MaterialCode     string `json:"materialCode"`
-	MaterialName     string `json:"materialName"`
-	MaterialSpec     string `json:"materialSpec"`
-	Direction        string `json:"direction"`
-	BusinessDate     string `json:"businessDate"`
-	WeightMilliTonne int64  `json:"weightMilliTonne"`
-	Settled          bool   `json:"settled"`
-	SettledRequestID *int64 `json:"settledRequestId,omitempty"`
-	SettledRequestNo string `json:"settledRequestNo,omitempty"`
-	UnitPrice        string `json:"unitPrice,omitempty"`
-	UnitPriceCents   *int64 `json:"unitPriceCents,omitempty"`
+	ID                  int64  `json:"id"`
+	TicketNo            string `json:"ticketNo"`
+	Plate               string `json:"plate"`
+	SiteCode            string `json:"siteCode"`
+	SiteName            string `json:"siteName"`
+	PartyCode           string `json:"partyCode"`
+	PartyName           string `json:"partyName"`
+	MaterialCode        string `json:"materialCode"`
+	MaterialName        string `json:"materialName"`
+	MaterialSpec        string `json:"materialSpec"`
+	Direction           string `json:"direction"`
+	BusinessDate        string `json:"businessDate"`
+	GrossMilliTonne     int64  `json:"grossMilliTonne"`
+	TareMilliTonne      int64  `json:"tareMilliTonne"`
+	DeductionMilliTonne int64  `json:"deductionMilliTonne"`
+	WeightMilliTonne    int64  `json:"weightMilliTonne"`
+	Settled             bool   `json:"settled"`
+	SettledRequestID    *int64 `json:"settledRequestId,omitempty"`
+	SettledRequestNo    string `json:"settledRequestNo,omitempty"`
+	UnitPrice           string `json:"unitPrice,omitempty"`
+	UnitPriceCents      *int64 `json:"unitPriceCents,omitempty"`
 }
 
 type CSTicketPage struct {
@@ -111,21 +114,24 @@ type CSTicketPage struct {
 }
 
 type CSRequestItem struct {
-	ID               int64  `json:"id"`
-	TicketID         int64  `json:"ticketId"`
-	TicketNo         string `json:"ticketNo"`
-	Plate            string `json:"plate"`
-	SiteCode         string `json:"siteCode"`
-	MaterialCode     string `json:"materialCode"`
-	MaterialName     string `json:"materialName"`
-	MaterialSpec     string `json:"materialSpec"`
-	Direction        string `json:"direction"`
-	BusinessDate     string `json:"businessDate"`
-	WeightMilliTonne int64  `json:"weightMilliTonne"`
-	UnitPrice        string `json:"unitPrice"`
-	UnitPriceCents   int64  `json:"unitPriceCents"`
-	AmountCents      int64  `json:"amountCents"`
-	Amount           string `json:"amount"`
+	ID                  int64  `json:"id"`
+	TicketID            int64  `json:"ticketId"`
+	TicketNo            string `json:"ticketNo"`
+	Plate               string `json:"plate"`
+	SiteCode            string `json:"siteCode"`
+	MaterialCode        string `json:"materialCode"`
+	MaterialName        string `json:"materialName"`
+	MaterialSpec        string `json:"materialSpec"`
+	Direction           string `json:"direction"`
+	BusinessDate        string `json:"businessDate"`
+	GrossMilliTonne     int64  `json:"grossMilliTonne"`
+	TareMilliTonne      int64  `json:"tareMilliTonne"`
+	DeductionMilliTonne int64  `json:"deductionMilliTonne"`
+	WeightMilliTonne    int64  `json:"weightMilliTonne"`
+	UnitPrice           string `json:"unitPrice"`
+	UnitPriceCents      int64  `json:"unitPriceCents"`
+	AmountCents         int64  `json:"amountCents"`
+	Amount              string `json:"amount"`
 }
 
 type CSRequestEvent struct {

@@ -63,10 +63,14 @@ function keyOf(date: string, materialCode: string): string {
   return `${date}\u0000${materialCode}`;
 }
 
-function amountText(weightMilliTonne: number, priceCents: number, existing?: string): string {
-  if (existing) return existing;
-  if (!priceCents) return '0.00';
-  return (((weightMilliTonne * priceCents) + 500) / 1000 / 100).toFixed(2);
+/** 与后端一致：结算重量（千分之一吨）× 单价（分/吨）折算为分，四舍五入。 */
+function lineAmountCents(weightMilliTonne: number, priceCents: number): number {
+  if (weightMilliTonne <= 0 || priceCents <= 0) return 0;
+  return Math.floor((weightMilliTonne * priceCents + 500) / 1000);
+}
+
+function amountText(cents: number): string {
+  return (cents / 100).toFixed(2);
 }
 
 export default function CustomerSettlementPage() {
@@ -157,30 +161,107 @@ export default function CustomerSettlementPage() {
   }, [selectedTickets]);
 
   const groupedKeys = useMemo(() => {
-    const map = new Map<string, { date: string; materialCode: string; materialName: string; weight: number }>();
+    const map = new Map<
+      string,
+      {
+        date: string;
+        materialCode: string;
+        materialName: string;
+        weight: number;
+        gross: number;
+        tare: number;
+        deduction: number;
+        count: number;
+      }
+    >();
     selectedTickets.forEach((ticket) => {
       const key = keyOf(ticket.businessDate, ticket.materialCode);
       const current = map.get(key);
-      if (current) current.weight += ticket.weightMilliTonne;
-      else
+      if (current) {
+        current.weight += ticket.weightMilliTonne;
+        current.gross += ticket.grossMilliTonne ?? 0;
+        current.tare += ticket.tareMilliTonne ?? 0;
+        current.deduction += ticket.deductionMilliTonne ?? 0;
+        current.count += 1;
+      } else
         map.set(key, {
           date: ticket.businessDate,
           materialCode: ticket.materialCode,
           materialName: ticket.materialName,
           weight: ticket.weightMilliTonne,
+          gross: ticket.grossMilliTonne ?? 0,
+          tare: ticket.tareMilliTonne ?? 0,
+          deduction: ticket.deductionMilliTonne ?? 0,
+          count: 1,
         });
     });
     return Array.from(map.entries()).map(([key, value]) => ({ key, ...value }));
   }, [selectedTickets]);
 
+  const priceCentsOf = (key: string): number =>
+    prices[key]?.unitPriceCents ?? Math.round((priceInputs[key] ?? 0) * 100);
+
+  const groupSummaries = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        key: string;
+        date: string;
+        materialCode: string;
+        materialName: string;
+        unitPriceCents: number;
+        count: number;
+        weight: number;
+        gross: number;
+        tare: number;
+        deduction: number;
+        amountCents: number;
+      }
+    >();
+    selectedTickets.forEach((ticket) => {
+      const key = keyOf(ticket.businessDate, ticket.materialCode);
+      const priceCents = priceCentsOf(key);
+      const current =
+        groups.get(key) ??
+        ({
+          key,
+          date: ticket.businessDate,
+          materialCode: ticket.materialCode,
+          materialName: ticket.materialName,
+          unitPriceCents: priceCents,
+          count: 0,
+          weight: 0,
+          gross: 0,
+          tare: 0,
+          deduction: 0,
+          amountCents: 0,
+        } as const);
+      groups.set(key, {
+        ...current,
+        unitPriceCents: priceCents,
+        count: current.count + 1,
+        weight: current.weight + ticket.weightMilliTonne,
+        gross: current.gross + (ticket.grossMilliTonne ?? 0),
+        tare: current.tare + (ticket.tareMilliTonne ?? 0),
+        deduction: current.deduction + (ticket.deductionMilliTonne ?? 0),
+        amountCents: current.amountCents + lineAmountCents(ticket.weightMilliTonne, priceCents),
+      });
+    });
+    return Array.from(groups.values());
+    // prices / priceInputs drive unit price and group amount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedTickets, prices, priceInputs]);
+
   const totalWeight = selectedTickets.reduce((sum, item) => sum + item.weightMilliTonne, 0);
+  const totalGross = selectedTickets.reduce((sum, item) => sum + (item.grossMilliTonne ?? 0), 0);
+  const totalTare = selectedTickets.reduce((sum, item) => sum + (item.tareMilliTonne ?? 0), 0);
+  const totalDeduction = selectedTickets.reduce((sum, item) => sum + (item.deductionMilliTonne ?? 0), 0);
   const totalAmountCents = selectedTickets.reduce((sum, ticket) => {
     const key = keyOf(ticket.businessDate, ticket.materialCode);
-    const fixed = prices[key];
-    const cents = fixed ? fixed.unitPriceCents : Math.round((priceInputs[key] ?? 0) * 100);
-    return sum + ((ticket.weightMilliTonne * cents + 500) / 1000);
+    return sum + lineAmountCents(ticket.weightMilliTonne, priceCentsOf(key));
   }, 0);
-  const totalAmount = (totalAmountCents / 100).toFixed(2);
+  const totalAmount = amountText(totalAmountCents);
+  const allPricesReady = groupedKeys.every(({ key }) => priceCentsOf(key) > 0);
 
   const submitRequest = async () => {
     if (!partyCode) {
@@ -235,14 +316,18 @@ export default function CustomerSettlementPage() {
   ];
 
   const selectedColumns: ColumnsType<CSTicket> = [
-    { title: '日期', dataIndex: 'businessDate', key: 'businessDate', width: 110 },
-    { title: '单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 140 },
-    { title: '物料', key: 'material', render: (_, row) => row.materialName },
-    { title: '结算重量(吨)', key: 'weight', align: 'right', width: 110, render: (_, row) => weightText(row.weightMilliTonne) },
+    { title: '日期', dataIndex: 'businessDate', key: 'businessDate', width: 96 },
+    { title: '入库单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 124 },
+    { title: '名称', key: 'material', width: 150, render: (_, row) => `${row.materialName}${row.materialSpec ? ` / ${row.materialSpec}` : ''}` },
+    { title: '单位', key: 'unit', width: 50, render: () => '吨' },
+    { title: '毛重(吨)', key: 'gross', align: 'right', width: 82, render: (_, row) => weightText(row.grossMilliTonne ?? 0) },
+    { title: '皮重(吨)', key: 'tare', align: 'right', width: 82, render: (_, row) => weightText(row.tareMilliTonne ?? 0) },
+    { title: '扣除(吨)', key: 'deduction', align: 'right', width: 78, render: (_, row) => weightText(row.deductionMilliTonne ?? 0) },
+    { title: '入库数量(吨)', key: 'weight', align: 'right', width: 100, render: (_, row) => weightText(row.weightMilliTonne) },
     {
       title: '单价(元/吨)',
       key: 'price',
-      width: 140,
+      width: 112,
       render: (_, row) => {
         const key = keyOf(row.businessDate, row.materialCode);
         if (prices[key]) return <Typography.Text>{prices[key].unitPrice}</Typography.Text>;
@@ -252,20 +337,19 @@ export default function CustomerSettlementPage() {
             precision={2}
             value={priceInputs[key] ?? null}
             onChange={(value) => setPriceInputs((prev) => ({ ...prev, [key]: value == null ? null : Number(value) }))}
-            style={{ width: 110 }}
+            style={{ width: 96 }}
           />
         );
       },
     },
     {
-      title: '金额(元)',
+      title: '金额/结账金额(元)',
       key: 'amount',
       align: 'right',
-      width: 120,
+      width: 118,
       render: (_, row) => {
         const key = keyOf(row.businessDate, row.materialCode);
-        const cents = prices[key]?.unitPriceCents ?? Math.round((priceInputs[key] ?? 0) * 100);
-        return amountText(row.weightMilliTonne, cents);
+        return amountText(lineAmountCents(row.weightMilliTonne, priceCentsOf(key)));
       },
     },
   ];
@@ -462,12 +546,81 @@ export default function CustomerSettlementPage() {
                       onChange: setTicketPage,
                     }}
                   />
-                  <Card size="small" title={`已选 ${selectedTickets.length} 笔 · 结算重量 ${weightText(totalWeight)} 吨 · 总金额 ${totalAmount} 元`}>
+                  <Card size="small" title="所选过磅单明细与吨数汇总">
                     {selectedTickets.length === 0 ? (
                       <Typography.Text type="secondary">请选择过磅单</Typography.Text>
                     ) : (
                       <>
-                        <Table rowKey="id" size="small" pagination={false} dataSource={selectedTickets} columns={selectedColumns} />
+                        <Space wrap style={{ marginBottom: 12 }}>
+                          <Tag color="blue">已选 {selectedTickets.length} 笔</Tag>
+                          <Tag>总毛重 {weightText(totalGross)} 吨</Tag>
+                          <Tag>总皮重 {weightText(totalTare)} 吨</Tag>
+                          <Tag>总扣除 {weightText(totalDeduction)} 吨</Tag>
+                          <Tag color="green">入库数量合计 {weightText(totalWeight)} 吨</Tag>
+                          <Tag color="gold">本次结账金额 {totalAmount} 元</Tag>
+                          <Tag color={allPricesReady ? 'success' : 'warning'}>
+                            {allPricesReady ? '对账正确' : '待完善单价'}
+                          </Tag>
+                        </Space>
+                        <Table
+                          rowKey="id"
+                          size="small"
+                          pagination={false}
+                          dataSource={selectedTickets}
+                          columns={selectedColumns}
+                        />
+                        <Typography.Title level={5} style={{ marginTop: 16, marginBottom: 8 }}>
+                          按日期 / 物料 / 单价汇总
+                        </Typography.Title>
+                        <Table
+                          rowKey="key"
+                          size="small"
+                          pagination={false}
+                          dataSource={groupSummaries}
+                          scroll={{ x: 980 }}
+                          columns={[
+                            { title: '日期', dataIndex: 'date', key: 'date', width: 110 },
+                            { title: '物料', key: 'material', render: (_, row) => `${row.materialName}（${row.materialCode}）` },
+                            {
+                              title: '单价(元/吨)',
+                              key: 'unitPrice',
+                              align: 'right',
+                              width: 120,
+                              render: (_, row) => (row.unitPriceCents > 0 ? amountText(row.unitPriceCents) : '待填写'),
+                            },
+                            { title: '笔数', dataIndex: 'count', key: 'count', align: 'right', width: 70 },
+                            { title: '毛重(吨)', key: 'gross', align: 'right', width: 100, render: (_, row) => weightText(row.gross) },
+                            { title: '皮重(吨)', key: 'tare', align: 'right', width: 100, render: (_, row) => weightText(row.tare) },
+                            { title: '扣除(吨)', key: 'deduction', align: 'right', width: 100, render: (_, row) => weightText(row.deduction) },
+                            { title: '入库数量(吨)', key: 'weight', align: 'right', width: 120, render: (_, row) => weightText(row.weight) },
+                            { title: '金额(元)', key: 'amount', align: 'right', width: 115, render: (_, row) => amountText(row.amountCents) },
+                          ]}
+                          summary={() => (
+                            <Table.Summary.Row>
+                              <Table.Summary.Cell index={0} colSpan={3}>
+                                <strong>合计</strong>
+                              </Table.Summary.Cell>
+                              <Table.Summary.Cell index={3} align="right">
+                                <strong>{selectedTickets.length}</strong>
+                              </Table.Summary.Cell>
+                              <Table.Summary.Cell index={4} align="right">
+                                <strong>{weightText(totalGross)}</strong>
+                              </Table.Summary.Cell>
+                              <Table.Summary.Cell index={5} align="right">
+                                <strong>{weightText(totalTare)}</strong>
+                              </Table.Summary.Cell>
+                              <Table.Summary.Cell index={6} align="right">
+                                <strong>{weightText(totalDeduction)}</strong>
+                              </Table.Summary.Cell>
+                              <Table.Summary.Cell index={7} align="right">
+                                <strong>{weightText(totalWeight)}</strong>
+                              </Table.Summary.Cell>
+                              <Table.Summary.Cell index={8} align="right">
+                                <strong>{totalAmount}</strong>
+                              </Table.Summary.Cell>
+                            </Table.Summary.Row>
+                          )}
+                        />
                         <Space style={{ marginTop: 12 }} wrap>
                           {groupedKeys.filter(({ key }) => !prices[key]).map(({ key, date, materialName }) => (
                             <Tag key={key} color="warning">
@@ -622,11 +775,15 @@ export default function CustomerSettlementPage() {
               size="small"
               pagination={false}
               dataSource={detail.items ?? []}
+              scroll={{ x: 860 }}
               columns={[
-                { title: '日期', dataIndex: 'businessDate', key: 'businessDate' },
-                { title: '单号', dataIndex: 'ticketNo', key: 'ticketNo' },
-                { title: '物料', dataIndex: 'materialName', key: 'materialName' },
-                { title: '结算重量(吨)', key: 'weight', align: 'right', render: (_, row) => weightText(row.weightMilliTonne) },
+                { title: '日期', dataIndex: 'businessDate', key: 'businessDate', width: 100 },
+                { title: '入库单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 130 },
+                { title: '名称', dataIndex: 'materialName', key: 'materialName' },
+                { title: '毛重', key: 'gross', align: 'right', render: (_, row) => weightText(row.grossMilliTonne ?? 0) },
+                { title: '皮重', key: 'tare', align: 'right', render: (_, row) => weightText(row.tareMilliTonne ?? 0) },
+                { title: '扣除', key: 'deduction', align: 'right', render: (_, row) => weightText(row.deductionMilliTonne ?? 0) },
+                { title: '入库数量', key: 'weight', align: 'right', render: (_, row) => weightText(row.weightMilliTonne) },
                 { title: '单价', dataIndex: 'unitPrice', key: 'unitPrice', align: 'right' },
                 { title: '金额', dataIndex: 'amount', key: 'amount', align: 'right' },
               ]}

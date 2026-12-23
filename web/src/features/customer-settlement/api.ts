@@ -32,6 +32,9 @@ export interface CSTicket {
   materialSpec: string;
   direction: CSDirection;
   businessDate: string;
+  grossMilliTonne: number;
+  tareMilliTonne: number;
+  deductionMilliTonne: number;
   weightMilliTonne: number;
   settled: boolean;
   settledRequestId?: number;
@@ -56,6 +59,9 @@ export interface CSRequestItem {
   materialSpec: string;
   direction: CSDirection;
   businessDate: string;
+  grossMilliTonne: number;
+  tareMilliTonne: number;
+  deductionMilliTonne: number;
   weightMilliTonne: number;
   unitPrice: string;
   unitPriceCents: number;

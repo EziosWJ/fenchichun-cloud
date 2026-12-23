@@ -283,6 +283,15 @@ export default function TicketsPage() {
         onPageChange={actions.setPage}
         loading={list.isLoading}
         onRefresh={() => void list.refetch()}
+        onRow={(row) => ({
+          onClick: () => setDetail(row),
+          style: { cursor: 'pointer' },
+        })}
+        rowClassName={(row) =>
+          detail && detail.siteCode === row.siteCode && detail.ticket.ticketNo === row.ticket.ticketNo
+            ? styles.activeRow
+            : styles.clickableRow
+        }
       />
 
       <Modal

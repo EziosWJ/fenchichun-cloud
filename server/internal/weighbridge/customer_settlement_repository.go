@@ -29,6 +29,21 @@ type csTicketRow struct {
 	SettledRequestNo string    `gorm:"column:settled_request_no"`
 }
 
+func (row csTicketRow) grossTareDeduction() (int64, int64, int64) {
+	var snapshot TicketSnapshot
+	_ = json.Unmarshal([]byte(row.Snapshot), &snapshot)
+	gross := int64(0)
+	tare := int64(0)
+	if value, err := ParseTonnes(snapshot.FinalGross, false); err == nil {
+		gross = value
+	}
+	if value, err := ParseTonnes(snapshot.FinalTare, false); err == nil {
+		tare = value
+	}
+	deduction := gross - tare - row.WeightMilliTonne
+	return gross, tare, deduction
+}
+
 func (row csTicketRow) view() CSTicket {
 	var snapshot TicketSnapshot
 	_ = json.Unmarshal([]byte(row.Snapshot), &snapshot)
@@ -36,12 +51,14 @@ func (row csTicketRow) view() CSTicket {
 	if materialName == "" {
 		materialName = row.MaterialCode
 	}
+	gross, tare, deduction := row.grossTareDeduction()
 	return CSTicket{
 		ID: row.ID, TicketNo: row.TicketNo, Plate: row.Plate,
 		SiteCode: row.SiteCode, SiteName: row.SiteName,
 		PartyCode: row.PartyCode, PartyName: row.PartyName,
 		MaterialCode: row.MaterialCode, MaterialName: materialName, MaterialSpec: snapshot.MaterialSpec,
 		Direction: row.Direction, BusinessDate: row.BusinessAt.In(statementZone).Format("2006-01-02"),
+		GrossMilliTonne: gross, TareMilliTonne: tare, DeductionMilliTonne: deduction,
 		WeightMilliTonne: row.WeightMilliTonne, Settled: row.Settled,
 		SettledRequestID: row.SettledRequestID, SettledRequestNo: row.SettledRequestNo,
 	}
@@ -330,8 +347,8 @@ func (r *Repository) CSCreateRequest(ctx context.Context, in CSCreateRequestInpu
 			amount := csAmountCents(row.WeightMilliTonne, priceCents)
 			totalWeight += row.WeightMilliTonne
 			totalAmount += amount
-			if err := tx.Exec(`INSERT INTO cs_request_item (request_id, ticket_id, ticket_no, plate, site_code, material_code, material_name, material_spec, direction, business_date, weight_milli_tonne, unit_price_cents, amount_cents, sort_order)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::date, ?, ?, ?, ?)`, requestID, row.ID, row.TicketNo, row.Plate, row.SiteCode, row.MaterialCode, row.MaterialName, row.MaterialSpec, row.Direction, row.BusinessDate, row.WeightMilliTonne, priceCents, amount, index+1).Error; err != nil {
+			if err := tx.Exec(`INSERT INTO cs_request_item (request_id, ticket_id, ticket_no, plate, site_code, material_code, material_name, material_spec, direction, business_date, gross_milli_tonne, tare_milli_tonne, deduction_milli_tonne, weight_milli_tonne, unit_price_cents, amount_cents, sort_order)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::date, ?, ?, ?, ?, ?, ?, ?)`, requestID, row.ID, row.TicketNo, row.Plate, row.SiteCode, row.MaterialCode, row.MaterialName, row.MaterialSpec, row.Direction, row.BusinessDate, row.GrossMilliTonne, row.TareMilliTonne, row.DeductionMilliTonne, row.WeightMilliTonne, priceCents, amount, index+1).Error; err != nil {
 				return err
 			}
 		}

@@ -280,7 +280,9 @@ export default function CustomerSettlementScreen() {
                 <Text variant="caption" tone="secondary">{item.businessDate}</Text>
               </View>
               <View className="mt-1 flex-row items-center justify-between gap-2">
-                <Text variant="caption" tone="secondary">{item.materialName} · {weightText(item.weightMilliTonne)}</Text>
+                <Text variant="caption" tone="secondary">
+                  {item.materialName} · 毛重 {weightText(item.grossMilliTonne ?? 0)} · 皮重 {weightText(item.tareMilliTonne ?? 0)} · 扣除 {weightText(item.deductionMilliTonne ?? 0)} · 入库数量 {weightText(item.weightMilliTonne)}
+                </Text>
                 <Text variant="caption" tone="secondary">单价 {item.unitPrice} · {item.amount} 元</Text>
               </View>
             </View>

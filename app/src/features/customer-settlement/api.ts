@@ -7,6 +7,9 @@ export interface CSRequestItem {
   ticketNo: string;
   businessDate: string;
   materialName: string;
+  grossMilliTonne?: number;
+  tareMilliTonne?: number;
+  deductionMilliTonne?: number;
   weightMilliTonne: number;
   unitPrice: string;
   amount: string;
