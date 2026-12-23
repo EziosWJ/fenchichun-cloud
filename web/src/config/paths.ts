@@ -31,6 +31,7 @@ export const paths = Object.freeze({
   analyticsQuality: '/analytics/quality',
   analyticsStatement: '/analytics/reconciliation',
   analyticsStatementDetail: '/analytics/reconciliation/detail',
+  analyticsSettlement: '/analytics/settlement',
   distillerGrains: '/distiller-grains',
   materialStats: (section: 'wood-chips' | 'other' | 'koji') => `/material-stats/${section}`,
   financeDashboard: '/finance/dashboard',

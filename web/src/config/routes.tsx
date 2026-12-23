@@ -246,6 +246,15 @@ export const routeDefinitions: AppRouteDefinition[] = [
     component: lazy(() => import('../pages/analytics/StatementDetailPage')),
   },
   {
+    path: paths.analyticsSettlement,
+    label: '客户结算',
+    title: '客户结算',
+    icon: ReceiptText,
+    menuComponent: 'weighbridge/analytics/settlement/index',
+    menuPath: paths.analyticsSettlement,
+    component: lazy(() => import('../pages/analytics/CustomerSettlementPage')),
+  },
+  {
     path: paths.grainSettlement,
     label: '酒糟结算',
     title: '酒糟结算',
