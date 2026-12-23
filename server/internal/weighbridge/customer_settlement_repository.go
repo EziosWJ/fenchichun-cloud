@@ -439,6 +439,9 @@ func (r *Repository) CSCreateRequest(ctx context.Context, in CSCreateRequestInpu
 		}
 		if notice != nil {
 			after = append(after, notice)
+			if err := csLogEvent(tx, requestID, "NOTIFY", nil, "系统", "已推送通知：客户结算付款申请待审批"); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -548,6 +551,9 @@ func (r *Repository) CSRequest(ctx context.Context, id int64) (CSRequest, error)
 		return CSRequest{}, err
 	}
 	for i := range items {
+		if len(items[i].BusinessDate) >= 10 {
+			items[i].BusinessDate = items[i].BusinessDate[:10]
+		}
 		items[i].UnitPrice = centsToMoney(items[i].UnitPriceCents)
 		items[i].Amount = centsToMoney(items[i].AmountCents)
 	}
@@ -560,11 +566,12 @@ func (r *Repository) CSRequest(ctx context.Context, id int64) (CSRequest, error)
 	return req, nil
 }
 
-func (r *Repository) csMutateRequest(ctx context.Context, id int64, actor int64, actorName, action string, fn func(tx *gorm.DB, req CSRequest, after *[]func()) (string, error)) error {
+func (r *Repository) csMutateRequest(ctx context.Context, id int64, actor int64, actorName, action string, fn func(tx *gorm.DB, req CSRequest, after *[]func(), notice *string) (string, error)) error {
 	if actorName == "" {
 		actorName = csValidActorName(r.db, actor)
 	}
 	var after []func()
+	var noticeLabel string
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var raw CSRequest
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Table("cs_request").Where("id = ?", id).Take(&raw).Error; err != nil {
@@ -573,7 +580,7 @@ func (r *Repository) csMutateRequest(ctx context.Context, id int64, actor int64,
 			}
 			return err
 		}
-		custom, err := fn(tx, raw, &after)
+		custom, err := fn(tx, raw, &after, &noticeLabel)
 		if err != nil {
 			return err
 		}
@@ -581,7 +588,13 @@ func (r *Repository) csMutateRequest(ctx context.Context, id int64, actor int64,
 		if custom != "" {
 			message = custom
 		}
-		return csLogEvent(tx, id, action, &actor, actorName, message)
+		if err := csLogEvent(tx, id, action, &actor, actorName, message); err != nil {
+			return err
+		}
+		if noticeLabel != "" {
+			return csLogEvent(tx, id, "NOTIFY", nil, "系统", noticeLabel)
+		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -612,7 +625,7 @@ func csEventMessage(action string, raw CSRequest) string {
 }
 
 func (r *Repository) CSWithdrawRequest(ctx context.Context, id, actor int64, actorName string) (CSRequest, error) {
-	err := r.csMutateRequest(ctx, id, actor, actorName, "WITHDRAW", func(tx *gorm.DB, req CSRequest, after *[]func()) (string, error) {
+	err := r.csMutateRequest(ctx, id, actor, actorName, "WITHDRAW", func(tx *gorm.DB, req CSRequest, after *[]func(), notice *string) (string, error) {
 		if req.Status != CSStatusPending && req.Status != CSStatusRejected {
 			return "", &CSConflictError{Message: "总经理已审批或已支付的申请不允许撤销"}
 		}
@@ -631,7 +644,7 @@ func (r *Repository) CSWithdrawRequest(ctx context.Context, id, actor int64, act
 }
 
 func (r *Repository) CSApproveRequest(ctx context.Context, id, actor int64, actorName string) (CSRequest, error) {
-	err := r.csMutateRequest(ctx, id, actor, actorName, "APPROVE", func(tx *gorm.DB, req CSRequest, after *[]func()) (string, error) {
+	err := r.csMutateRequest(ctx, id, actor, actorName, "APPROVE", func(tx *gorm.DB, req CSRequest, after *[]func(), noticeLabel *string) (string, error) {
 		if req.Status != CSStatusPending {
 			return "", &CSConflictError{Message: "仅待审核申请可审批"}
 		}
@@ -652,6 +665,7 @@ func (r *Repository) CSApproveRequest(ctx context.Context, id, actor int64, acto
 		}
 		if notice != nil {
 			*after = append(*after, notice)
+			*noticeLabel = "已推送通知：客户结算付款申请待支付"
 		}
 		return "", nil
 	})
@@ -666,7 +680,7 @@ func (r *Repository) CSRejectRequest(ctx context.Context, id, actor int64, actor
 	if reason == "" || len([]rune(reason)) > 500 {
 		return CSRequest{}, fmt.Errorf("%w: 驳回必须填写原因", ErrInvalid)
 	}
-	err := r.csMutateRequest(ctx, id, actor, actorName, "REJECT", func(tx *gorm.DB, req CSRequest, after *[]func()) (string, error) {
+	err := r.csMutateRequest(ctx, id, actor, actorName, "REJECT", func(tx *gorm.DB, req CSRequest, after *[]func(), noticeLabel *string) (string, error) {
 		if req.Status != CSStatusPending {
 			return "", &CSConflictError{Message: "仅待审核申请可驳回"}
 		}
@@ -683,6 +697,7 @@ func (r *Repository) CSRejectRequest(ctx context.Context, id, actor int64, actor
 		}
 		if notice != nil {
 			*after = append(*after, notice)
+			*noticeLabel = "已推送通知：客户结算付款申请已驳回"
 		}
 		return "总经理驳回：" + reason, nil
 	})
@@ -692,17 +707,101 @@ func (r *Repository) CSRejectRequest(ctx context.Context, id, actor int64, actor
 	return r.CSRequest(ctx, id)
 }
 
+type csOldRequestItem struct {
+	TicketID       int64     `gorm:"column:ticket_id"`
+	TicketNo       string    `gorm:"column:ticket_no"`
+	MaterialCode   string    `gorm:"column:material_code"`
+	BusinessDate   time.Time `gorm:"column:business_date"`
+	UnitPriceCents int64     `gorm:"column:unit_price_cents"`
+}
+
+func csResubmitDiffMessage(oldItems []csOldRequestItem, prepared csPreparedRequest, oldCount int, oldAmount int64) string {
+	oldIDs := make(map[int64]string, len(oldItems))
+	for _, item := range oldItems {
+		oldIDs[item.TicketID] = item.TicketNo
+	}
+	newIDs := make(map[int64]string, len(prepared.tickets))
+	for _, ticket := range prepared.tickets {
+		newIDs[ticket.ID] = ticket.TicketNo
+	}
+	var added, removed, prices []string
+	for id, no := range newIDs {
+		if _, ok := oldIDs[id]; !ok {
+			added = append(added, no)
+		}
+	}
+	for id, no := range oldIDs {
+		if _, ok := newIDs[id]; !ok {
+			removed = append(removed, no)
+		}
+	}
+	sort.Strings(added)
+	sort.Strings(removed)
+	oldPrices := make(map[string]int64, len(oldItems))
+	for _, item := range oldItems {
+		oldPrices[csPriceKey(item.BusinessDate.In(statementZone).Format("2006-01-02"), item.MaterialCode)] = item.UnitPriceCents
+	}
+	for _, ticket := range prepared.tickets {
+		key := csPriceKey(ticket.BusinessDate, ticket.MaterialCode)
+		oldCents, ok := oldPrices[key]
+		if !ok {
+			continue
+		}
+		newCents, ok := prepared.prices[key]
+		if ok && oldCents != newCents {
+			prices = append(prices, fmt.Sprintf("%s %s %s→%s", ticket.BusinessDate, ticket.MaterialCode, centsToMoney(oldCents), centsToMoney(newCents)))
+		}
+	}
+	sort.Strings(prices)
+	if len(added) == 0 && len(removed) == 0 && len(prices) == 0 && oldCount == len(prepared.tickets) && oldAmount == prepared.totalAmount {
+		return "重新提交审批（明细未变化）"
+	}
+	short := func(values []string) string {
+		if len(values) <= 5 {
+			return strings.Join(values, "、")
+		}
+		return strings.Join(values[:5], "、") + fmt.Sprintf(" 等 %d 项", len(values))
+	}
+	parts := []string{"修改后重新提交审批"}
+	if len(added) > 0 {
+		parts = append(parts, "新增过磅单 "+short(added))
+	}
+	if len(removed) > 0 {
+		parts = append(parts, "移除过磅单 "+short(removed))
+	}
+	if len(prices) > 0 {
+		parts = append(parts, "单价调整 "+short(prices))
+	}
+	parts = append(parts,
+		fmt.Sprintf("笔数 %d→%d", oldCount, len(prepared.tickets)),
+		fmt.Sprintf("金额 %s→%s 元", centsToMoney(oldAmount), centsToMoney(prepared.totalAmount)),
+	)
+	message := strings.Join(parts, "；")
+	runes := []rune(message)
+	if len(runes) > 480 {
+		return string(runes[:480]) + "…"
+	}
+	return message
+}
+
 func (r *Repository) CSResubmitRequest(ctx context.Context, id, actor int64, actorName string, in *CSResubmitInput) (CSRequest, error) {
-	err := r.csMutateRequest(ctx, id, actor, actorName, "RESUBMIT", func(tx *gorm.DB, req CSRequest, after *[]func()) (string, error) {
+	err := r.csMutateRequest(ctx, id, actor, actorName, "RESUBMIT", func(tx *gorm.DB, req CSRequest, after *[]func(), noticeLabel *string) (string, error) {
 		if req.Status != CSStatusRejected {
 			return "", &CSConflictError{Message: "仅已驳回申请可重新提交"}
 		}
 		modified := in != nil && (len(in.TicketIDs) > 0 || len(in.Prices) > 0)
 		oldCount, oldAmount := req.TotalCount, req.TotalAmountCents
-		newCount, newAmount := oldCount, oldAmount
+		newAmount := oldAmount
+		message := "重新提交审批"
 		if modified {
 			prepared, err := csPrepareRequestItems(tx, req.PartyCode, req.Direction, in.TicketIDs, in.Prices, actor, req.ID)
 			if err != nil {
+				return "", err
+			}
+			var oldItems []csOldRequestItem
+			if err := tx.Table("cs_request_item").
+				Select("ticket_id, ticket_no, material_code, business_date, unit_price_cents").
+				Where("request_id = ?", id).Scan(&oldItems).Error; err != nil {
 				return "", err
 			}
 			if err := tx.Exec("DELETE FROM cs_request_item WHERE request_id = ?", id).Error; err != nil {
@@ -711,7 +810,8 @@ func (r *Repository) CSResubmitRequest(ctx context.Context, id, actor int64, act
 			if err := csInsertRequestItems(tx, id, prepared); err != nil {
 				return "", err
 			}
-			newCount, newAmount = len(prepared.tickets), prepared.totalAmount
+			newAmount = prepared.totalAmount
+			message = csResubmitDiffMessage(oldItems, prepared, oldCount, oldAmount)
 		}
 		if err := tx.Exec("UPDATE cs_request SET status = ?, reject_reason = '', approved_by = NULL, approved_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?", CSStatusPending, id).Error; err != nil {
 			return "", err
@@ -727,11 +827,9 @@ func (r *Repository) CSResubmitRequest(ctx context.Context, id, actor int64, act
 		}
 		if notice != nil {
 			*after = append(*after, notice)
+			*noticeLabel = "已推送通知：客户结算付款申请重新提交"
 		}
-		if modified {
-			return fmt.Sprintf("修改后重新提交审批：%d 笔 / %s 元 → %d 笔 / %s 元", oldCount, centsToMoney(oldAmount), newCount, centsToMoney(newAmount)), nil
-		}
-		return "重新提交审批", nil
+		return message, nil
 	})
 	if err != nil {
 		return CSRequest{}, err
@@ -786,7 +884,7 @@ func (r *Repository) CSPayRequest(ctx context.Context, id, actor int64, actorNam
 	if err != nil {
 		return CSRequest{}, err
 	}
-	err = r.csMutateRequest(ctx, id, actor, actorName, "PAY", func(tx *gorm.DB, req CSRequest, after *[]func()) (string, error) {
+	err = r.csMutateRequest(ctx, id, actor, actorName, "PAY", func(tx *gorm.DB, req CSRequest, after *[]func(), noticeLabel *string) (string, error) {
 		if req.Status != CSStatusApproved {
 			return "", &CSConflictError{Message: "仅总经理已同意的待支付申请可完成支付"}
 		}
@@ -827,6 +925,7 @@ func (r *Repository) CSPayRequest(ctx context.Context, id, actor int64, actorNam
 		}
 		if notice != nil {
 			*after = append(*after, notice)
+			*noticeLabel = "已推送通知：客户结算付款已完成"
 		}
 		return "", nil
 	})

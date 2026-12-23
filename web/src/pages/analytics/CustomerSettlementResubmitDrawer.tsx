@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   App,
   Button,
@@ -99,6 +99,7 @@ export function CustomerSettlementResubmitDrawer({
   const [prices, setPrices] = useState<Record<string, CSPrice>>({});
   const [priceInputs, setPriceInputs] = useState<Record<string, number | null>>({});
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const from = dateRange[0].format('YYYY-MM-DD');
   const to = dateRange[1].format('YYYY-MM-DD');
@@ -186,6 +187,7 @@ export function CustomerSettlementResubmitDrawer({
   const allPricesReady = groupedKeys.every(({ key }) => priceCentsOf(key) > 0);
 
   const submit = async () => {
+    if (submittingRef.current) return;
     if (selectedIds.length === 0) {
       message.error('请至少选择一张过磅单');
       return;
@@ -195,6 +197,7 @@ export function CustomerSettlementResubmitDrawer({
       message.error(`请填写 ${missing[0]?.date} ${missing[0]?.materialName} 的单价`);
       return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const updated = await csResubmit(request.id, {
@@ -212,6 +215,7 @@ export function CustomerSettlementResubmitDrawer({
     } catch (error) {
       message.error(error instanceof Error ? error.message : '重新提交失败');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

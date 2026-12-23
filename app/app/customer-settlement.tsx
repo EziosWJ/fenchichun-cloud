@@ -1,5 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Image, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -38,6 +38,16 @@ const STATUS_META: Record<CSRequestStatus, { label: string; className: string }>
   APPROVED: { label: '待支付', className: 'text-warning-foreground' },
   PAID: { label: '已支付', className: 'text-success-foreground' },
   WITHDRAWN: { label: '已撤销', className: 'text-foreground-tertiary' },
+};
+
+const EVENT_META: Record<string, { label: string; pill: string; text: string }> = {
+  CREATE: { label: '提交', pill: 'bg-info-subtle', text: 'text-info-foreground' },
+  WITHDRAW: { label: '撤销', pill: 'bg-surface-secondary', text: 'text-foreground-tertiary' },
+  APPROVE: { label: '同意', pill: 'bg-success-subtle', text: 'text-success-foreground' },
+  REJECT: { label: '驳回', pill: 'bg-danger-subtle', text: 'text-danger-foreground' },
+  RESUBMIT: { label: '重提', pill: 'bg-warning-subtle', text: 'text-warning-foreground' },
+  PAY: { label: '支付', pill: 'bg-success-subtle', text: 'text-success-foreground' },
+  NOTIFY: { label: '通知', pill: 'bg-surface-secondary', text: 'text-foreground-secondary' },
 };
 
 type StatusTab = 'ALL' | CSRequestStatus;
@@ -173,9 +183,14 @@ export default function CustomerSettlementScreen() {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [voucherDrafts, setVoucherDrafts] = useState<{ id: number; localUri: string; name: string }[]>([]);
   const [uploading, setUploading] = useState(false);
+  const uploadingRef = useRef(false);
   const [paymentMethod, setPaymentMethod] = useState('银行转账');
   const [paying, setPaying] = useState(false);
+  const payingRef = useRef(false);
+  const [acting, setActing] = useState(false);
+  const actingRef = useRef(false);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [remoteVoucherUris, setRemoteVoucherUris] = useState<Record<number, string>>({});
   const [editOpen, setEditOpen] = useState(false);
   const [editPage, setEditPage] = useState(1);
   const [editSelected, setEditSelected] = useState<number[]>([]);
@@ -183,6 +198,7 @@ export default function CustomerSettlementScreen() {
   const [editPriceCents, setEditPriceCents] = useState<Record<string, number>>({});
   const [editPriceInputs, setEditPriceInputs] = useState<Record<string, string>>({});
   const [editSubmitting, setEditSubmitting] = useState(false);
+  const editSubmittingRef = useRef(false);
 
   const listQuery = useQuery({
     queryKey: ['app-cs-requests', statusTab, page],
@@ -245,6 +261,37 @@ export default function CustomerSettlementScreen() {
     return { [headerName]: value };
   }, [session]);
 
+  const remoteVoucherIdsKey = (detail?.voucherFileIds ?? []).join(',');
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !session || !remoteVoucherIdsKey || voucherDrafts.length > 0) return;
+    let cancelled = false;
+    const createdUrls: string[] = [];
+    const base = buildApiPrefixUrl(getApiBaseUrl());
+    void (async () => {
+      const entries: [number, string][] = [];
+      for (const id of remoteVoucherIdsKey.split(',').map(Number)) {
+        try {
+          const response = await fetch(`${base}/system/file/${id}/view`, { headers: authHeaders });
+          if (!response.ok) continue;
+          const blob = await response.blob();
+          const url = URL.createObjectURL(blob);
+          createdUrls.push(url);
+          entries.push([id, url]);
+        } catch {
+          // Keep other vouchers available if one file fails to load.
+        }
+      }
+      if (!cancelled && entries.length > 0) {
+        setRemoteVoucherUris((prev) => ({ ...prev, ...Object.fromEntries(entries) }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+      for (const url of createdUrls) URL.revokeObjectURL(url);
+    };
+  }, [authHeaders, remoteVoucherIdsKey, session, voucherDrafts.length]);
+
   const voucherPreviewItems = useMemo<ProofPreviewItem[]>(() => {
     if (voucherDrafts.length > 0) {
       return voucherDrafts.map((item, index) => ({
@@ -253,20 +300,36 @@ export default function CustomerSettlementScreen() {
       }));
     }
     const ids = detail?.voucherFileIds ?? [];
-    return ids.map((id, index) => ({
-      uri: `${buildApiPrefixUrl(getApiBaseUrl())}/system/file/${id}/view`,
-      title: `支付凭证 ${index + 1}`,
-      headers: authHeaders,
-    }));
-  }, [authHeaders, detail?.voucherFileIds, voucherDrafts]);
+    const base = buildApiPrefixUrl(getApiBaseUrl());
+    const items: ProofPreviewItem[] = [];
+    ids.forEach((id, index) => {
+      if (Platform.OS === 'web') {
+        const uri = remoteVoucherUris[id];
+        if (uri) items.push({ uri, title: `支付凭证 ${index + 1}` });
+        return;
+      }
+      items.push({
+        uri: `${base}/system/file/${id}/view`,
+        title: `支付凭证 ${index + 1}`,
+        headers: authHeaders,
+      });
+    });
+    return items;
+  }, [authHeaders, detail?.voucherFileIds, remoteVoucherUris, voucherDrafts]);
 
   const runAction = async (action: () => Promise<unknown>, title: string, msg: string) => {
+    if (actingRef.current) return;
+    actingRef.current = true;
+    setActing(true);
     try {
       await action();
       toast.success(title, msg);
       await refresh();
     } catch (error) {
       toast.error('操作失败', error instanceof Error ? error.message : '请稍后重试');
+    } finally {
+      actingRef.current = false;
+      setActing(false);
     }
   };
 
@@ -277,10 +340,12 @@ export default function CustomerSettlementScreen() {
 
   const captureVoucher = async (uri: string) => {
     setCameraOpen(false);
+    if (uploadingRef.current) return;
     if (voucherDrafts.length >= 5) {
       toast.error('凭证数量超限', '最多上传 5 张支付凭证');
       return;
     }
+    uploadingRef.current = true;
     setUploading(true);
     try {
       await appendVoucher({ uri, name: `voucher-${Date.now()}.jpg`, type: 'image/jpeg' });
@@ -288,16 +353,19 @@ export default function CustomerSettlementScreen() {
     } catch (error) {
       toast.error('上传失败', error instanceof Error ? error.message : '请重试');
     } finally {
+      uploadingRef.current = false;
       setUploading(false);
     }
   };
 
   const pickAlbum = async () => {
+    if (uploadingRef.current) return;
     const remaining = 5 - voucherDrafts.length;
     if (remaining <= 0) {
       toast.error('凭证数量超限', '最多上传 5 张支付凭证');
       return;
     }
+    uploadingRef.current = true;
     setUploading(true);
     try {
       const picked = await pickVoucherFiles(remaining);
@@ -327,15 +395,18 @@ export default function CustomerSettlementScreen() {
     } catch (error) {
       toast.error('选择凭证失败', error instanceof Error ? error.message : '请重试');
     } finally {
+      uploadingRef.current = false;
       setUploading(false);
     }
   };
 
   const submitPay = async () => {
+    if (payingRef.current) return;
     if (!detail || voucherDrafts.length === 0) {
       toast.error('请先上传支付凭证');
       return;
     }
+    payingRef.current = true;
     setPaying(true);
     try {
       await csPay(
@@ -350,6 +421,7 @@ export default function CustomerSettlementScreen() {
     } catch (error) {
       toast.error('支付失败', error instanceof Error ? error.message : '请稍后重试');
     } finally {
+      payingRef.current = false;
       setPaying(false);
     }
   };
@@ -441,6 +513,7 @@ export default function CustomerSettlementScreen() {
   }, 0);
 
   const submitEdit = async () => {
+    if (editSubmittingRef.current) return;
     if (!detail) return;
     if (editSelectedTickets.length === 0) {
       toast.error('请选择过磅单', '至少保留或新增一张过磅单');
@@ -456,6 +529,7 @@ export default function CustomerSettlementScreen() {
       }
       prices.push({ priceDate: group.date, materialCode: group.materialCode, unitPrice: cents / 100 });
     }
+    editSubmittingRef.current = true;
     setEditSubmitting(true);
     try {
       await csResubmit(detail.id, {
@@ -468,6 +542,7 @@ export default function CustomerSettlementScreen() {
     } catch (error) {
       toast.error('重新提交失败', error instanceof Error ? error.message : '请稍后重试');
     } finally {
+      editSubmittingRef.current = false;
       setEditSubmitting(false);
     }
   };
@@ -478,24 +553,27 @@ export default function CustomerSettlementScreen() {
         <>
           <Button
             label="同意"
+            disabled={acting}
             onPress={() => void runAction(() => csApprove(detail.id), '审批通过', '已流转至出纳待支付')}
           />
-          <Button label="驳回" variant="secondary" onPress={() => setRejectMode(true)} />
+          <Button label="驳回" variant="secondary" disabled={acting} onPress={() => setRejectMode(true)} />
         </>
       ) : null}
       {detail.status === 'PENDING' && can('customer-settlement:request') ? (
         <Button
           label="撤销"
           variant="secondary"
+          disabled={acting}
           onPress={() => void runAction(() => csWithdraw(detail.id), '已撤销', '过磅单已释放为未结算')}
         />
       ) : null}
       {detail.status === 'REJECTED' && can('customer-settlement:request') ? (
         <>
-          <Button label="修改重提" onPress={openEdit} />
+          <Button label="修改重提" disabled={acting} onPress={openEdit} />
           <Button
             label="作废"
             variant="secondary"
+            disabled={acting}
             onPress={() => void runAction(() => csWithdraw(detail.id), '已作废', '过磅单已释放为未结算')}
           />
         </>
@@ -634,11 +712,31 @@ export default function CustomerSettlementScreen() {
               </View>
             </View>
           ) : null}
-          {detail.events?.map((event) => (
-            <Text key={event.id} variant="caption" tone="tertiary">
-              {fmtDateTime(event.createdAt)} · {event.actorName || '系统'} · {event.message || event.action}
-            </Text>
-          ))}
+          {(detail.events ?? []).map((event) => {
+            const meta = EVENT_META[event.action] ?? {
+              label: event.action,
+              pill: 'bg-surface-secondary',
+              text: 'text-foreground-secondary',
+            };
+            return (
+              <View
+                key={event.id}
+                className="flex-row items-start gap-2 rounded-xl bg-surface-secondary px-3 py-2"
+              >
+                <View className={`rounded-md px-2 py-0.5 ${meta.pill}`}>
+                  <Text variant="caption" className={`font-medium ${meta.text}`}>
+                    {meta.label}
+                  </Text>
+                </View>
+                <View className="flex-1">
+                  <Text variant="caption" tone="secondary">
+                    {fmtDateTime(event.createdAt)} · {event.actorName || '系统'}
+                  </Text>
+                  <Text variant="caption">{event.message || event.action}</Text>
+                </View>
+              </View>
+            );
+          })}
         </Card>
       ) : null}
 

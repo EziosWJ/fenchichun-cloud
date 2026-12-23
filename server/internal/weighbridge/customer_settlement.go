@@ -170,8 +170,8 @@ type CSRequest struct {
 	PaidByName            string           `json:"paidByName,omitempty"`
 	PaidAt                *time.Time       `json:"paidAt,omitempty"`
 	PaymentMethod         string           `json:"paymentMethod"`
-	Items                 []CSRequestItem  `json:"items,omitempty"`
-	Events                []CSRequestEvent `json:"events,omitempty"`
+	Items                 []CSRequestItem  `json:"items,omitempty" gorm:"-"`
+	Events                []CSRequestEvent `json:"events,omitempty" gorm:"-"`
 }
 
 type CSRequestPage struct {

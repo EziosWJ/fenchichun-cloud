@@ -150,7 +150,16 @@ func TestPostgresCustomerSettlementFlow(t *testing.T) {
 	if err != nil || resubmitted.Status != weighbridge.CSStatusPending || resubmitted.TotalCount != 2 || resubmitted.TotalAmountCents != lineAmount(8000, 250)+lineAmount(8000, 260) {
 		t.Fatalf("resubmit: %+v %v", resubmitted, err)
 	}
-	if resubmitted.RejectReason != "" || len(resubmitted.Events) == 0 || !strings.Contains(resubmitted.Events[len(resubmitted.Events)-1].Message, "修改后重新提交") {
+	diffLogged, notifyLogged := false, false
+	for _, event := range resubmitted.Events {
+		if event.Action == "RESUBMIT" && strings.Contains(event.Message, "新增过磅单") && strings.Contains(event.Message, "移除过磅单") {
+			diffLogged = true
+		}
+		if event.Action == "NOTIFY" {
+			notifyLogged = true
+		}
+	}
+	if resubmitted.RejectReason != "" || !diffLogged || !notifyLogged {
 		t.Fatalf("resubmit event: %+v", resubmitted.Events)
 	}
 	if noticeCount(502, "重新提交") == 0 {

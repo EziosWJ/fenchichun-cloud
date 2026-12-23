@@ -190,16 +190,21 @@ export interface VoucherFile {
   uri: string;
   name: string;
   type: 'image/jpeg' | 'image/png';
+  blob?: Blob;
 }
 
 /** 相机拍照或相册/文件选择后上传支付凭证，返回文件系统 ID。 */
 export async function uploadVoucher(file: VoucherFile): Promise<number> {
   const form = new FormData();
-  form.append('file', {
-    uri: file.uri,
-    name: file.name,
-    type: file.type,
-  } as unknown as Blob);
+  if (Platform.OS === 'web' && file.blob) {
+    form.append('file', file.blob, file.name);
+  } else {
+    form.append('file', {
+      uri: file.uri,
+      name: file.name,
+      type: file.type,
+    } as unknown as Blob);
+  }
   form.append('businessModule', 'customer-settlement');
   form.append('remark', '客户结算支付凭证');
   const result = await request<{ id: number }>({
@@ -249,6 +254,7 @@ export async function pickVoucherFiles(maxCount: number): Promise<{
             uri: URL.createObjectURL(file),
             name: file.name || `voucher-${Date.now()}.${file.type === 'image/png' ? 'png' : 'jpg'}`,
             type: file.type,
+            blob: file,
           });
         }
         resolve({ canceled: false, files, skipped });

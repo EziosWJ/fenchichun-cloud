@@ -159,9 +159,17 @@ export default function AppLayout() {
   }, [status, token]);
 
   useEffect(() => {
-    if (notificationVersion > 0) {
-      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
-    }
+    if (notificationVersion === 0) return;
+    void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    void queryClient.invalidateQueries({
+      predicate: (query) =>
+        Array.isArray(query.queryKey) &&
+        typeof query.queryKey[0] === 'string' &&
+        query.queryKey[0].startsWith('cs-'),
+    });
+    void queryClient.invalidateQueries({ queryKey: ['weighbridge', 'statements'] });
+    void queryClient.invalidateQueries({ queryKey: ['weighbridge', 'statement-detail'] });
+    void queryClient.invalidateQueries({ queryKey: ['weighbridge', 'statement-tickets'] });
   }, [notificationVersion, queryClient]);
 
   useEffect(() => {

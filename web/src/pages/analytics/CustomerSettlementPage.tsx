@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   App,
   Button,
@@ -90,6 +90,16 @@ const PAYMENT_METHOD_OPTIONS = ['银行转账', '现金', '承兑汇票', '其�
   value,
 }));
 
+const EVENT_META: Record<string, { label: string; color: string }> = {
+  CREATE: { label: '提交', color: 'blue' },
+  WITHDRAW: { label: '撤销', color: 'default' },
+  APPROVE: { label: '同意', color: 'success' },
+  REJECT: { label: '驳回', color: 'error' },
+  RESUBMIT: { label: '重提', color: 'processing' },
+  PAY: { label: '支付', color: 'gold' },
+  NOTIFY: { label: '通知', color: 'cyan' },
+};
+
 export default function CustomerSettlementPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
@@ -99,6 +109,17 @@ export default function CustomerSettlementPage() {
   const queryTab = searchParams.get('tab') ?? '';
   const permissions = useAuthStore((state) => state.permissions);
   const can = (code: string) => permissions.includes(code);
+  const invalidateSettlementQueries = async () => {
+    await qc.invalidateQueries({
+      predicate: (query) =>
+        Array.isArray(query.queryKey) &&
+        typeof query.queryKey[0] === 'string' &&
+        query.queryKey[0].startsWith('cs-'),
+    });
+    await qc.invalidateQueries({ queryKey: ['weighbridge', 'statements'] });
+    await qc.invalidateQueries({ queryKey: ['weighbridge', 'statement-detail'] });
+    await qc.invalidateQueries({ queryKey: ['weighbridge', 'statement-tickets'] });
+  };
   const [tab, setTab] = useState(
     ['settle', 'prices', 'requests', 'rankings', 'ledger'].includes(queryTab) ? queryTab : 'settle',
   );
@@ -116,6 +137,7 @@ export default function CustomerSettlementPage() {
   const [prices, setPrices] = useState<Record<string, CSPrice>>({});
   const [priceInputs, setPriceInputs] = useState<Record<string, number | null>>({});
   const [submitting, setSubmitting] = useState(false);
+  const submitRequestRef = useRef(false);
 
   const partiesQuery = useQuery({ queryKey: ['cs-parties'], queryFn: parties });
   const materialsQuery = useQuery({ queryKey: ['cs-materials'], queryFn: materials });
@@ -287,6 +309,7 @@ export default function CustomerSettlementPage() {
   const allPricesReady = groupedKeys.every(({ key }) => priceCentsOf(key) > 0);
 
   const submitRequest = async () => {
+    if (submitRequestRef.current) return;
     if (!partyCode) {
       message.error('请选择客户');
       return;
@@ -300,6 +323,7 @@ export default function CustomerSettlementPage() {
       message.error(`请填写 ${missing[0]?.date} ${missing[0]?.materialName} 的单价`);
       return;
     }
+    submitRequestRef.current = true;
     setSubmitting(true);
     try {
       const party = partiesQuery.data?.find((item) => item.code === partyCode);
@@ -319,11 +343,13 @@ export default function CustomerSettlementPage() {
       message.success('付款申请单已提交');
       setSelectedTicketIds([]);
       setPriceInputs({});
-      await qc.invalidateQueries({ queryKey: ['cs-'] });
+      await invalidateSettlementQueries();
+      await qc.refetchQueries({ queryKey: ['cs-requests'] });
       setTab('requests');
     } catch (error) {
       message.error(error instanceof Error ? error.message : '提交失败');
     } finally {
+      submitRequestRef.current = false;
       setSubmitting(false);
     }
   };
@@ -395,8 +421,7 @@ export default function CustomerSettlementPage() {
       await csCreatePrice({ priceDate: priceDate.format('YYYY-MM-DD'), materialCode: priceMaterial, unitPrice: Number(priceValue) });
       message.success('单价已保存');
       setPriceValue(null);
-      await qc.invalidateQueries({ queryKey: ['cs-price-list'] });
-      await qc.invalidateQueries({ queryKey: ['cs-'] });
+      await invalidateSettlementQueries();
     } catch (error) {
       message.error(error instanceof Error ? error.message : '保存失败');
     }
@@ -419,26 +444,35 @@ export default function CustomerSettlementPage() {
   const [rejectTarget, setRejectTarget] = useState<number | null>(null);
   const [voucherFiles, setVoucherFiles] = useState<UploadFile[]>([]);
   const [paying, setPaying] = useState(false);
+  const payingRef = useRef(false);
+  const [acting, setActing] = useState(false);
+  const actingRef = useRef(false);
   const [paymentMethod, setPaymentMethod] = useState('银行转账');
   const [resubmitTarget, setResubmitTarget] = useState<CSRequest | null>(null);
 
   const refreshRequests = async () => {
-    await qc.invalidateQueries({ queryKey: ['cs-requests'] });
-    await qc.invalidateQueries({ queryKey: ['cs-request-detail'] });
-    await qc.invalidateQueries({ queryKey: ['cs-'] });
+    await invalidateSettlementQueries();
+    await qc.refetchQueries({ queryKey: ['cs-requests'] });
   };
 
   const runAction = async (action: () => Promise<unknown>, success: string) => {
+    if (actingRef.current) return;
+    actingRef.current = true;
+    setActing(true);
     try {
       await action();
       message.success(success);
       await refreshRequests();
     } catch (error) {
       message.error(error instanceof Error ? error.message : '操作失败');
+    } finally {
+      actingRef.current = false;
+      setActing(false);
     }
   };
 
   const payActive = async () => {
+    if (payingRef.current) return;
     if (!activeRequestId) return;
     const files = voucherFiles.flatMap((item) => (item.originFileObj ? [item.originFileObj] : []));
     if (files.length === 0 || files.length > 5) {
@@ -449,6 +483,7 @@ export default function CustomerSettlementPage() {
       message.error('支付凭证仅支持 PNG/JPG');
       return;
     }
+    payingRef.current = true;
     setPaying(true);
     try {
       const uploaded = await uploadFiles(files, { businessModule: 'customer-settlement', remark: '客户端结算支付凭证' });
@@ -464,6 +499,7 @@ export default function CustomerSettlementPage() {
     } catch (error) {
       message.error(error instanceof Error ? error.message : '支付失败');
     } finally {
+      payingRef.current = false;
       setPaying(false);
     }
   };
@@ -956,25 +992,25 @@ export default function CustomerSettlementPage() {
 
       <Drawer
         open={activeRequestId != null}
-        width={760}
+        width={940}
         title={detail ? `${detail.requestNo} · ${STATUS_LABEL[detail.status]?.text ?? detail.status}` : '付款申请'}
         onClose={() => setActiveRequestId(null)}
         extra={
           detail ? (
             <Space wrap>
               {detail.status === 'PENDING' && can('customer-settlement:request') && (
-                <Button danger onClick={() => void runAction(() => csWithdraw(detail.id), '申请已撤销')}>撤销</Button>
+                <Button danger disabled={acting} onClick={() => void runAction(() => csWithdraw(detail.id), '申请已撤销')}>撤销</Button>
               )}
               {detail.status === 'REJECTED' && can('customer-settlement:request') && (
                 <>
-                  <Button type="primary" onClick={() => setResubmitTarget(detail)}>修改重提</Button>
-                  <Button danger onClick={() => void runAction(() => csWithdraw(detail.id), '申请已作废')}>作废</Button>
+                  <Button type="primary" disabled={acting} onClick={() => setResubmitTarget(detail)}>修改重提</Button>
+                  <Button danger disabled={acting} onClick={() => void runAction(() => csWithdraw(detail.id), '申请已作废')}>作废</Button>
                 </>
               )}
               {detail.status === 'PENDING' && can('customer-settlement:approve') && (
                 <>
-                  <Button type="primary" onClick={() => void runAction(() => csApprove(detail.id), '审批通过')}>同意</Button>
-                  <Button danger onClick={() => { setRejectReason(''); setRejectTarget(detail.id); }}>驳回</Button>
+                  <Button type="primary" disabled={acting} onClick={() => void runAction(() => csApprove(detail.id), '审批通过')}>同意</Button>
+                  <Button danger disabled={acting} onClick={() => { setRejectReason(''); setRejectTarget(detail.id); }}>驳回</Button>
                 </>
               )}
             </Space>
@@ -1071,12 +1107,21 @@ export default function CustomerSettlementPage() {
               </Card>
             ) : null}
             <Card size="small" title="流转记录">
-              <Space direction="vertical">
-                {(detail.events ?? []).map((event) => (
-                  <Typography.Text key={event.id}>
-                    {dayjs(event.createdAt).format('YYYY-MM-DD HH:mm:ss')} · {event.actorName || '系统'} · {event.message || event.action}
-                  </Typography.Text>
-                ))}
+              <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                {(detail.events ?? []).map((event) => {
+                  const meta = EVENT_META[event.action] ?? { label: event.action, color: 'default' };
+                  return (
+                    <div key={event.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                      <Tag color={meta.color} style={{ marginInlineEnd: 0 }}>{meta.label}</Tag>
+                      <Typography.Text style={{ flex: 1 }}>
+                        <Typography.Text type="secondary">
+                          {dayjs(event.createdAt).format('YYYY-MM-DD HH:mm:ss')} · {event.actorName || '系统'} ·{' '}
+                        </Typography.Text>
+                        {event.message || event.action}
+                      </Typography.Text>
+                    </div>
+                  );
+                })}
               </Space>
             </Card>
           </Space>
