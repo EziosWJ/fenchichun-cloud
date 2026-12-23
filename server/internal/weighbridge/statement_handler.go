@@ -198,6 +198,7 @@ func statementSummaryCSV(parties []StatementParty, summary StatementPageSummary,
 	rows := [][]string{{
 		"厂区编码", "厂区名称", "结算主体编码", "结算主体名称", "方向", "有效车次",
 		"毛重(吨)", "皮重(吨)", "净重调整(吨)", "最终净重(吨)", "首次出单时间（北京时间）", "最后出单时间（北京时间）", "最早对账归属日", "最晚对账归属日",
+		"已结算车次", "已结算净重(吨)", "未结算车次", "未结算净重(吨)", "已结算金额(元)", "未结算金额(元)",
 	}}
 	for _, party := range parties {
 		rows = append(rows, []string{
@@ -207,12 +208,18 @@ func statementSummaryCSV(parties []StatementParty, summary StatementPageSummary,
 			FormatMilliTonne(party.GrossMilliTonne), FormatMilliTonne(party.TareMilliTonne),
 			FormatMilliTonne(party.NetAdjustmentMilliTonne), FormatMilliTonne(party.NetMilliTonne),
 			statementDate(party.FirstIssuedAt), statementDate(party.LastIssuedAt), party.FirstBusinessDate, party.LastBusinessDate,
+			strconv.FormatInt(party.SettledTicketCount, 10), FormatMilliTonne(party.SettledWeightMilliTonne),
+			strconv.FormatInt(party.UnsettledTicketCount, 10), FormatMilliTonne(party.UnsettledWeightMilliTonne),
+			centsToMoney(party.SettledAmountCents), centsToMoney(party.UnsettledAmountCents),
 		})
 	}
 	rows = append(rows, []string{
 		"合计", "", "", "", statementDirectionLabel(direction), strconv.FormatInt(summary.TicketCount, 10),
 		FormatMilliTonne(summary.GrossMilliTonne), FormatMilliTonne(summary.TareMilliTonne),
 		FormatMilliTonne(summary.NetAdjustmentMilliTonne), FormatMilliTonne(summary.NetMilliTonne), "", "", "", "",
+		strconv.FormatInt(summary.SettledTicketCount, 10), FormatMilliTonne(summary.SettledWeightMilliTonne),
+		strconv.FormatInt(summary.UnsettledTicketCount, 10), FormatMilliTonne(summary.UnsettledWeightMilliTonne),
+		centsToMoney(summary.SettledAmountCents), centsToMoney(summary.UnsettledAmountCents),
 	})
 	return encodeStatementCSV(rows)
 }
@@ -222,6 +229,7 @@ func statementDetailCSV(detail StatementDetail, tickets []StatementTicket) ([]by
 		"厂区编码", "厂区名称", "原主体编码", "原主体名称", "方向", "出单时间（北京时间）", "对账时间（北京时间）", "单号", "车牌",
 		"物料编码", "物料名称", "规格", "毛重(吨)", "皮重(吨)", "净重调整(吨)", "最终净重(吨)", "状态",
 		"对账归属日", "实际回磅时间（北京时间）", "单据类型", "结算主体编码", "结算主体名称",
+		"结算状态", "付款申请单号", "已结算金额(元)", "未结算金额(元)",
 	}}
 	for _, ticket := range tickets {
 		var secondWeighedAt, entryType string
@@ -230,6 +238,13 @@ func statementDetailCSV(detail StatementDetail, tickets []StatementTicket) ([]by
 			if ticket.SecondWeighedAt != nil {
 				secondWeighedAt = statementDate(*ticket.SecondWeighedAt)
 			}
+		}
+		settlementStatus := "未结算"
+		settledAmount, unsettledAmount := "", centsToMoney(ticket.UnsettledAmountCents)
+		if ticket.Settled {
+			settlementStatus = "已结算"
+			settledAmount = centsToMoney(ticket.SettledAmountCents)
+			unsettledAmount = ""
 		}
 		rows = append(rows, []string{
 			statementCSVText(ticket.SiteCode), statementCSVText(ticket.SiteName),
@@ -241,6 +256,7 @@ func statementDetailCSV(detail StatementDetail, tickets []StatementTicket) ([]by
 			FormatMilliTonne(ticket.NetAdjustmentMilliTonne), FormatMilliTonne(ticket.NetMilliTonne), ticket.Status,
 			ticket.BusinessAt.In(statementZone).Format("2006-01-02"), secondWeighedAt, entryType,
 			statementCSVText(detail.PartyCode), statementCSVText(detail.PartyName),
+			settlementStatus, statementCSVText(ticket.SettledRequestNo), settledAmount, unsettledAmount,
 		})
 	}
 	rows = append(rows, []string{
@@ -248,7 +264,7 @@ func statementDetailCSV(detail StatementDetail, tickets []StatementTicket) ([]by
 		statementDirectionLabel(detail.Direction), "", "", "", "", "", "", "",
 		FormatMilliTonne(detail.GrossMilliTonne), FormatMilliTonne(detail.TareMilliTonne),
 		FormatMilliTonne(detail.NetAdjustmentMilliTonne), FormatMilliTonne(detail.NetMilliTonne), "", "", "", "",
-		statementCSVText(detail.PartyCode), statementCSVText(detail.PartyName),
+		statementCSVText(detail.PartyCode), statementCSVText(detail.PartyName), "", "", "", "",
 	})
 	return encodeStatementCSV(rows)
 }

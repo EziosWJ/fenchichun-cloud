@@ -129,7 +129,7 @@ func main() {
 	deductionService := deduction.NewService(deduction.NewRepository(database.GORM))
 	grainRepository := grainintake.NewRepository(database.GORM)
 
-	weighService := weighbridge.NewService(weighbridge.NewRepository(database.GORM))
+	weighService := weighbridge.NewService(weighbridge.NewRepository(database.GORM).WithMessages(notificationRepository))
 
 	workflowService := workflow.NewService(workflow.NewRepository(database.GORM).WithMessages(notificationRepository))
 	bizNotifier := businessNotifier{repo: notificationRepository}

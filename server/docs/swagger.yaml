@@ -3268,6 +3268,35 @@ definitions:
           $ref: '#/definitions/weighbridge.TicketRef'
         type: array
     type: object
+  weighbridge.CSPayInput:
+    properties:
+      paymentMethod:
+        type: string
+      voucherFileIds:
+        items:
+          type: integer
+        type: array
+    type: object
+  weighbridge.CSPriceInput:
+    properties:
+      materialCode:
+        type: string
+      priceDate:
+        type: string
+      unitPrice:
+        type: number
+    type: object
+  weighbridge.CSResubmitInput:
+    properties:
+      prices:
+        items:
+          $ref: '#/definitions/weighbridge.CSPriceInput'
+        type: array
+      ticketIds:
+        items:
+          type: integer
+        type: array
+    type: object
   weighbridge.Category:
     properties:
       code:
@@ -3668,9 +3697,21 @@ definitions:
         type: integer
       partyCount:
         type: integer
+      settledAmountCents:
+        type: integer
+      settledTicketCount:
+        type: integer
+      settledWeightMilliTonne:
+        type: integer
       tareMilliTonne:
         type: integer
       ticketCount:
+        type: integer
+      unsettledAmountCents:
+        type: integer
+      unsettledTicketCount:
+        type: integer
+      unsettledWeightMilliTonne:
         type: integer
     type: object
   weighbridge.StatementParty:
@@ -3694,6 +3735,14 @@ definitions:
         type: string
       partyName:
         type: string
+      settledAmount:
+        type: string
+      settledAmountCents:
+        type: integer
+      settledTicketCount:
+        type: integer
+      settledWeightMilliTonne:
+        type: integer
       siteCode:
         type: string
       siteName:
@@ -3701,6 +3750,14 @@ definitions:
       tareMilliTonne:
         type: integer
       ticketCount:
+        type: integer
+      unsettledAmount:
+        type: string
+      unsettledAmountCents:
+        type: integer
+      unsettledTicketCount:
+        type: integer
+      unsettledWeightMilliTonne:
         type: integer
     type: object
   weighbridge.StatementPartyPage:
@@ -3740,6 +3797,12 @@ definitions:
     type: object
   weighbridge.TicketResult:
     properties:
+      settled:
+        type: boolean
+      settledRequestId:
+        type: integer
+      settledRequestNo:
+        type: string
       siteCode:
         type: string
       status:
@@ -4163,6 +4226,144 @@ paths:
       summary: 当前用户可见菜单
       tags:
       - 认证
+  /api/v1/customer-settlement/ledger:
+    get:
+      parameters:
+      - description: 客户编码
+        in: query
+        name: partyCode
+        required: true
+        type: string
+      - description: inbound/outbound
+        in: query
+        name: direction
+        required: true
+        type: string
+      - description: 开始日期 YYYY-MM-DD
+        in: query
+        name: from
+        type: string
+      - description: 结束日期 YYYY-MM-DD
+        in: query
+        name: to
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/weighbridge.ApiEnvelope'
+      security:
+      - BearerAuth: []
+      summary: 客户往来台账（货款、付款抵扣与逐行余额）
+      tags:
+      - 客户结算
+  /api/v1/customer-settlement/ledger/export:
+    get:
+      produces:
+      - text/csv
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+      security:
+      - BearerAuth: []
+      summary: 导出客户往来台账 CSV
+      tags:
+      - 客户结算
+  /api/v1/customer-settlement/prices:
+    get:
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: 查询日期与物料单价
+      tags:
+      - 客户结算
+    post:
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: 维护日期与物料单价
+      tags:
+      - 客户结算
+  /api/v1/customer-settlement/requests:
+    get:
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: 查询客户结算付款申请单
+      tags:
+      - 客户结算
+    post:
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: 创建客户结算付款申请单
+      tags:
+      - 客户结算
+  /api/v1/customer-settlement/requests/{id}:
+    get:
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: 客户结算付款申请单详情
+      tags:
+      - 客户结算
+  /api/v1/customer-settlement/requests/{id}/pay:
+    post:
+      parameters:
+      - description: 付款申请ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 支付凭证与付款方式
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/weighbridge.CSPayInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/weighbridge.ApiEnvelope'
+      security:
+      - BearerAuth: []
+      summary: 出纳上传支付凭证并完成支付
+      tags:
+      - 客户结算
+  /api/v1/customer-settlement/requests/{id}/resubmit:
+    post:
+      parameters:
+      - description: 付款申请ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: 修改后的过磅单与单价；为空时按原明细重新提交
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/weighbridge.CSResubmitInput'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/weighbridge.ApiEnvelope'
+      security:
+      - BearerAuth: []
+      summary: 重新提交客户结算付款申请（可修改过磅单与临时单价）
+      tags:
+      - 客户结算
+  /api/v1/customer-settlement/tickets:
+    get:
+      responses: {}
+      security:
+      - BearerAuth: []
+      summary: 查询客户可结算过磅单
+      tags:
+      - 客户结算
   /api/v1/distiller-grains/export:
     get:
       parameters:

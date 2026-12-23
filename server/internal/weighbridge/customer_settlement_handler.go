@@ -1,7 +1,11 @@
 package weighbridge
 
 import (
+	"encoding/csv"
 	"errors"
+	"fmt"
+	"io"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -206,6 +210,14 @@ func (h *Handler) csReject(c *gin.Context) {
 	csResult(c, value, err)
 }
 
+// csResubmit godoc
+// @Summary 重新提交客户结算付款申请（可修改过磅单与临时单价）
+// @Tags 客户结算
+// @Security BearerAuth
+// @Param id path int true "付款申请ID"
+// @Param request body CSResubmitInput false "修改后的过磅单与单价；为空时按原明细重新提交"
+// @Success 200 {object} ApiEnvelope
+// @Router /api/v1/customer-settlement/requests/{id}/resubmit [post]
 func (h *Handler) csResubmit(c *gin.Context) {
 	actor, ok := csActor(c)
 	if !ok {
@@ -215,10 +227,29 @@ func (h *Handler) csResubmit(c *gin.Context) {
 	if !ok {
 		return
 	}
-	value, err := h.service.CSResubmitRequest(c.Request.Context(), id, actor, "")
+	var in *CSResubmitInput
+	if c.Request.Body != nil {
+		var body CSResubmitInput
+		err := bindStrict(c, &body)
+		if err == nil {
+			in = &body
+		} else if !errors.Is(err, io.EOF) {
+			csResult(c, nil, ErrInvalid)
+			return
+		}
+	}
+	value, err := h.service.CSResubmitRequest(c.Request.Context(), id, actor, "", in)
 	csResult(c, value, err)
 }
 
+// csPay godoc
+// @Summary 出纳上传支付凭证并完成支付
+// @Tags 客户结算
+// @Security BearerAuth
+// @Param id path int true "付款申请ID"
+// @Param request body CSPayInput true "支付凭证与付款方式"
+// @Success 200 {object} ApiEnvelope
+// @Router /api/v1/customer-settlement/requests/{id}/pay [post]
 func (h *Handler) csPay(c *gin.Context) {
 	actor, ok := csActor(c)
 	if !ok {
@@ -233,8 +264,117 @@ func (h *Handler) csPay(c *gin.Context) {
 		csResult(c, nil, ErrInvalid)
 		return
 	}
-	value, err := h.service.CSPayRequest(c.Request.Context(), id, actor, "", in.VoucherFileIDs)
+	value, err := h.service.CSPayRequest(c.Request.Context(), id, actor, "", in.VoucherFileIDs, in.PaymentMethod)
 	csResult(c, value, err)
+}
+
+// csLedger godoc
+// @Summary 客户往来台账（货款、付款抵扣与逐行余额）
+// @Tags 客户结算
+// @Security BearerAuth
+// @Param partyCode query string true "客户编码"
+// @Param direction query string true "inbound/outbound"
+// @Param from query string false "开始日期 YYYY-MM-DD"
+// @Param to query string false "结束日期 YYYY-MM-DD"
+// @Success 200 {object} ApiEnvelope
+// @Router /api/v1/customer-settlement/ledger [get]
+func (h *Handler) csLedger(c *gin.Context) {
+	value, err := h.service.CSLedger(c.Request.Context(), CSLedgerQuery{
+		PartyCode: strings.TrimSpace(c.Query("partyCode")),
+		Direction: strings.TrimSpace(c.Query("direction")),
+		From:      strings.TrimSpace(c.Query("from")),
+		To:        strings.TrimSpace(c.Query("to")),
+	})
+	csResult(c, value, err)
+}
+
+// csLedgerExport godoc
+// @Summary 导出客户往来台账 CSV
+// @Tags 客户结算
+// @Security BearerAuth
+// @Produce text/csv
+// @Success 200 {file} file
+// @Router /api/v1/customer-settlement/ledger/export [get]
+func (h *Handler) csLedgerExport(c *gin.Context) {
+	ledger, err := h.service.CSLedger(c.Request.Context(), CSLedgerQuery{
+		PartyCode: strings.TrimSpace(c.Query("partyCode")),
+		Direction: strings.TrimSpace(c.Query("direction")),
+		From:      strings.TrimSpace(c.Query("from")),
+		To:        strings.TrimSpace(c.Query("to")),
+	})
+	if err != nil {
+		csResult(c, nil, err)
+		return
+	}
+	data, err := csLedgerCSV(ledger)
+	if err != nil {
+		csResult(c, nil, err)
+		return
+	}
+	filename := fmt.Sprintf("客户往来台账-%s-%s.csv", ledger.PartyCode, csDirectionLabel(ledger.Direction))
+	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
+	c.Data(http.StatusOK, "text/csv; charset=utf-8", data)
+}
+
+func csDirectionLabel(direction string) string {
+	if direction == "inbound" {
+		return "入厂"
+	}
+	return "出厂"
+}
+
+func csStatusLabel(status string) string {
+	switch status {
+	case "UNSETTLED":
+		return "未结算"
+	case CSStatusPending:
+		return "待审核"
+	case CSStatusRejected:
+		return "已驳回"
+	case CSStatusApproved:
+		return "待支付"
+	case CSStatusPaid:
+		return "已支付"
+	case CSStatusWithdrawn:
+		return "已撤销"
+	default:
+		return status
+	}
+}
+
+func csLedgerCSV(ledger CSLedger) ([]byte, error) {
+	rows := [][]string{{
+		"日期", "类型", "过磅单号", "付款申请单号", "物料", "规格", "结算重量(吨)", "单价(元/吨)",
+		"金额(元)", "累计已付(元)", "未结账余额(元)", "状态", "付款方式", "备注",
+	}}
+	for _, row := range ledger.Rows {
+		rowType := "货款"
+		if row.RowType == "payment" {
+			rowType = "付款"
+		}
+		weight := ""
+		if row.RowType == "charge" {
+			weight = FormatMilliTonne(row.WeightMilliTonne)
+		}
+		rows = append(rows, []string{
+			row.Date, rowType, statementCSVText(row.TicketNo), statementCSVText(row.RequestNo),
+			statementCSVText(row.MaterialName), statementCSVText(row.MaterialSpec), weight,
+			row.UnitPrice, row.Amount, row.PaidToDate, row.Balance,
+			csStatusLabel(row.Status), statementCSVText(row.PaymentMethod), statementCSVText(row.Remark),
+		})
+	}
+	rows = append(rows, []string{
+		"本期合计", "", "", "", "", "", FormatMilliTonne(ledger.Summary.ChargeWeightMilliTonne), "",
+		ledger.Summary.ChargeAmount, ledger.Summary.PaidAmount, ledger.Summary.ClosingBalance, "", "",
+		fmt.Sprintf("期初 %s；未维护单价 %d 笔", ledger.Summary.OpeningBalance, ledger.Summary.UnpricedCount),
+	})
+	var buffer strings.Builder
+	buffer.Write([]byte{0xef, 0xbb, 0xbf})
+	writer := csv.NewWriter(&buffer)
+	if err := writer.WriteAll(rows); err != nil {
+		return nil, err
+	}
+	return []byte(buffer.String()), nil
 }
 
 func (h *Handler) csRankings(c *gin.Context) {

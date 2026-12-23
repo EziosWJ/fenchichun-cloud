@@ -77,6 +77,54 @@ func (r repository) hasPermission(ctx context.Context, userID int64, permCode st
 	return allowed, err
 }
 
+// customerSettlement lists actionable settlement requests for the current
+// employee: approvers see PENDING, cashiers see APPROVED, and finance sees REJECTED.
+func (r repository) customerSettlement(ctx context.Context, id int64) (Queue, error) {
+	queue := Queue{ModuleID: "customer-settlement", Items: []Item{}}
+	rows := []struct {
+		ID        int64
+		Total     int64
+		AmountFen int64
+		Name      string
+		RequestNo string
+		Status    string
+	}{}
+	const hasPermission = `EXISTS (SELECT 1 FROM sys_user_role ur
+		JOIN sys_role ro ON ro.id = ur.role_id AND ro.deleted = 0 AND ro.status = 1
+		LEFT JOIN sys_role_menu rm ON rm.role_id = ro.id
+		LEFT JOIN sys_menu m ON m.id = rm.menu_id AND m.deleted = 0 AND m.status = 1
+		WHERE ur.user_id = ? AND (ro.role_code = 'ADMIN' OR m.permission_code = ?))`
+	err := r.db.WithContext(ctx).Raw(`SELECT r.id, r.party_name AS name, r.request_no, r.status,
+		r.total_amount_cents AS amount_fen, COUNT(*) OVER() AS total
+		FROM cs_request r
+		WHERE (r.status = 'PENDING' AND `+hasPermission+`)
+		   OR (r.status = 'APPROVED' AND `+hasPermission+`)
+		   OR (r.status = 'REJECTED' AND `+hasPermission+`)
+		ORDER BY r.updated_at DESC, r.id DESC LIMIT 2`,
+		id, "customer-settlement:approve",
+		id, "customer-settlement:cashier",
+		id, "customer-settlement:request").Scan(&rows).Error
+	if err != nil {
+		return queue, err
+	}
+	queue.Available = true
+	for _, row := range rows {
+		queue.Total = row.Total
+		amount := row.AmountFen
+		state := "待审核"
+		switch row.Status {
+		case "APPROVED":
+			state = "待支付"
+		case "REJECTED":
+			state = "已驳回待修改"
+		}
+		queue.Items = append(queue.Items, Item{
+			ID: row.ID, Title: row.Name, Subtitle: row.RequestNo + " · " + state, AmountFen: &amount,
+		})
+	}
+	return queue, nil
+}
+
 // Count batches, not tickets or proofs. The ledger orders them by ID.
 func (r repository) receipts(ctx context.Context, id int64) (Queue, error) {
 	queue := Queue{ModuleID: "grain-settlement-confirm", Items: []Item{}}

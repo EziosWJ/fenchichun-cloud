@@ -8,13 +8,22 @@ import (
 	"errors"
 	"time"
 
+	"fenchichun.local/server/internal/notification"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
-type Repository struct{ db *gorm.DB }
+type Repository struct {
+	db       *gorm.DB
+	messages *notification.Repository
+}
 
 func NewRepository(db *gorm.DB) *Repository { return &Repository{db: db} }
+
+func (r *Repository) WithMessages(m *notification.Repository) *Repository {
+	r.messages = m
+	return r
+}
 
 type site struct {
 	Code    string

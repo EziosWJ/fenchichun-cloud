@@ -90,6 +90,8 @@ func RegisterManagementRoutes(authenticated gin.IRouter, handler *Handler, authz
 	authenticated.POST("/customer-settlement/requests/:id/reject", auth.WithPermission(authz, handler.csReject, "customer-settlement:approve")...)
 	authenticated.POST("/customer-settlement/requests/:id/pay", auth.WithPermission(authz, handler.csPay, "customer-settlement:cashier")...)
 	authenticated.GET("/customer-settlement/rankings", auth.WithPermission(authz, handler.csRankings, "customer-settlement:view")...)
+	authenticated.GET("/customer-settlement/ledger", auth.WithPermission(authz, handler.csLedger, "customer-settlement:view")...)
+	authenticated.GET("/customer-settlement/ledger/export", auth.WithPermission(authz, handler.csLedgerExport, "customer-settlement:view")...)
 	RegisterAnalyticsRoutes(authenticated, handler, authz...)
 	RegisterDistillerGrainsRoutes(authenticated, handler, authz...)
 	RegisterMaterialStatsRoutes(authenticated, handler, authz...)

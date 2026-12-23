@@ -53,6 +53,9 @@ const (
 	CSStatusPaid      = "PAID"
 	CSStatusWithdrawn = "WITHDRAWN"
 	csMaxVoucherFiles = 5
+
+	csDefaultPaymentMethod = "银行转账"
+	csMaxPaymentMethodLen  = 30
 )
 
 // CSConflictError carries a user-facing conflict message for customer settlement.
@@ -166,6 +169,7 @@ type CSRequest struct {
 	PaidBy                *int64           `json:"paidBy,omitempty"`
 	PaidByName            string           `json:"paidByName,omitempty"`
 	PaidAt                *time.Time       `json:"paidAt,omitempty"`
+	PaymentMethod         string           `json:"paymentMethod"`
 	Items                 []CSRequestItem  `json:"items,omitempty"`
 	Events                []CSRequestEvent `json:"events,omitempty"`
 }
@@ -185,8 +189,14 @@ type CSCreateRequestInput struct {
 	Prices    []CSPriceInput `json:"prices"`
 }
 
+type CSResubmitInput struct {
+	TicketIDs []int64        `json:"ticketIds"`
+	Prices    []CSPriceInput `json:"prices"`
+}
+
 type CSPayInput struct {
 	VoucherFileIDs []int64 `json:"voucherFileIds"`
+	PaymentMethod  string  `json:"paymentMethod,omitempty"`
 }
 
 type CSRejectInput struct {
@@ -194,23 +204,96 @@ type CSRejectInput struct {
 }
 
 type CSRankingRow struct {
-	Key              string `json:"key"`
-	Name             string `json:"name"`
-	Count            int64  `json:"count"`
-	WeightMilliTonne int64  `json:"weightMilliTonne"`
-	AmountCents      int64  `json:"amountCents"`
-	Amount           string `json:"amount"`
+	Key                     string `json:"key"`
+	Name                    string `json:"name"`
+	Count                   int64  `json:"count"`
+	WeightMilliTonne        int64  `json:"weightMilliTonne"`
+	AmountCents             int64  `json:"amountCents"`
+	Amount                  string `json:"amount"`
+	PaidCount               int64  `json:"paidCount"`
+	PaidWeightMilliTonne    int64  `json:"paidWeightMilliTonne"`
+	PaidAmountCents         int64  `json:"paidAmountCents"`
+	PaidAmount              string `json:"paidAmount"`
+	PendingCount            int64  `json:"pendingCount"`
+	PendingWeightMilliTonne int64  `json:"pendingWeightMilliTonne"`
+	PendingAmountCents      int64  `json:"pendingAmountCents"`
+	PendingAmount           string `json:"pendingAmount"`
 }
 
 type CSDatePriceRankingRow struct {
+	Date                    string `json:"date"`
+	MaterialCode            string `json:"materialCode"`
+	MaterialName            string `json:"materialName"`
+	UnitPrice               string `json:"unitPrice"`
+	Count                   int64  `json:"count"`
+	WeightMilliTonne        int64  `json:"weightMilliTonne"`
+	AmountCents             int64  `json:"amountCents"`
+	Amount                  string `json:"amount"`
+	PaidCount               int64  `json:"paidCount"`
+	PaidWeightMilliTonne    int64  `json:"paidWeightMilliTonne"`
+	PaidAmountCents         int64  `json:"paidAmountCents"`
+	PaidAmount              string `json:"paidAmount"`
+	PendingCount            int64  `json:"pendingCount"`
+	PendingWeightMilliTonne int64  `json:"pendingWeightMilliTonne"`
+	PendingAmountCents      int64  `json:"pendingAmountCents"`
+	PendingAmount           string `json:"pendingAmount"`
+}
+
+type CSLedgerQuery struct {
+	PartyCode string
+	Direction string
+	From      string
+	To        string
+}
+
+type CSLedgerRow struct {
+	Key              string `json:"key"`
+	RowType          string `json:"rowType"`
 	Date             string `json:"date"`
-	MaterialCode     string `json:"materialCode"`
-	MaterialName     string `json:"materialName"`
-	UnitPrice        string `json:"unitPrice"`
-	Count            int64  `json:"count"`
+	TicketNo         string `json:"ticketNo,omitempty"`
+	Plate            string `json:"plate,omitempty"`
+	RequestID        int64  `json:"requestId"`
+	RequestNo        string `json:"requestNo"`
+	MaterialCode     string `json:"materialCode,omitempty"`
+	MaterialName     string `json:"materialName,omitempty"`
+	MaterialSpec     string `json:"materialSpec,omitempty"`
 	WeightMilliTonne int64  `json:"weightMilliTonne"`
+	UnitPrice        string `json:"unitPrice,omitempty"`
 	AmountCents      int64  `json:"amountCents"`
 	Amount           string `json:"amount"`
+	PaidToDateCents  int64  `json:"paidToDateCents"`
+	PaidToDate       string `json:"paidToDate"`
+	BalanceCents     int64  `json:"balanceCents"`
+	Balance          string `json:"balance"`
+	Status           string `json:"status"`
+	PaymentMethod    string `json:"paymentMethod,omitempty"`
+	Remark           string `json:"remark,omitempty"`
+}
+
+type CSLedgerSummary struct {
+	ChargeCount            int64  `json:"chargeCount"`
+	ChargeWeightMilliTonne int64  `json:"chargeWeightMilliTonne"`
+	ChargeAmountCents      int64  `json:"chargeAmountCents"`
+	ChargeAmount           string `json:"chargeAmount"`
+	PaymentCount           int64  `json:"paymentCount"`
+	PaidAmountCents        int64  `json:"paidAmountCents"`
+	PaidAmount             string `json:"paidAmount"`
+	OpeningBalanceCents    int64  `json:"openingBalanceCents"`
+	OpeningBalance         string `json:"openingBalance"`
+	ClosingBalanceCents    int64  `json:"closingBalanceCents"`
+	ClosingBalance         string `json:"closingBalance"`
+	UnpricedCount          int64  `json:"unpricedCount"`
+	Balanced               bool   `json:"balanced"`
+}
+
+type CSLedger struct {
+	PartyCode string          `json:"partyCode"`
+	PartyName string          `json:"partyName"`
+	Direction string          `json:"direction"`
+	From      string          `json:"from"`
+	To        string          `json:"to"`
+	Summary   CSLedgerSummary `json:"summary"`
+	Rows      []CSLedgerRow   `json:"rows"`
 }
 
 type CSRankings struct {
@@ -327,14 +410,18 @@ func (s *Service) CSRejectRequest(ctx context.Context, id, actor int64, actorNam
 	return s.store.CSRejectRequest(ctx, id, actor, actorName, reason)
 }
 
-func (s *Service) CSResubmitRequest(ctx context.Context, id, actor int64, actorName string) (CSRequest, error) {
-	return s.store.CSResubmitRequest(ctx, id, actor, actorName)
+func (s *Service) CSResubmitRequest(ctx context.Context, id, actor int64, actorName string, in *CSResubmitInput) (CSRequest, error) {
+	return s.store.CSResubmitRequest(ctx, id, actor, actorName, in)
 }
 
-func (s *Service) CSPayRequest(ctx context.Context, id, actor int64, actorName string, voucherFileIDs []int64) (CSRequest, error) {
-	return s.store.CSPayRequest(ctx, id, actor, actorName, voucherFileIDs)
+func (s *Service) CSPayRequest(ctx context.Context, id, actor int64, actorName string, voucherFileIDs []int64, paymentMethod string) (CSRequest, error) {
+	return s.store.CSPayRequest(ctx, id, actor, actorName, voucherFileIDs, paymentMethod)
 }
 
 func (s *Service) CSRankings(ctx context.Context, from, to, direction, partyCode string) (CSRankings, error) {
 	return s.store.CSRankings(ctx, from, to, direction, partyCode)
+}
+
+func (s *Service) CSLedger(ctx context.Context, q CSLedgerQuery) (CSLedger, error) {
+	return s.store.CSLedger(ctx, q)
 }

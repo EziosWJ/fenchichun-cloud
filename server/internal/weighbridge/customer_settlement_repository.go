@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
+	"fenchichun.local/server/internal/notification"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type csTicketRow struct {
@@ -72,17 +75,23 @@ func csTicketBase(db *gorm.DB) *gorm.DB {
 		Where("t.status = ?", "valid")
 }
 
-func csTicketSelect() string {
+func csTicketSelect() string { return csTicketSelectExcluding(0) }
+
+func csTicketSelectExcluding(excludeRequestID int64) string {
+	exclude := ""
+	if excludeRequestID > 0 {
+		exclude = fmt.Sprintf(" AND r.id <> %d", excludeRequestID)
+	}
 	return `t.id, t.ticket_no, t.plate, t.site_code, COALESCE(s.name, '') AS site_name,
 		` + reportingPartyCode + ` AS party_code, ` + reportingPartyName + ` AS party_name,
 		t.material_code, t.direction, ` + statementBusinessTime + ` AS business_at,
 		t.final_net_milli_tonne, t.snapshot,
 		EXISTS (SELECT 1 FROM cs_request_item i JOIN cs_request r ON r.id = i.request_id
-			WHERE i.ticket_id = t.id AND r.status IN ` + csActiveStatuses + `) AS settled,
+			WHERE i.ticket_id = t.id AND r.status IN ` + csActiveStatuses + exclude + `) AS settled,
 		(SELECT r.id FROM cs_request_item i JOIN cs_request r ON r.id = i.request_id
-			WHERE i.ticket_id = t.id AND r.status IN ` + csActiveStatuses + ` ORDER BY r.id DESC LIMIT 1) AS settled_request_id,
+			WHERE i.ticket_id = t.id AND r.status IN ` + csActiveStatuses + exclude + ` ORDER BY r.id DESC LIMIT 1) AS settled_request_id,
 		COALESCE((SELECT r.request_no FROM cs_request_item i JOIN cs_request r ON r.id = i.request_id
-			WHERE i.ticket_id = t.id AND r.status IN ` + csActiveStatuses + ` ORDER BY r.id DESC LIMIT 1), '') AS settled_request_no`
+			WHERE i.ticket_id = t.id AND r.status IN ` + csActiveStatuses + exclude + ` ORDER BY r.id DESC LIMIT 1), '') AS settled_request_no`
 }
 
 func (r *Repository) CSPrices(ctx context.Context, q CSPriceQuery) (CSPricePage, error) {
@@ -242,92 +251,164 @@ func csValidActorName(db *gorm.DB, id int64) string {
 	return name
 }
 
+func csLookupPrice(tx *gorm.DB, date, material string) (int64, bool, error) {
+	var rows []int64
+	if err := tx.Table("cs_material_daily_price").Where("price_date = ?::date AND material_code = ?", date, material).
+		Limit(1).Pluck("unit_price_cents", &rows).Error; err != nil {
+		return 0, false, err
+	}
+	if len(rows) == 0 {
+		return 0, false, nil
+	}
+	return rows[0], true, nil
+}
+
+type csPreparedRequest struct {
+	tickets     []CSTicket
+	prices      map[string]int64
+	totalWeight int64
+	totalAmount int64
+}
+
+func csPrepareRequestItems(tx *gorm.DB, party, direction string, ticketIDs []int64, priceList []CSPriceInput, actor, excludeRequestID int64) (csPreparedRequest, error) {
+	party = strings.TrimSpace(party)
+	if party == "" || (direction != "inbound" && direction != "outbound") || len(ticketIDs) == 0 {
+		return csPreparedRequest{}, ErrInvalid
+	}
+	ids := uniqueInt64(ticketIDs)
+	if len(ids) != len(ticketIDs) {
+		return csPreparedRequest{}, fmt.Errorf("%w: 过磅单不可重复选择", ErrInvalid)
+	}
+	var lockedIDs []int64
+	if err := tx.Raw("SELECT id FROM wb_cloud_ticket WHERE id IN ? FOR UPDATE", ids).Scan(&lockedIDs).Error; err != nil {
+		return csPreparedRequest{}, err
+	}
+	var rows []csTicketRow
+	if err := csTicketBase(tx).
+		Select(csTicketSelectExcluding(excludeRequestID)).Where("t.id IN ?", ids).Order("t.id ASC").Scan(&rows).Error; err != nil {
+		return csPreparedRequest{}, err
+	}
+	if len(rows) != len(ids) {
+		return csPreparedRequest{}, fmt.Errorf("%w: 包含无效或已作废的过磅单", ErrInvalid)
+	}
+	for _, row := range rows {
+		if row.PartyCode != party || row.Direction != direction {
+			return csPreparedRequest{}, fmt.Errorf("%w: 所选过磅单必须属于同一客户与同一方向", ErrInvalid)
+		}
+		if row.Settled {
+			return csPreparedRequest{}, &CSConflictError{Message: fmt.Sprintf("过磅单 %s 已结算，不可重复选择", row.TicketNo)}
+		}
+	}
+
+	priceInputs := make(map[string]CSPriceInput)
+	for _, inPrice := range priceList {
+		date, ok := csNormalizeDate(inPrice.PriceDate)
+		if !ok || strings.TrimSpace(inPrice.MaterialCode) == "" {
+			return csPreparedRequest{}, ErrInvalid
+		}
+		cents, ok := csPriceCents(inPrice.UnitPrice)
+		if !ok {
+			return csPreparedRequest{}, fmt.Errorf("%w: 单价必须为非负且最多两位小数", ErrInvalid)
+		}
+		inPrice.PriceDate = date
+		inPrice.MaterialCode = strings.TrimSpace(inPrice.MaterialCode)
+		inPrice.UnitPrice = float64(cents) / 100
+		priceInputs[csPriceKey(date, inPrice.MaterialCode)] = inPrice
+	}
+
+	prepared := csPreparedRequest{prices: make(map[string]int64), tickets: make([]CSTicket, 0, len(rows))}
+	for _, row := range rows {
+		ticket := row.view()
+		prepared.tickets = append(prepared.tickets, ticket)
+		key := csPriceKey(ticket.BusinessDate, ticket.MaterialCode)
+		if _, ok := prepared.prices[key]; ok {
+			continue
+		}
+		existing, found, err := csLookupPrice(tx, ticket.BusinessDate, ticket.MaterialCode)
+		if err != nil {
+			return csPreparedRequest{}, err
+		}
+		if found {
+			if input, ok := priceInputs[key]; ok {
+				cents, _ := csPriceCents(input.UnitPrice)
+				if cents != existing {
+					return csPreparedRequest{}, csPriceLockedError(tx, ticket.BusinessDate, ticket.MaterialCode)
+				}
+			}
+			prepared.prices[key] = existing
+			continue
+		}
+		input, ok := priceInputs[key]
+		if !ok {
+			return csPreparedRequest{}, fmt.Errorf("%w: 缺少 %s / %s 的单价", ErrInvalid, ticket.BusinessDate, ticket.MaterialCode)
+		}
+		cents, _ := csPriceCents(input.UnitPrice)
+		if err := tx.Exec(`INSERT INTO cs_material_daily_price (price_date, material_code, unit_price_cents, created_by) VALUES (?::date, ?, ?, ?)`, ticket.BusinessDate, ticket.MaterialCode, cents, actor).Error; err != nil {
+			return csPreparedRequest{}, err
+		}
+		prepared.prices[key] = cents
+	}
+	for _, ticket := range prepared.tickets {
+		priceCents := prepared.prices[csPriceKey(ticket.BusinessDate, ticket.MaterialCode)]
+		prepared.totalWeight += ticket.WeightMilliTonne
+		prepared.totalAmount += csAmountCents(ticket.WeightMilliTonne, priceCents)
+	}
+	return prepared, nil
+}
+
+func csInsertRequestItems(tx *gorm.DB, requestID int64, prepared csPreparedRequest) error {
+	for index, ticket := range prepared.tickets {
+		priceCents := prepared.prices[csPriceKey(ticket.BusinessDate, ticket.MaterialCode)]
+		amount := csAmountCents(ticket.WeightMilliTonne, priceCents)
+		if err := tx.Exec(`INSERT INTO cs_request_item (request_id, ticket_id, ticket_no, plate, site_code, material_code, material_name, material_spec, direction, business_date, gross_milli_tonne, tare_milli_tonne, deduction_milli_tonne, weight_milli_tonne, unit_price_cents, amount_cents, sort_order)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::date, ?, ?, ?, ?, ?, ?, ?)`, requestID, ticket.ID, ticket.TicketNo, ticket.Plate, ticket.SiteCode, ticket.MaterialCode, ticket.MaterialName, ticket.MaterialSpec, ticket.Direction, ticket.BusinessDate, ticket.GrossMilliTonne, ticket.TareMilliTonne, ticket.DeductionMilliTonne, ticket.WeightMilliTonne, priceCents, amount, index+1).Error; err != nil {
+			return err
+		}
+	}
+	return tx.Exec(`UPDATE cs_request SET total_count = ?, total_weight_milli_tonne = ?, total_amount_cents = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		len(prepared.tickets), prepared.totalWeight, prepared.totalAmount, requestID).Error
+}
+
+func csPermissionUserIDs(tx *gorm.DB, permission string, excludeActor int64) ([]int64, error) {
+	var ids []int64
+	err := tx.Raw(`SELECT DISTINCT u.id
+		FROM sys_user u
+		JOIN sys_user_role ur ON ur.user_id = u.id
+		JOIN sys_role ro ON ro.id = ur.role_id AND ro.status = 1 AND ro.deleted = 0
+		LEFT JOIN sys_role_menu rm ON rm.role_id = ro.id
+		LEFT JOIN sys_menu m ON m.id = rm.menu_id AND m.status = 1 AND m.deleted = 0
+		WHERE u.status = 1 AND u.deleted = 0 AND u.id <> ?
+		  AND NOT EXISTS (SELECT 1 FROM sys_user_role cr JOIN sys_role crr ON crr.id = cr.role_id WHERE cr.user_id = u.id AND crr.role_code = 'DG_CUSTOMER')
+		  AND (ro.role_code = 'ADMIN' OR m.permission_code = ?)
+		ORDER BY u.id`, excludeActor, permission).Scan(&ids).Error
+	return ids, err
+}
+
+func (r *Repository) csRecordNotice(ctx context.Context, tx *gorm.DB, userIDs []int64, title, content string, requestID int64) (func(), error) {
+	if r.messages == nil || len(userIDs) == 0 {
+		return nil, nil
+	}
+	return r.messages.RecordBusiness(ctx, tx, notification.PublishInput{
+		UserIDs: userIDs, Title: title, Content: content,
+		JumpPath: fmt.Sprintf("/customer-settlement?requestId=%d", requestID),
+	})
+}
+
 func (r *Repository) CSCreateRequest(ctx context.Context, in CSCreateRequestInput, actor int64, actorName string) (CSRequest, error) {
 	party := strings.TrimSpace(in.PartyCode)
 	if party == "" || (in.Direction != "inbound" && in.Direction != "outbound") || len(in.TicketIDs) == 0 {
 		return CSRequest{}, ErrInvalid
 	}
-	ids := uniqueInt64(in.TicketIDs)
-	if len(ids) != len(in.TicketIDs) {
-		return CSRequest{}, fmt.Errorf("%w: 过磅单不可重复选择", ErrInvalid)
-	}
 	if actorName == "" {
 		actorName = csValidActorName(r.db, actor)
 	}
 	var requestID int64
+	var after []func()
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var lockedIDs []int64
-		if err := tx.Raw("SELECT id FROM wb_cloud_ticket WHERE id IN ? FOR UPDATE", ids).Scan(&lockedIDs).Error; err != nil {
+		prepared, err := csPrepareRequestItems(tx, party, in.Direction, in.TicketIDs, in.Prices, actor, 0)
+		if err != nil {
 			return err
 		}
-		var rows []csTicketRow
-		if err := csTicketBase(tx).
-			Select(csTicketSelect()).Where("t.id IN ?", ids).Order("t.id ASC").Scan(&rows).Error; err != nil {
-			return err
-		}
-		if len(rows) != len(ids) {
-			return fmt.Errorf("%w: 包含无效或已作废的过磅单", ErrInvalid)
-		}
-		for _, row := range rows {
-			if row.PartyCode != party || row.Direction != in.Direction {
-				return fmt.Errorf("%w: 所选过磅单必须属于同一客户与同一方向", ErrInvalid)
-			}
-			if row.Settled {
-				return &CSConflictError{Message: fmt.Sprintf("过磅单 %s 已结算，不可重复选择", row.TicketNo)}
-			}
-		}
-
-		tickets := make([]CSTicket, 0, len(rows))
-		priceInputs := make(map[string]CSPriceInput)
-		for _, inPrice := range in.Prices {
-			date, ok := csNormalizeDate(inPrice.PriceDate)
-			if !ok || strings.TrimSpace(inPrice.MaterialCode) == "" {
-				return ErrInvalid
-			}
-			cents, ok := csPriceCents(inPrice.UnitPrice)
-			if !ok {
-				return fmt.Errorf("%w: 单价必须为非负且最多两位小数", ErrInvalid)
-			}
-			inPrice.PriceDate = date
-			inPrice.MaterialCode = strings.TrimSpace(inPrice.MaterialCode)
-			inPrice.UnitPrice = float64(cents) / 100
-			priceInputs[csPriceKey(date, inPrice.MaterialCode)] = inPrice
-		}
-
-		prices := make(map[string]int64)
-		for _, row := range rows {
-			ticket := row.view()
-			tickets = append(tickets, ticket)
-			key := csPriceKey(ticket.BusinessDate, ticket.MaterialCode)
-			if _, ok := prices[key]; ok {
-				continue
-			}
-			var existing int64
-			if err := tx.Table("cs_material_daily_price").Select("unit_price_cents").
-				Where("price_date = ?::date AND material_code = ?", ticket.BusinessDate, ticket.MaterialCode).Scan(&existing).Error; err != nil {
-				return err
-			}
-			if existing > 0 {
-				if input, ok := priceInputs[key]; ok {
-					cents, _ := csPriceCents(input.UnitPrice)
-					if cents != existing {
-						return csPriceLockedError(tx, ticket.BusinessDate, ticket.MaterialCode)
-					}
-				}
-				prices[key] = existing
-				continue
-			}
-			input, ok := priceInputs[key]
-			if !ok {
-				return fmt.Errorf("%w: 缺少 %s / %s 的单价", ErrInvalid, ticket.BusinessDate, ticket.MaterialCode)
-			}
-			cents, _ := csPriceCents(input.UnitPrice)
-			if err := tx.Exec(`INSERT INTO cs_material_daily_price (price_date, material_code, unit_price_cents, created_by) VALUES (?::date, ?, ?, ?)`, ticket.BusinessDate, ticket.MaterialCode, cents, actor).Error; err != nil {
-				return err
-			}
-			prices[key] = cents
-		}
-
 		var partyName string
 		_ = tx.Table("wb_cloud_party").Select("COALESCE(name, '')").Where("code = ?", party).Scan(&partyName).Error
 		if partyName == "" {
@@ -338,27 +419,34 @@ func (r *Repository) CSCreateRequest(ctx context.Context, in CSCreateRequestInpu
 		}
 		requestNo := fmt.Sprintf("CS%s%04d", time.Now().In(statementZone).Format("20060102"), nextCSSeq(tx))
 		if err := tx.Raw(`INSERT INTO cs_request (request_no, party_code, party_name, direction, status, total_count, total_weight_milli_tonne, total_amount_cents, created_by)
-			VALUES (?, ?, ?, ?, 'PENDING', ?, 0, 0, ?) RETURNING id`, requestNo, party, partyName, in.Direction, len(tickets), actor).Scan(&requestID).Error; err != nil {
+			VALUES (?, ?, ?, ?, 'PENDING', ?, 0, 0, ?) RETURNING id`, requestNo, party, partyName, in.Direction, len(prepared.tickets), actor).Scan(&requestID).Error; err != nil {
 			return err
 		}
-		var totalWeight, totalAmount int64
-		for index, row := range tickets {
-			priceCents := prices[csPriceKey(row.BusinessDate, row.MaterialCode)]
-			amount := csAmountCents(row.WeightMilliTonne, priceCents)
-			totalWeight += row.WeightMilliTonne
-			totalAmount += amount
-			if err := tx.Exec(`INSERT INTO cs_request_item (request_id, ticket_id, ticket_no, plate, site_code, material_code, material_name, material_spec, direction, business_date, gross_milli_tonne, tare_milli_tonne, deduction_milli_tonne, weight_milli_tonne, unit_price_cents, amount_cents, sort_order)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::date, ?, ?, ?, ?, ?, ?, ?)`, requestID, row.ID, row.TicketNo, row.Plate, row.SiteCode, row.MaterialCode, row.MaterialName, row.MaterialSpec, row.Direction, row.BusinessDate, row.GrossMilliTonne, row.TareMilliTonne, row.DeductionMilliTonne, row.WeightMilliTonne, priceCents, amount, index+1).Error; err != nil {
-				return err
-			}
-		}
-		if err := tx.Exec(`UPDATE cs_request SET total_weight_milli_tonne = ?, total_amount_cents = ? WHERE id = ?`, totalWeight, totalAmount, requestID).Error; err != nil {
+		if err := csInsertRequestItems(tx, requestID, prepared); err != nil {
 			return err
 		}
-		return csLogEvent(tx, requestID, "CREATE", &actor, actorName, "提交付款申请")
+		if err := csLogEvent(tx, requestID, "CREATE", &actor, actorName, "提交付款申请"); err != nil {
+			return err
+		}
+		recipients, err := csPermissionUserIDs(tx, "customer-settlement:approve", actor)
+		if err != nil {
+			return err
+		}
+		content := fmt.Sprintf("付款申请 %s · %s · %s 元待审批", requestNo, partyName, centsToMoney(prepared.totalAmount))
+		notice, err := r.csRecordNotice(ctx, tx, recipients, "客户结算付款申请待审批", content, requestID)
+		if err != nil {
+			return err
+		}
+		if notice != nil {
+			after = append(after, notice)
+		}
+		return nil
 	})
 	if err != nil {
 		return CSRequest{}, err
+	}
+	for _, fn := range after {
+		fn()
 	}
 	return r.CSRequest(ctx, requestID)
 }
@@ -433,6 +521,9 @@ func csDecorateRequest(req *CSRequest) {
 		req.VoucherFileIDs = CSInt64List{}
 	}
 	req.TotalAmount = centsToMoney(req.TotalAmountCents)
+	if req.Status == CSStatusPaid && strings.TrimSpace(req.PaymentMethod) == "" {
+		req.PaymentMethod = csDefaultPaymentMethod
+	}
 }
 
 func (r *Repository) CSRequest(ctx context.Context, id int64) (CSRequest, error) {
@@ -469,23 +560,38 @@ func (r *Repository) CSRequest(ctx context.Context, id int64) (CSRequest, error)
 	return req, nil
 }
 
-func (r *Repository) csMutateRequest(ctx context.Context, id int64, actor int64, actorName, action string, fn func(tx *gorm.DB, req CSRequest) error) error {
+func (r *Repository) csMutateRequest(ctx context.Context, id int64, actor int64, actorName, action string, fn func(tx *gorm.DB, req CSRequest, after *[]func()) (string, error)) error {
 	if actorName == "" {
 		actorName = csValidActorName(r.db, actor)
 	}
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var after []func()
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var raw CSRequest
-		if err := tx.Table("cs_request").Where("id = ?", id).Take(&raw).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Table("cs_request").Where("id = ?", id).Take(&raw).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrTicketNotFound
 			}
 			return err
 		}
-		if err := fn(tx, raw); err != nil {
+		custom, err := fn(tx, raw, &after)
+		if err != nil {
 			return err
 		}
-		return csLogEvent(tx, id, action, &actor, actorName, csEventMessage(action, raw))
+		message := csEventMessage(action, raw)
+		if custom != "" {
+			message = custom
+		}
+		return csLogEvent(tx, id, action, &actor, actorName, message)
 	})
+	if err != nil {
+		return err
+	}
+	for _, fn := range after {
+		if fn != nil {
+			fn()
+		}
+	}
+	return nil
 }
 
 func csEventMessage(action string, raw CSRequest) string {
@@ -506,11 +612,17 @@ func csEventMessage(action string, raw CSRequest) string {
 }
 
 func (r *Repository) CSWithdrawRequest(ctx context.Context, id, actor int64, actorName string) (CSRequest, error) {
-	err := r.csMutateRequest(ctx, id, actor, actorName, "WITHDRAW", func(tx *gorm.DB, req CSRequest) error {
+	err := r.csMutateRequest(ctx, id, actor, actorName, "WITHDRAW", func(tx *gorm.DB, req CSRequest, after *[]func()) (string, error) {
 		if req.Status != CSStatusPending && req.Status != CSStatusRejected {
-			return &CSConflictError{Message: "总经理已审批或已支付的申请不允许撤销"}
+			return "", &CSConflictError{Message: "总经理已审批或已支付的申请不允许撤销"}
 		}
-		return tx.Exec("UPDATE cs_request SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", CSStatusWithdrawn, id).Error
+		if err := tx.Exec("UPDATE cs_request SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", CSStatusWithdrawn, id).Error; err != nil {
+			return "", err
+		}
+		if req.Status == CSStatusRejected {
+			return "作废已驳回申请并释放过磅单", nil
+		}
+		return "", nil
 	})
 	if err != nil {
 		return CSRequest{}, err
@@ -519,11 +631,29 @@ func (r *Repository) CSWithdrawRequest(ctx context.Context, id, actor int64, act
 }
 
 func (r *Repository) CSApproveRequest(ctx context.Context, id, actor int64, actorName string) (CSRequest, error) {
-	err := r.csMutateRequest(ctx, id, actor, actorName, "APPROVE", func(tx *gorm.DB, req CSRequest) error {
+	err := r.csMutateRequest(ctx, id, actor, actorName, "APPROVE", func(tx *gorm.DB, req CSRequest, after *[]func()) (string, error) {
 		if req.Status != CSStatusPending {
-			return &CSConflictError{Message: "仅待审核申请可审批"}
+			return "", &CSConflictError{Message: "仅待审核申请可审批"}
 		}
-		return tx.Exec("UPDATE cs_request SET status = ?, approved_by = ?, approved_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?", CSStatusApproved, actor, id).Error
+		if req.CreatedBy == actor {
+			return "", &CSConflictError{Message: "制单人不能审批本人提交的付款申请"}
+		}
+		if err := tx.Exec("UPDATE cs_request SET status = ?, approved_by = ?, approved_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?", CSStatusApproved, actor, id).Error; err != nil {
+			return "", err
+		}
+		recipients, err := csPermissionUserIDs(tx, "customer-settlement:cashier", actor)
+		if err != nil {
+			return "", err
+		}
+		content := fmt.Sprintf("付款申请 %s · %s · %s 元待支付", req.RequestNo, req.PartyName, centsToMoney(req.TotalAmountCents))
+		notice, err := r.csRecordNotice(ctx, tx, recipients, "客户结算付款申请待支付", content, id)
+		if err != nil {
+			return "", err
+		}
+		if notice != nil {
+			*after = append(*after, notice)
+		}
+		return "", nil
 	})
 	if err != nil {
 		return CSRequest{}, err
@@ -536,11 +666,25 @@ func (r *Repository) CSRejectRequest(ctx context.Context, id, actor int64, actor
 	if reason == "" || len([]rune(reason)) > 500 {
 		return CSRequest{}, fmt.Errorf("%w: 驳回必须填写原因", ErrInvalid)
 	}
-	err := r.csMutateRequest(ctx, id, actor, actorName, "REJECT", func(tx *gorm.DB, req CSRequest) error {
+	err := r.csMutateRequest(ctx, id, actor, actorName, "REJECT", func(tx *gorm.DB, req CSRequest, after *[]func()) (string, error) {
 		if req.Status != CSStatusPending {
-			return &CSConflictError{Message: "仅待审核申请可驳回"}
+			return "", &CSConflictError{Message: "仅待审核申请可驳回"}
 		}
-		return tx.Exec("UPDATE cs_request SET status = ?, reject_reason = ?, approved_by = ?, approved_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?", CSStatusRejected, reason, actor, id).Error
+		if req.CreatedBy == actor {
+			return "", &CSConflictError{Message: "制单人不能审批本人提交的付款申请"}
+		}
+		if err := tx.Exec("UPDATE cs_request SET status = ?, reject_reason = ?, approved_by = ?, approved_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?", CSStatusRejected, reason, actor, id).Error; err != nil {
+			return "", err
+		}
+		content := fmt.Sprintf("付款申请 %s · %s 被驳回，原因：%s", req.RequestNo, req.PartyName, reason)
+		notice, err := r.csRecordNotice(ctx, tx, []int64{req.CreatedBy}, "客户结算付款申请已驳回", content, id)
+		if err != nil {
+			return "", err
+		}
+		if notice != nil {
+			*after = append(*after, notice)
+		}
+		return "总经理驳回：" + reason, nil
 	})
 	if err != nil {
 		return CSRequest{}, err
@@ -548,12 +692,46 @@ func (r *Repository) CSRejectRequest(ctx context.Context, id, actor int64, actor
 	return r.CSRequest(ctx, id)
 }
 
-func (r *Repository) CSResubmitRequest(ctx context.Context, id, actor int64, actorName string) (CSRequest, error) {
-	err := r.csMutateRequest(ctx, id, actor, actorName, "RESUBMIT", func(tx *gorm.DB, req CSRequest) error {
+func (r *Repository) CSResubmitRequest(ctx context.Context, id, actor int64, actorName string, in *CSResubmitInput) (CSRequest, error) {
+	err := r.csMutateRequest(ctx, id, actor, actorName, "RESUBMIT", func(tx *gorm.DB, req CSRequest, after *[]func()) (string, error) {
 		if req.Status != CSStatusRejected {
-			return &CSConflictError{Message: "仅已驳回申请可重新提交"}
+			return "", &CSConflictError{Message: "仅已驳回申请可重新提交"}
 		}
-		return tx.Exec("UPDATE cs_request SET status = ?, reject_reason = '', updated_at = CURRENT_TIMESTAMP WHERE id = ?", CSStatusPending, id).Error
+		modified := in != nil && (len(in.TicketIDs) > 0 || len(in.Prices) > 0)
+		oldCount, oldAmount := req.TotalCount, req.TotalAmountCents
+		newCount, newAmount := oldCount, oldAmount
+		if modified {
+			prepared, err := csPrepareRequestItems(tx, req.PartyCode, req.Direction, in.TicketIDs, in.Prices, actor, req.ID)
+			if err != nil {
+				return "", err
+			}
+			if err := tx.Exec("DELETE FROM cs_request_item WHERE request_id = ?", id).Error; err != nil {
+				return "", err
+			}
+			if err := csInsertRequestItems(tx, id, prepared); err != nil {
+				return "", err
+			}
+			newCount, newAmount = len(prepared.tickets), prepared.totalAmount
+		}
+		if err := tx.Exec("UPDATE cs_request SET status = ?, reject_reason = '', approved_by = NULL, approved_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?", CSStatusPending, id).Error; err != nil {
+			return "", err
+		}
+		recipients, err := csPermissionUserIDs(tx, "customer-settlement:approve", actor)
+		if err != nil {
+			return "", err
+		}
+		content := fmt.Sprintf("付款申请 %s · %s · %s 元已重新提交审批", req.RequestNo, req.PartyName, centsToMoney(newAmount))
+		notice, err := r.csRecordNotice(ctx, tx, recipients, "客户结算付款申请重新提交", content, id)
+		if err != nil {
+			return "", err
+		}
+		if notice != nil {
+			*after = append(*after, notice)
+		}
+		if modified {
+			return fmt.Sprintf("修改后重新提交审批：%d 笔 / %s 元 → %d 笔 / %s 元", oldCount, centsToMoney(oldAmount), newCount, centsToMoney(newAmount)), nil
+		}
+		return "重新提交审批", nil
 	})
 	if err != nil {
 		return CSRequest{}, err
@@ -561,20 +739,96 @@ func (r *Repository) CSResubmitRequest(ctx context.Context, id, actor int64, act
 	return r.CSRequest(ctx, id)
 }
 
-func (r *Repository) CSPayRequest(ctx context.Context, id, actor int64, actorName string, voucherFileIDs []int64) (CSRequest, error) {
+func csValidateVoucherFiles(tx *gorm.DB, files []int64) error {
+	var rows []struct {
+		ID             int64
+		MimeType       string `gorm:"column:mime_type"`
+		Extension      string `gorm:"column:extension"`
+		BusinessModule string `gorm:"column:business_module"`
+		Status         int    `gorm:"column:status"`
+		Deleted        int    `gorm:"column:deleted"`
+	}
+	if err := tx.Table("sys_file").Select("id, mime_type, extension, business_module, status, deleted").
+		Where("id IN ?", files).Scan(&rows).Error; err != nil {
+		return err
+	}
+	if len(rows) != len(files) {
+		return fmt.Errorf("%w: 支付凭证文件不存在或已删除", ErrInvalid)
+	}
+	for _, file := range rows {
+		if file.Deleted != 0 || file.Status != 1 || strings.TrimSpace(file.BusinessModule) != "customer-settlement" {
+			return fmt.Errorf("%w: 支付凭证文件无效或不属于客户结算", ErrInvalid)
+		}
+		extension := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(file.Extension), "."))
+		mimeType := strings.ToLower(strings.TrimSpace(file.MimeType))
+		valid := (extension == "png" && mimeType == "image/png") ||
+			((extension == "jpg" || extension == "jpeg") && mimeType == "image/jpeg")
+		if !valid {
+			return fmt.Errorf("%w: 支付凭证仅支持 PNG/JPG", ErrInvalid)
+		}
+	}
+	return nil
+}
+
+func (r *Repository) CSPayRequest(ctx context.Context, id, actor int64, actorName string, voucherFileIDs []int64, paymentMethod string) (CSRequest, error) {
 	files := uniqueInt64(voucherFileIDs)
 	if len(files) == 0 || len(files) != len(voucherFileIDs) || len(files) > csMaxVoucherFiles {
 		return CSRequest{}, fmt.Errorf("%w: 请上传 1～5 张不重复的支付凭证", ErrInvalid)
+	}
+	paymentMethod = strings.TrimSpace(paymentMethod)
+	if paymentMethod == "" {
+		paymentMethod = csDefaultPaymentMethod
+	}
+	if len([]rune(paymentMethod)) > csMaxPaymentMethodLen {
+		return CSRequest{}, fmt.Errorf("%w: 付款方式不能超过 %d 个字", ErrInvalid, csMaxPaymentMethodLen)
 	}
 	raw, err := json.Marshal(files)
 	if err != nil {
 		return CSRequest{}, err
 	}
-	err = r.csMutateRequest(ctx, id, actor, actorName, "PAY", func(tx *gorm.DB, req CSRequest) error {
+	err = r.csMutateRequest(ctx, id, actor, actorName, "PAY", func(tx *gorm.DB, req CSRequest, after *[]func()) (string, error) {
 		if req.Status != CSStatusApproved {
-			return &CSConflictError{Message: "仅总经理已同意的待支付申请可完成支付"}
+			return "", &CSConflictError{Message: "仅总经理已同意的待支付申请可完成支付"}
 		}
-		return tx.Exec("UPDATE cs_request SET status = ?, voucher_file_ids = ?::jsonb, paid_by = ?, paid_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?", CSStatusPaid, string(raw), actor, id).Error
+		if req.CreatedBy == actor {
+			return "", &CSConflictError{Message: "制单人不能兼任支付操作"}
+		}
+		if req.ApprovedBy != nil && *req.ApprovedBy == actor {
+			return "", &CSConflictError{Message: "审批人不能兼任支付操作"}
+		}
+		if err := csValidateVoucherFiles(tx, files); err != nil {
+			return "", err
+		}
+		if err := tx.Exec("UPDATE cs_request SET status = ?, voucher_file_ids = ?::jsonb, payment_method = ?, paid_by = ?, paid_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?", CSStatusPaid, string(raw), paymentMethod, actor, id).Error; err != nil {
+			return "", err
+		}
+		recipients, err := csPermissionUserIDs(tx, "customer-settlement:approve", 0)
+		if err != nil {
+			return "", err
+		}
+		recipients = append(recipients, req.CreatedBy)
+		// Deduplicate before recording so one user does not receive duplicate messages.
+		seen := make(map[int64]struct{}, len(recipients))
+		unique := make([]int64, 0, len(recipients))
+		for _, userID := range recipients {
+			if userID <= 0 || userID == actor {
+				continue
+			}
+			if _, ok := seen[userID]; ok {
+				continue
+			}
+			seen[userID] = struct{}{}
+			unique = append(unique, userID)
+		}
+		content := fmt.Sprintf("付款申请 %s · %s · %s 元已支付（%s）", req.RequestNo, req.PartyName, centsToMoney(req.TotalAmountCents), paymentMethod)
+		notice, err := r.csRecordNotice(ctx, tx, unique, "客户结算付款已完成", content, id)
+		if err != nil {
+			return "", err
+		}
+		if notice != nil {
+			*after = append(*after, notice)
+		}
+		return "", nil
 	})
 	if err != nil {
 		return CSRequest{}, err
@@ -582,11 +836,52 @@ func (r *Repository) CSPayRequest(ctx context.Context, id, actor int64, actorNam
 	return r.CSRequest(ctx, id)
 }
 
+type csRankAgg struct {
+	Key                     string `gorm:"column:key"`
+	Name                    string `gorm:"column:name"`
+	Count                   int64  `gorm:"column:count"`
+	WeightMilliTonne        int64  `gorm:"column:weight_milli_tonne"`
+	AmountCents             int64  `gorm:"column:amount_cents"`
+	PaidCount               int64  `gorm:"column:paid_count"`
+	PaidWeightMilliTonne    int64  `gorm:"column:paid_weight_milli_tonne"`
+	PaidAmountCents         int64  `gorm:"column:paid_amount_cents"`
+	PendingCount            int64  `gorm:"column:pending_count"`
+	PendingWeightMilliTonne int64  `gorm:"column:pending_weight_milli_tonne"`
+	PendingAmountCents      int64  `gorm:"column:pending_amount_cents"`
+}
+
+func (a csRankAgg) row() CSRankingRow {
+	return CSRankingRow{
+		Key: a.Key, Name: a.Name,
+		Count: a.Count, WeightMilliTonne: a.WeightMilliTonne,
+		AmountCents: a.AmountCents, Amount: centsToMoney(a.AmountCents),
+		PaidCount: a.PaidCount, PaidWeightMilliTonne: a.PaidWeightMilliTonne,
+		PaidAmountCents: a.PaidAmountCents, PaidAmount: centsToMoney(a.PaidAmountCents),
+		PendingCount: a.PendingCount, PendingWeightMilliTonne: a.PendingWeightMilliTonne,
+		PendingAmountCents: a.PendingAmountCents, PendingAmount: centsToMoney(a.PendingAmountCents),
+	}
+}
+
+func csRankAggSelect(keyExpr, nameExpr string) string {
+	return keyExpr + " AS key, " + nameExpr + ` AS name,
+		COUNT(*) FILTER (WHERE r.status IN ('APPROVED','PAID')) AS count,
+		COALESCE(SUM(i.weight_milli_tonne) FILTER (WHERE r.status IN ('APPROVED','PAID')), 0) AS weight_milli_tonne,
+		COALESCE(SUM(i.amount_cents) FILTER (WHERE r.status IN ('APPROVED','PAID')), 0) AS amount_cents,
+		COUNT(*) FILTER (WHERE r.status = 'PAID') AS paid_count,
+		COALESCE(SUM(i.weight_milli_tonne) FILTER (WHERE r.status = 'PAID'), 0) AS paid_weight_milli_tonne,
+		COALESCE(SUM(i.amount_cents) FILTER (WHERE r.status = 'PAID'), 0) AS paid_amount_cents,
+		COUNT(*) FILTER (WHERE r.status = 'PENDING') AS pending_count,
+		COALESCE(SUM(i.weight_milli_tonne) FILTER (WHERE r.status = 'PENDING'), 0) AS pending_weight_milli_tonne,
+		COALESCE(SUM(i.amount_cents) FILTER (WHERE r.status = 'PENDING'), 0) AS pending_amount_cents`
+}
+
+// CSRankings counts confirmed (APPROVED + PAID) and pending (PENDING) items.
+// Rejected and withdrawn requests are excluded so voided applications never rank.
 func (r *Repository) CSRankings(ctx context.Context, from, to, direction, partyCode string) (CSRankings, error) {
 	base := r.db.WithContext(ctx).Table("cs_request_item i").
 		Joins("JOIN cs_request r ON r.id = i.request_id").
 		Joins("LEFT JOIN wb_cloud_site s ON s.code = i.site_code").
-		Where("r.status IN ('PENDING','REJECTED','APPROVED','PAID')")
+		Where("r.status IN ('PENDING','APPROVED','PAID')")
 	if from != "" {
 		base = base.Where("i.business_date >= ?::date", from)
 	}
@@ -600,54 +895,59 @@ func (r *Repository) CSRankings(ctx context.Context, from, to, direction, partyC
 		base = base.Where("r.party_code = ?", partyCode)
 	}
 	var out CSRankings
-	queryRank := func(selectSQL, groupBy, orderBy string, target any) error {
-		return base.Session(&gorm.Session{}).Select(selectSQL).Group(groupBy).Order(orderBy).Scan(target).Error
+	queryRank := func(selectSQL, groupBy string, target any) error {
+		return base.Session(&gorm.Session{}).Select(selectSQL).Group(groupBy).
+			Order("amount_cents DESC, paid_amount_cents DESC, pending_amount_cents DESC, count DESC, key ASC").Scan(target).Error
 	}
-	rows := make([]CSRankingRow, 0)
-	if err := queryRank(`r.party_code AS key, COALESCE(MAX(NULLIF(r.party_name, '')), r.party_code) AS name,
-		COUNT(*) AS count, COALESCE(SUM(i.weight_milli_tonne), 0) AS weight_milli_tonne, COALESCE(SUM(i.amount_cents), 0) AS amount_cents`,
-		"r.party_code", "amount_cents DESC, count DESC, key ASC", &rows); err != nil {
+	loadRank := func(keyExpr, nameExpr, groupBy string) ([]CSRankingRow, error) {
+		aggs := make([]csRankAgg, 0)
+		if err := queryRank(csRankAggSelect(keyExpr, nameExpr), groupBy, &aggs); err != nil {
+			return nil, err
+		}
+		rows := make([]CSRankingRow, 0, len(aggs))
+		for _, agg := range aggs {
+			rows = append(rows, agg.row())
+		}
+		return rows, nil
+	}
+	var err error
+	if out.Customers, err = loadRank("r.party_code", "COALESCE(MAX(NULLIF(r.party_name, '')), r.party_code)", "r.party_code"); err != nil {
 		return out, err
 	}
-	for i := range rows {
-		rows[i].Amount = centsToMoney(rows[i].AmountCents)
-	}
-	out.Customers = rows
-
-	rows = make([]CSRankingRow, 0)
-	if err := queryRank(`i.material_code AS key, COALESCE(MAX(NULLIF(i.material_name, '')), i.material_code) AS name,
-		COUNT(*) AS count, COALESCE(SUM(i.weight_milli_tonne), 0) AS weight_milli_tonne, COALESCE(SUM(i.amount_cents), 0) AS amount_cents`,
-		"i.material_code", "amount_cents DESC, count DESC, key ASC", &rows); err != nil {
+	if out.Materials, err = loadRank("i.material_code", "COALESCE(MAX(NULLIF(i.material_name, '')), i.material_code)", "i.material_code"); err != nil {
 		return out, err
 	}
-	for i := range rows {
-		rows[i].Amount = centsToMoney(rows[i].AmountCents)
-	}
-	out.Materials = rows
-
-	rows = make([]CSRankingRow, 0)
-	if err := queryRank(`i.site_code AS key, COALESCE(NULLIF(MAX(s.name), ''), i.site_code) AS name,
-		COUNT(*) AS count, COALESCE(SUM(i.weight_milli_tonne), 0) AS weight_milli_tonne, COALESCE(SUM(i.amount_cents), 0) AS amount_cents`,
-		"i.site_code", "amount_cents DESC, count DESC, key ASC", &rows); err != nil {
+	if out.Sites, err = loadRank("i.site_code", "COALESCE(NULLIF(MAX(s.name), ''), i.site_code)", "i.site_code"); err != nil {
 		return out, err
 	}
-	for i := range rows {
-		rows[i].Amount = centsToMoney(rows[i].AmountCents)
-	}
-	out.Sites = rows
 
 	dateRows := make([]struct {
-		Date             string `gorm:"column:date"`
-		MaterialCode     string `gorm:"column:material_code"`
-		MaterialName     string `gorm:"column:material_name"`
-		UnitPriceCents   int64  `gorm:"column:unit_price_cents"`
-		Count            int64  `gorm:"column:count"`
-		WeightMilliTonne int64  `gorm:"column:weight_milli_tonne"`
-		AmountCents      int64  `gorm:"column:amount_cents"`
+		Date                    string `gorm:"column:date"`
+		MaterialCode            string `gorm:"column:material_code"`
+		MaterialName            string `gorm:"column:material_name"`
+		UnitPriceCents          int64  `gorm:"column:unit_price_cents"`
+		Count                   int64  `gorm:"column:count"`
+		WeightMilliTonne        int64  `gorm:"column:weight_milli_tonne"`
+		AmountCents             int64  `gorm:"column:amount_cents"`
+		PaidCount               int64  `gorm:"column:paid_count"`
+		PaidWeightMilliTonne    int64  `gorm:"column:paid_weight_milli_tonne"`
+		PaidAmountCents         int64  `gorm:"column:paid_amount_cents"`
+		PendingCount            int64  `gorm:"column:pending_count"`
+		PendingWeightMilliTonne int64  `gorm:"column:pending_weight_milli_tonne"`
+		PendingAmountCents      int64  `gorm:"column:pending_amount_cents"`
 	}, 0)
 	if err := base.Session(&gorm.Session{}).Select(`to_char(i.business_date, 'YYYY-MM-DD') AS date, i.material_code,
 		COALESCE(MAX(NULLIF(i.material_name, '')), i.material_code) AS material_name,
-		i.unit_price_cents, COUNT(*) AS count, COALESCE(SUM(i.weight_milli_tonne), 0) AS weight_milli_tonne, COALESCE(SUM(i.amount_cents), 0) AS amount_cents`).
+		i.unit_price_cents,
+		COUNT(*) FILTER (WHERE r.status IN ('APPROVED','PAID')) AS count,
+		COALESCE(SUM(i.weight_milli_tonne) FILTER (WHERE r.status IN ('APPROVED','PAID')), 0) AS weight_milli_tonne,
+		COALESCE(SUM(i.amount_cents) FILTER (WHERE r.status IN ('APPROVED','PAID')), 0) AS amount_cents,
+		COUNT(*) FILTER (WHERE r.status = 'PAID') AS paid_count,
+		COALESCE(SUM(i.weight_milli_tonne) FILTER (WHERE r.status = 'PAID'), 0) AS paid_weight_milli_tonne,
+		COALESCE(SUM(i.amount_cents) FILTER (WHERE r.status = 'PAID'), 0) AS paid_amount_cents,
+		COUNT(*) FILTER (WHERE r.status = 'PENDING') AS pending_count,
+		COALESCE(SUM(i.weight_milli_tonne) FILTER (WHERE r.status = 'PENDING'), 0) AS pending_weight_milli_tonne,
+		COALESCE(SUM(i.amount_cents) FILTER (WHERE r.status = 'PENDING'), 0) AS pending_amount_cents`).
 		Group("i.business_date, i.material_code, i.unit_price_cents").
 		Order("i.business_date DESC, i.material_code ASC").Scan(&dateRows).Error; err != nil {
 		return out, err
@@ -656,9 +956,280 @@ func (r *Repository) CSRankings(ctx context.Context, from, to, direction, partyC
 	for _, row := range dateRows {
 		out.DatePrices = append(out.DatePrices, CSDatePriceRankingRow{
 			Date: row.Date, MaterialCode: row.MaterialCode, MaterialName: row.MaterialName,
-			UnitPrice: centsToMoney(row.UnitPriceCents), Count: row.Count,
-			WeightMilliTonne: row.WeightMilliTonne, AmountCents: row.AmountCents, Amount: centsToMoney(row.AmountCents),
+			UnitPrice: centsToMoney(row.UnitPriceCents),
+			Count:     row.Count, WeightMilliTonne: row.WeightMilliTonne,
+			AmountCents: row.AmountCents, Amount: centsToMoney(row.AmountCents),
+			PaidCount: row.PaidCount, PaidWeightMilliTonne: row.PaidWeightMilliTonne,
+			PaidAmountCents: row.PaidAmountCents, PaidAmount: centsToMoney(row.PaidAmountCents),
+			PendingCount: row.PendingCount, PendingWeightMilliTonne: row.PendingWeightMilliTonne,
+			PendingAmountCents: row.PendingAmountCents, PendingAmount: centsToMoney(row.PendingAmountCents),
 		})
 	}
+	return out, nil
+}
+
+type csLedgerChargeDB struct {
+	TicketID               int64  `gorm:"column:ticket_id"`
+	RequestID              int64  `gorm:"column:request_id"`
+	RequestNo              string `gorm:"column:request_no"`
+	RequestStatus          string `gorm:"column:request_status"`
+	PartyCode              string `gorm:"column:party_code"`
+	PartyName              string `gorm:"column:party_name"`
+	TicketNo               string `gorm:"column:ticket_no"`
+	Plate                  string `gorm:"column:plate"`
+	SiteCode               string `gorm:"column:site_code"`
+	SiteName               string `gorm:"column:site_name"`
+	MaterialCode           string `gorm:"column:material_code"`
+	MaterialName           string `gorm:"column:material_name"`
+	MaterialSpec           string `gorm:"column:material_spec"`
+	BusinessDate           string `gorm:"column:business_date"`
+	WeightMilliTonne       int64  `gorm:"column:weight_milli_tonne"`
+	GrossMilliTonne        int64  `gorm:"column:gross_milli_tonne"`
+	TareMilliTonne         int64  `gorm:"column:tare_milli_tonne"`
+	DeductionMilliTonne    int64  `gorm:"column:deduction_milli_tonne"`
+	ItemUnitPriceCents     int64  `gorm:"column:item_unit_price_cents"`
+	ItemAmountCents        int64  `gorm:"column:item_amount_cents"`
+	FallbackUnitPriceCents int64  `gorm:"column:fallback_unit_price_cents"`
+	Snapshot               string `gorm:"column:snapshot"`
+}
+
+type csLedgerPaymentDB struct {
+	ID                    int64       `gorm:"column:id"`
+	RequestNo             string      `gorm:"column:request_no"`
+	TotalCount            int         `gorm:"column:total_count"`
+	TotalWeightMilliTonne int64       `gorm:"column:total_weight_milli_tonne"`
+	TotalAmountCents      int64       `gorm:"column:total_amount_cents"`
+	PaidAt                *time.Time  `gorm:"column:paid_at"`
+	PaymentMethod         string      `gorm:"column:payment_method"`
+	VoucherFileIDs        CSInt64List `gorm:"column:voucher_file_ids"`
+}
+
+type csLedgerEntry struct {
+	date    string
+	kind    int
+	seq     int
+	row     CSLedgerRow
+	remarks string
+}
+
+// CSLedger builds a chronological customer account ledger. Charge rows come
+// from active (non-withdrawn) requests; payment rows are the negative totals of
+// paid requests, and every row carries running paid and outstanding balances.
+func (r *Repository) CSLedger(ctx context.Context, q CSLedgerQuery) (CSLedger, error) {
+	party := strings.TrimSpace(q.PartyCode)
+	direction := strings.TrimSpace(q.Direction)
+	if party == "" || (direction != "inbound" && direction != "outbound") {
+		return CSLedger{}, ErrInvalid
+	}
+	from, to := "", ""
+	if strings.TrimSpace(q.From) != "" {
+		value, ok := csNormalizeDate(q.From)
+		if !ok {
+			return CSLedger{}, ErrInvalid
+		}
+		from = value
+	}
+	if strings.TrimSpace(q.To) != "" {
+		value, ok := csNormalizeDate(q.To)
+		if !ok {
+			return CSLedger{}, ErrInvalid
+		}
+		to = value
+	}
+	if from != "" && to != "" && from > to {
+		return CSLedger{}, fmt.Errorf("%w: 开始日期不能晚于结束日期", ErrInvalid)
+	}
+
+	var charges []csLedgerChargeDB
+	if err := r.db.WithContext(ctx).Table("wb_cloud_ticket t").
+		Joins(temporaryPartyJoin).Joins(reportingPartyJoin).
+		Joins("LEFT JOIN wb_cloud_site s ON s.code = t.site_code").
+		Joins(`LEFT JOIN LATERAL (
+			SELECT i.request_id, i.unit_price_cents, i.amount_cents, r.request_no, r.status AS request_status
+			FROM cs_request_item i JOIN cs_request r ON r.id = i.request_id
+			WHERE i.ticket_id = t.id AND r.status IN `+csActiveStatuses+`
+			ORDER BY r.id DESC LIMIT 1
+		) cs ON TRUE`).
+		Joins(`LEFT JOIN LATERAL (
+			SELECT p.unit_price_cents
+			FROM cs_material_daily_price p
+			WHERE p.price_date = ((`+statementBusinessTime+`) AT TIME ZONE 'Asia/Shanghai')::date
+			  AND p.material_code = t.material_code
+			LIMIT 1
+		) pr ON TRUE`).
+		Select(`t.id AS ticket_id, COALESCE(cs.request_id, 0) AS request_id, COALESCE(cs.request_no, '') AS request_no,
+			COALESCE(cs.request_status, '') AS request_status,
+			`+reportingPartyCode+` AS party_code, `+reportingPartyName+` AS party_name,
+			t.ticket_no, t.plate, t.site_code, COALESCE(s.name, '') AS site_name, t.material_code, t.snapshot,
+			to_char(((`+statementBusinessTime+`) AT TIME ZONE 'Asia/Shanghai')::date, 'YYYY-MM-DD') AS business_date,
+			t.final_net_milli_tonne AS weight_milli_tonne,
+			COALESCE(cs.unit_price_cents, -1) AS item_unit_price_cents,
+			COALESCE(cs.amount_cents, 0) AS item_amount_cents,
+			COALESCE(pr.unit_price_cents, -1) AS fallback_unit_price_cents`).
+		Where("t.status = 'valid' AND t.direction = ? AND "+reportingPartyCode+" = ?", direction, party).
+		Order("business_date ASC, t.id ASC").Scan(&charges).Error; err != nil {
+		return CSLedger{}, err
+	}
+	var payments []csLedgerPaymentDB
+	if err := r.db.WithContext(ctx).Table("cs_request").
+		Select("id, request_no, total_count, total_weight_milli_tonne, total_amount_cents, paid_at, payment_method, voucher_file_ids").
+		Where("party_code = ? AND direction = ? AND status = ?", party, direction, CSStatusPaid).
+		Order("paid_at ASC, id ASC").Scan(&payments).Error; err != nil {
+		return CSLedger{}, err
+	}
+
+	entries := make([]csLedgerEntry, 0, len(charges)+len(payments))
+	seq := 0
+	partyName := ""
+	for _, charge := range charges {
+		seq++
+		if partyName == "" {
+			partyName = charge.PartyName
+		}
+		var snapshot TicketSnapshot
+		_ = json.Unmarshal([]byte(charge.Snapshot), &snapshot)
+		materialName := strings.TrimSpace(snapshot.MaterialName)
+		if materialName == "" {
+			materialName = charge.MaterialCode
+		}
+		unitPriceCents := charge.ItemUnitPriceCents
+		amountCents := charge.ItemAmountCents
+		if unitPriceCents < 0 {
+			unitPriceCents = charge.FallbackUnitPriceCents
+			amountCents = 0
+			if unitPriceCents >= 0 {
+				amountCents = csAmountCents(charge.WeightMilliTonne, unitPriceCents)
+			}
+		}
+		status := charge.RequestStatus
+		if status == "" {
+			status = "UNSETTLED"
+		}
+		remark := ""
+		parts := make([]string, 0, 3)
+		if strings.TrimSpace(charge.Plate) != "" {
+			parts = append(parts, "车牌 "+charge.Plate)
+		}
+		if strings.TrimSpace(charge.SiteName) != "" {
+			parts = append(parts, "厂区 "+charge.SiteName)
+		} else if charge.SiteCode != "" {
+			parts = append(parts, "厂区 "+charge.SiteCode)
+		}
+		if unitPriceCents < 0 {
+			parts = append(parts, "单价待维护")
+		}
+		if len(parts) > 0 {
+			remark = strings.Join(parts, " · ")
+		}
+		unitPrice := ""
+		if unitPriceCents >= 0 {
+			unitPrice = centsToMoney(unitPriceCents)
+		}
+		entries = append(entries, csLedgerEntry{
+			date: charge.BusinessDate, kind: 0, seq: seq,
+			row: CSLedgerRow{
+				Key: fmt.Sprintf("charge-%d-%d", charge.TicketID, seq), RowType: "charge", Date: charge.BusinessDate,
+				TicketNo: charge.TicketNo, Plate: charge.Plate,
+				RequestID: charge.RequestID, RequestNo: charge.RequestNo,
+				MaterialCode: charge.MaterialCode, MaterialName: materialName, MaterialSpec: snapshot.MaterialSpec,
+				WeightMilliTonne: charge.WeightMilliTonne,
+				UnitPrice:        unitPrice,
+				AmountCents:      amountCents, Amount: centsToMoney(amountCents),
+				Status: status, Remark: remark,
+			},
+		})
+	}
+	for _, payment := range payments {
+		if payment.PaidAt == nil {
+			continue
+		}
+		seq++
+		paidDate := payment.PaidAt.In(statementZone).Format("2006-01-02")
+		method := strings.TrimSpace(payment.PaymentMethod)
+		if method == "" {
+			method = csDefaultPaymentMethod
+		}
+		remark := fmt.Sprintf("支付凭证 %d 张", len(payment.VoucherFileIDs))
+		if len(payment.VoucherFileIDs) == 0 {
+			remark = "货款支付"
+		}
+		amount := -payment.TotalAmountCents
+		entries = append(entries, csLedgerEntry{
+			date: paidDate, kind: 1, seq: seq,
+			row: CSLedgerRow{
+				Key: fmt.Sprintf("payment-%d", payment.ID), RowType: "payment", Date: paidDate,
+				RequestID: payment.ID, RequestNo: payment.RequestNo,
+				AmountCents: amount, Amount: centsToMoney(amount),
+				Status: CSStatusPaid, PaymentMethod: method, Remark: remark,
+			},
+		})
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].date != entries[j].date {
+			return entries[i].date < entries[j].date
+		}
+		if entries[i].kind != entries[j].kind {
+			return entries[i].kind < entries[j].kind
+		}
+		return entries[i].seq < entries[j].seq
+	})
+
+	out := CSLedger{
+		PartyCode: party, PartyName: partyName, Direction: direction, From: from, To: to,
+		Rows: make([]CSLedgerRow, 0, len(entries)),
+	}
+	if out.PartyName == "" {
+		_ = r.db.WithContext(ctx).Table("wb_cloud_party").Select("COALESCE(name, '')").Where("code = ?", party).Scan(&out.PartyName).Error
+	}
+	if out.PartyName == "" {
+		out.PartyName = party
+	}
+	var balance, paidToDate, priorBalance int64
+	openingSet := false
+	for _, entry := range entries {
+		balanceBefore := balance
+		row := entry.row
+		if row.RowType == "payment" {
+			paidToDate += -row.AmountCents
+		}
+		balance += row.AmountCents
+		row.PaidToDateCents = paidToDate
+		row.PaidToDate = centsToMoney(paidToDate)
+		row.BalanceCents = balance
+		row.Balance = centsToMoney(balance)
+		if from != "" && entry.date < from {
+			priorBalance = balance
+			continue
+		}
+		if to != "" && entry.date > to {
+			continue
+		}
+		if !openingSet {
+			out.Summary.OpeningBalanceCents = balanceBefore
+			openingSet = true
+		}
+		out.Rows = append(out.Rows, row)
+		if row.RowType == "payment" {
+			out.Summary.PaymentCount++
+			out.Summary.PaidAmountCents += -row.AmountCents
+		} else {
+			out.Summary.ChargeCount++
+			out.Summary.ChargeWeightMilliTonne += row.WeightMilliTonne
+			out.Summary.ChargeAmountCents += row.AmountCents
+			if row.UnitPrice == "" {
+				out.Summary.UnpricedCount++
+			}
+		}
+		out.Summary.ClosingBalanceCents = balance
+	}
+	if !openingSet {
+		out.Summary.OpeningBalanceCents = priorBalance
+		out.Summary.ClosingBalanceCents = priorBalance
+	}
+	out.Summary.ChargeAmount = centsToMoney(out.Summary.ChargeAmountCents)
+	out.Summary.PaidAmount = centsToMoney(out.Summary.PaidAmountCents)
+	out.Summary.OpeningBalance = centsToMoney(out.Summary.OpeningBalanceCents)
+	out.Summary.ClosingBalance = centsToMoney(out.Summary.ClosingBalanceCents)
+	out.Summary.Balanced = out.Summary.ClosingBalanceCents == 0
 	return out, nil
 }

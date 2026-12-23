@@ -42,12 +42,15 @@ type TicketDaySummary struct {
 	Outbound   DirectionSummary `json:"outbound"`
 }
 type TicketResult struct {
-	SiteCode   string         `json:"siteCode"`
-	Status     string         `json:"status"`
-	Ticket     TicketSnapshot `json:"ticket"`
-	VoidReason *string        `json:"voidReason"`
-	VoidedBy   *string        `json:"voidedBy"`
-	VoidedAt   *time.Time     `json:"voidedAt"`
+	SiteCode         string         `json:"siteCode"`
+	Status           string         `json:"status"`
+	Ticket           TicketSnapshot `json:"ticket"`
+	VoidReason       *string        `json:"voidReason"`
+	VoidedBy         *string        `json:"voidedBy"`
+	VoidedAt         *time.Time     `json:"voidedAt"`
+	Settled          bool           `json:"settled"`
+	SettledRequestID *int64         `json:"settledRequestId,omitempty"`
+	SettledRequestNo string         `json:"settledRequestNo,omitempty"`
 }
 type TicketPage struct {
 	Records  []TicketResult     `json:"records"`
@@ -89,6 +92,9 @@ type ticketRow struct {
 	Driver                  *string
 	DriverPhone             *string
 	IssuerName              *string
+	Settled                 bool
+	SettledRequestID        *int64
+	SettledRequestNo        string
 }
 
 func applyTicketFilter(tx *gorm.DB, q TicketQuery) *gorm.DB {
@@ -134,7 +140,13 @@ const ticketRowSelect = `t.issued_site_code AS site_code, t.status, t.snapshot, 
 	t.ticket_no, t.plate, t.direction, t.material_code, t.material_name, t.material_spec,
 	t.party_code, t.party_name, t.issued_at,
 	t.final_gross_milli_tonne, t.final_tare_milli_tonne, t.final_net_milli_tonne, t.net_adjustment_milli_tonne,
-	t.first_confirmed_at, t.second_confirmed_at, t.driver, t.driver_phone, t.issuer_name`
+	t.first_confirmed_at, t.second_confirmed_at, t.driver, t.driver_phone, t.issuer_name,
+	EXISTS (SELECT 1 FROM cs_request_item i JOIN cs_request r ON r.id = i.request_id
+		WHERE i.ticket_id = t.id AND r.status IN ('PENDING','REJECTED','APPROVED','PAID')) AS settled,
+	(SELECT r.id FROM cs_request_item i JOIN cs_request r ON r.id = i.request_id
+		WHERE i.ticket_id = t.id AND r.status IN ('PENDING','REJECTED','APPROVED','PAID') ORDER BY r.id DESC LIMIT 1) AS settled_request_id,
+	COALESCE((SELECT r.request_no FROM cs_request_item i JOIN cs_request r ON r.id = i.request_id
+		WHERE i.ticket_id = t.id AND r.status IN ('PENDING','REJECTED','APPROVED','PAID') ORDER BY r.id DESC LIMIT 1), '') AS settled_request_no`
 
 func (r *Repository) TicketPage(ctx context.Context, q TicketQuery) (TicketPage, error) {
 	if (q.EntryType != "" && q.EntryType != "manual_supplement" && q.EntryType != "mobile_direct" && q.EntryType != "mobile_scan") || q.Page < 1 || q.PageSize < 1 || q.PageSize > 100 || (q.Direction != "" && q.Direction != "inbound" && q.Direction != "outbound") || (q.Status != "" && q.Status != "valid" && q.Status != "void") {
@@ -211,7 +223,10 @@ func (r *Repository) TicketPage(ctx context.Context, q TicketQuery) (TicketPage,
 			}
 		}
 		fillTicketSnapshotFallback(&t, row)
-		page.Records = append(page.Records, TicketResult{SiteCode: row.SiteCode, Status: row.Status, Ticket: t, VoidReason: row.VoidReason, VoidedBy: row.VoidedBy, VoidedAt: row.VoidedAt})
+		page.Records = append(page.Records, TicketResult{
+			SiteCode: row.SiteCode, Status: row.Status, Ticket: t, VoidReason: row.VoidReason, VoidedBy: row.VoidedBy, VoidedAt: row.VoidedAt,
+			Settled: row.Settled, SettledRequestID: row.SettledRequestID, SettledRequestNo: row.SettledRequestNo,
+		})
 	}
 	return page, nil
 }
@@ -242,6 +257,7 @@ func (r *Repository) TicketByNo(ctx context.Context, siteCode, ticketNo string) 
 		VoidReason: row.VoidReason,
 		VoidedBy:   row.VoidedBy,
 		VoidedAt:   row.VoidedAt,
+		Settled:    row.Settled, SettledRequestID: row.SettledRequestID, SettledRequestNo: row.SettledRequestNo,
 	}, nil
 }
 

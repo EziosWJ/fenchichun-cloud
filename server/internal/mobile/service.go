@@ -82,6 +82,9 @@ func (s service) workspace(ctx context.Context, id int64, site string) (Workspac
 	} else if canConfirm {
 		add(s.repo.receipts(ctx, id))
 	}
+	if slices.Contains(user.ModuleIDs, "customer-settlement") {
+		add(s.repo.customerSettlement(ctx, id))
+	}
 	for _, name := range []string{"guard", "store", "lab"} {
 		key := "grain-intake-" + name
 		if !slices.Contains(user.ModuleIDs, key) {

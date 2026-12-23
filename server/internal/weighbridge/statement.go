@@ -51,15 +51,29 @@ type StatementParty struct {
 	PartyCode string `json:"partyCode"`
 	PartyName string `json:"partyName"`
 	StatementTotals
-	FirstIssuedAt     time.Time `json:"firstIssuedAt"`
-	LastIssuedAt      time.Time `json:"lastIssuedAt"`
-	FirstBusinessDate string    `json:"firstBusinessDate"` // Inclusive accounting day, Asia/Shanghai.
-	LastBusinessDate  string    `json:"lastBusinessDate"`
+	FirstIssuedAt             time.Time `json:"firstIssuedAt"`
+	LastIssuedAt              time.Time `json:"lastIssuedAt"`
+	FirstBusinessDate         string    `json:"firstBusinessDate"` // Inclusive accounting day, Asia/Shanghai.
+	LastBusinessDate          string    `json:"lastBusinessDate"`
+	SettledTicketCount        int64     `json:"settledTicketCount"`
+	SettledWeightMilliTonne   int64     `json:"settledWeightMilliTonne"`
+	UnsettledTicketCount      int64     `json:"unsettledTicketCount"`
+	UnsettledWeightMilliTonne int64     `json:"unsettledWeightMilliTonne"`
+	SettledAmountCents        int64     `json:"settledAmountCents"`
+	SettledAmount             string    `json:"settledAmount"`
+	UnsettledAmountCents      int64     `json:"unsettledAmountCents"`
+	UnsettledAmount           string    `json:"unsettledAmount"`
 }
 
 type StatementPageSummary struct {
 	PartyCount int64 `json:"partyCount"`
 	StatementTotals
+	SettledTicketCount        int64 `json:"settledTicketCount"`
+	SettledWeightMilliTonne   int64 `json:"settledWeightMilliTonne"`
+	UnsettledTicketCount      int64 `json:"unsettledTicketCount"`
+	UnsettledWeightMilliTonne int64 `json:"unsettledWeightMilliTonne"`
+	SettledAmountCents        int64 `json:"settledAmountCents"`
+	UnsettledAmountCents      int64 `json:"unsettledAmountCents"`
 }
 
 type StatementFreshness struct {
@@ -124,6 +138,11 @@ type StatementTicket struct {
 	TareMilliTonne          int64      `json:"tareMilliTonne"`
 	NetAdjustmentMilliTonne int64      `json:"netAdjustmentMilliTonne"`
 	NetMilliTonne           int64      `json:"netMilliTonne"`
+	Settled                 bool       `json:"settled"`
+	SettledRequestID        *int64     `json:"settledRequestId,omitempty"`
+	SettledRequestNo        string     `json:"settledRequestNo,omitempty"`
+	SettledAmountCents      int64      `json:"settledAmountCents"`
+	UnsettledAmountCents    int64      `json:"unsettledAmountCents"`
 }
 
 type statementRow struct {
@@ -138,30 +157,41 @@ type statementRow struct {
 	BusinessAt         time.Time
 	FinalNetMilliTonne int64
 	Snapshot           string
+	Settled            bool
+	SettledRequestID   *int64
+	SettledRequestNo   string
+	SettledAmountCents int64
+	DailyPriceCents    int64
 }
 
 type statementTicket struct {
-	reportingPartyCode string
-	reportingPartyName string
-	siteCode           string
-	siteName           string
-	partyCode          string
-	partyName          string
-	ticketNo           string
-	plate              string
-	materialCode       string
-	materialName       string
-	materialSpec       string
-	direction          string
-	status             string
-	issuedAt           time.Time
-	businessAt         time.Time
-	entryType          string
-	secondWeighedAt    *time.Time
-	gross              int64
-	tare               int64
-	adjustment         int64
-	net                int64
+	reportingPartyCode   string
+	reportingPartyName   string
+	siteCode             string
+	siteName             string
+	partyCode            string
+	partyName            string
+	ticketNo             string
+	plate                string
+	materialCode         string
+	materialName         string
+	materialSpec         string
+	direction            string
+	status               string
+	issuedAt             time.Time
+	businessAt           time.Time
+	entryType            string
+	secondWeighedAt      *time.Time
+	gross                int64
+	tare                 int64
+	adjustment           int64
+	net                  int64
+	settled              bool
+	settledRequestID     *int64
+	settledRequestNo     string
+	settledAmountCents   int64
+	dailyPriceCents      int64
+	unsettledAmountCents int64
 }
 
 func parseStatementTicket(row statementRow) (statementTicket, error) {
@@ -203,6 +233,10 @@ func parseStatementTicket(row statementRow) (statementTicket, error) {
 	if reportingName == "" {
 		reportingName = partyName
 	}
+	settled, settledRequestID, settledRequestNo, settledAmountCents, dailyPriceCents, unsettledAmountCents := row.Settled, row.SettledRequestID, row.SettledRequestNo, row.SettledAmountCents, row.DailyPriceCents, int64(0)
+	if !row.Settled && dailyPriceCents >= 0 {
+		unsettledAmountCents = csAmountCents(row.FinalNetMilliTonne, dailyPriceCents)
+	}
 	return statementTicket{
 		reportingPartyCode: reportingCode, reportingPartyName: reportingName,
 		siteCode: row.SiteCode, siteName: siteName, partyCode: row.PartyCode, partyName: partyName,
@@ -211,6 +245,9 @@ func parseStatementTicket(row statementRow) (statementTicket, error) {
 		direction: row.Direction, status: "valid", issuedAt: row.IssuedAt, businessAt: row.BusinessAt,
 		entryType: snapshot.EntryType, secondWeighedAt: snapshot.SecondWeighedAt,
 		gross: gross, tare: tare, adjustment: adjustment, net: row.FinalNetMilliTonne,
+		settled: settled, settledRequestID: settledRequestID, settledRequestNo: settledRequestNo,
+		settledAmountCents: settledAmountCents, dailyPriceCents: dailyPriceCents,
+		unsettledAmountCents: unsettledAmountCents,
 	}, nil
 }
 
@@ -250,6 +287,15 @@ func aggregateStatementParties(tickets []statementTicket, keyword string) ([]Sta
 			party.LastBusinessDate = day
 		}
 		party.StatementTotals.add(ticket.gross, ticket.tare, ticket.adjustment, ticket.net)
+		if ticket.settled {
+			party.SettledTicketCount++
+			party.SettledWeightMilliTonne += ticket.net
+			party.SettledAmountCents += ticket.settledAmountCents
+		} else {
+			party.UnsettledTicketCount++
+			party.UnsettledWeightMilliTonne += ticket.net
+			party.UnsettledAmountCents += ticket.unsettledAmountCents
+		}
 		if ticket.issuedAt.Before(party.FirstIssuedAt) {
 			party.FirstIssuedAt = ticket.issuedAt
 		}
@@ -263,6 +309,8 @@ func aggregateStatementParties(tickets []statementTicket, keyword string) ([]Sta
 	needle := strings.ToLower(strings.TrimSpace(keyword))
 	parties := make([]StatementParty, 0, len(groups))
 	for _, party := range groups {
+		party.SettledAmount = centsToMoney(party.SettledAmountCents)
+		party.UnsettledAmount = centsToMoney(party.UnsettledAmountCents)
 		if needle != "" &&
 			!strings.Contains(strings.ToLower(party.PartyName), needle) &&
 			!strings.Contains(strings.ToLower(party.PartyCode), needle) {
@@ -287,6 +335,12 @@ func aggregateStatementParties(tickets []statementTicket, keyword string) ([]Sta
 		summary.TareMilliTonne += party.TareMilliTonne
 		summary.NetAdjustmentMilliTonne += party.NetAdjustmentMilliTonne
 		summary.NetMilliTonne += party.NetMilliTonne
+		summary.SettledTicketCount += party.SettledTicketCount
+		summary.SettledWeightMilliTonne += party.SettledWeightMilliTonne
+		summary.UnsettledTicketCount += party.UnsettledTicketCount
+		summary.UnsettledWeightMilliTonne += party.UnsettledWeightMilliTonne
+		summary.SettledAmountCents += party.SettledAmountCents
+		summary.UnsettledAmountCents += party.UnsettledAmountCents
 	}
 	return parties, summary
 }

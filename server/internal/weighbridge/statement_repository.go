@@ -102,6 +102,9 @@ func statementTicketViews(tickets []statementTicket) []StatementTicket {
 			EntryType: ticket.entryType, SecondWeighedAt: ticket.secondWeighedAt,
 			GrossMilliTonne: ticket.gross, TareMilliTonne: ticket.tare,
 			NetAdjustmentMilliTonne: ticket.adjustment, NetMilliTonne: ticket.net,
+			Settled: ticket.settled, SettledRequestID: ticket.settledRequestID,
+			SettledRequestNo: ticket.settledRequestNo, SettledAmountCents: ticket.settledAmountCents,
+			UnsettledAmountCents: ticket.unsettledAmountCents,
 		})
 	}
 	return rows
@@ -127,10 +130,21 @@ func (r *Repository) statementTickets(ctx context.Context, q StatementQuery) ([]
 const statementBusinessTime = "CASE WHEN t.snapshot::jsonb ->> 'entryType' = 'manual_supplement' THEN (t.snapshot::jsonb ->> 'secondWeighedAt')::timestamptz ELSE t.issued_at END"
 
 func (r *Repository) statementRows(ctx context.Context, q StatementQuery) ([]statementRow, error) {
+	settledSelect := `, EXISTS (SELECT 1 FROM cs_request_item i JOIN cs_request r ON r.id = i.request_id
+			WHERE i.ticket_id = t.id AND r.status IN ` + csActiveStatuses + `) AS settled,
+		(SELECT r.id FROM cs_request_item i JOIN cs_request r ON r.id = i.request_id
+			WHERE i.ticket_id = t.id AND r.status IN ` + csActiveStatuses + ` ORDER BY r.id DESC LIMIT 1) AS settled_request_id,
+		COALESCE((SELECT r.request_no FROM cs_request_item i JOIN cs_request r ON r.id = i.request_id
+			WHERE i.ticket_id = t.id AND r.status IN ` + csActiveStatuses + ` ORDER BY r.id DESC LIMIT 1), '') AS settled_request_no,
+		COALESCE((SELECT i.amount_cents FROM cs_request_item i JOIN cs_request r ON r.id = i.request_id
+			WHERE i.ticket_id = t.id AND r.status IN ` + csActiveStatuses + ` ORDER BY r.id DESC LIMIT 1), 0) AS settled_amount_cents,
+		COALESCE((SELECT p.unit_price_cents FROM cs_material_daily_price p
+			WHERE p.price_date = ((` + statementBusinessTime + `) AT TIME ZONE 'Asia/Shanghai')::date
+			  AND p.material_code = t.material_code LIMIT 1), -1) AS daily_price_cents`
 	query := r.db.WithContext(ctx).
 		Table("wb_cloud_ticket t").Joins(temporaryPartyJoin).Joins(reportingPartyJoin).
 		Joins("LEFT JOIN wb_cloud_site s ON s.code = t.site_code").
-		Select("t.site_code, COALESCE(s.name, '') AS site_name, t.party_code, "+reportingPartyCode+" AS reporting_party_code, COALESCE(p.name, '') AS reporting_party_name, t.material_code, t.direction, t.issued_at, "+statementBusinessTime+" AS business_at, t.final_net_milli_tonne, t.snapshot").
+		Select("t.site_code, COALESCE(s.name, '') AS site_name, t.party_code, "+reportingPartyCode+" AS reporting_party_code, COALESCE(p.name, '') AS reporting_party_name, t.material_code, t.direction, t.issued_at, "+statementBusinessTime+" AS business_at, t.final_net_milli_tonne, t.snapshot"+settledSelect).
 		Where("t.status = ?", "valid")
 	if q.SiteCode != "" {
 		query = query.Where("t.site_code = ?", q.SiteCode)

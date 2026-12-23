@@ -439,6 +439,236 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/customer-settlement/ledger": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "客户结算"
+                ],
+                "summary": "客户往来台账（货款、付款抵扣与逐行余额）",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "客户编码",
+                        "name": "partyCode",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "inbound/outbound",
+                        "name": "direction",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "开始日期 YYYY-MM-DD",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "结束日期 YYYY-MM-DD",
+                        "name": "to",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/weighbridge.ApiEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/customer-settlement/ledger/export": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "text/csv"
+                ],
+                "tags": [
+                    "客户结算"
+                ],
+                "summary": "导出客户往来台账 CSV",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/customer-settlement/prices": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "客户结算"
+                ],
+                "summary": "查询日期与物料单价",
+                "responses": {}
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "客户结算"
+                ],
+                "summary": "维护日期与物料单价",
+                "responses": {}
+            }
+        },
+        "/api/v1/customer-settlement/requests": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "客户结算"
+                ],
+                "summary": "查询客户结算付款申请单",
+                "responses": {}
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "客户结算"
+                ],
+                "summary": "创建客户结算付款申请单",
+                "responses": {}
+            }
+        },
+        "/api/v1/customer-settlement/requests/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "客户结算"
+                ],
+                "summary": "客户结算付款申请单详情",
+                "responses": {}
+            }
+        },
+        "/api/v1/customer-settlement/requests/{id}/pay": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "客户结算"
+                ],
+                "summary": "出纳上传支付凭证并完成支付",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "付款申请ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "支付凭证与付款方式",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/weighbridge.CSPayInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/weighbridge.ApiEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/customer-settlement/requests/{id}/resubmit": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "客户结算"
+                ],
+                "summary": "重新提交客户结算付款申请（可修改过磅单与临时单价）",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "付款申请ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "修改后的过磅单与单价；为空时按原明细重新提交",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/weighbridge.CSResubmitInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/weighbridge.ApiEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/customer-settlement/tickets": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "客户结算"
+                ],
+                "summary": "查询客户可结算过磅单",
+                "responses": {}
+            }
+        },
         "/api/v1/distiller-grains/export": {
             "get": {
                 "security": [
@@ -13115,6 +13345,51 @@ const docTemplate = `{
                 }
             }
         },
+        "weighbridge.CSPayInput": {
+            "type": "object",
+            "properties": {
+                "paymentMethod": {
+                    "type": "string"
+                },
+                "voucherFileIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "weighbridge.CSPriceInput": {
+            "type": "object",
+            "properties": {
+                "materialCode": {
+                    "type": "string"
+                },
+                "priceDate": {
+                    "type": "string"
+                },
+                "unitPrice": {
+                    "type": "number"
+                }
+            }
+        },
+        "weighbridge.CSResubmitInput": {
+            "type": "object",
+            "properties": {
+                "prices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/weighbridge.CSPriceInput"
+                    }
+                },
+                "ticketIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
         "weighbridge.Category": {
             "type": "object",
             "properties": {
@@ -13726,10 +14001,28 @@ const docTemplate = `{
                 "partyCount": {
                     "type": "integer"
                 },
+                "settledAmountCents": {
+                    "type": "integer"
+                },
+                "settledTicketCount": {
+                    "type": "integer"
+                },
+                "settledWeightMilliTonne": {
+                    "type": "integer"
+                },
                 "tareMilliTonne": {
                     "type": "integer"
                 },
                 "ticketCount": {
+                    "type": "integer"
+                },
+                "unsettledAmountCents": {
+                    "type": "integer"
+                },
+                "unsettledTicketCount": {
+                    "type": "integer"
+                },
+                "unsettledWeightMilliTonne": {
                     "type": "integer"
                 }
             }
@@ -13765,6 +14058,18 @@ const docTemplate = `{
                 "partyName": {
                     "type": "string"
                 },
+                "settledAmount": {
+                    "type": "string"
+                },
+                "settledAmountCents": {
+                    "type": "integer"
+                },
+                "settledTicketCount": {
+                    "type": "integer"
+                },
+                "settledWeightMilliTonne": {
+                    "type": "integer"
+                },
                 "siteCode": {
                     "type": "string"
                 },
@@ -13775,6 +14080,18 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "ticketCount": {
+                    "type": "integer"
+                },
+                "unsettledAmount": {
+                    "type": "string"
+                },
+                "unsettledAmountCents": {
+                    "type": "integer"
+                },
+                "unsettledTicketCount": {
+                    "type": "integer"
+                },
+                "unsettledWeightMilliTonne": {
                     "type": "integer"
                 }
             }
@@ -13836,6 +14153,15 @@ const docTemplate = `{
         "weighbridge.TicketResult": {
             "type": "object",
             "properties": {
+                "settled": {
+                    "type": "boolean"
+                },
+                "settledRequestId": {
+                    "type": "integer"
+                },
+                "settledRequestNo": {
+                    "type": "string"
+                },
                 "siteCode": {
                     "type": "string"
                 },
