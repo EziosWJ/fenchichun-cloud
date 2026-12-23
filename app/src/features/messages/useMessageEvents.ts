@@ -63,6 +63,8 @@ export function useMessageEvents() {
             void queryClient.invalidateQueries({ queryKey: ['grain-settlement', sessionVersion] });
           if (!customer && type === 'notification') {
             void queryClient.invalidateQueries({ queryKey: ['workspace', sessionVersion] });
+            void queryClient.invalidateQueries({ queryKey: ['app-cs-requests'] });
+            void queryClient.invalidateQueries({ queryKey: ['app-cs-request'] });
           }
         });
         try {

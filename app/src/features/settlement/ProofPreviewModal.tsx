@@ -10,6 +10,7 @@ export interface ProofPreviewItem {
   uri: string;
   title?: string;
   subtitle?: string;
+  headers?: Record<string, string>;
 }
 
 export interface ProofPreviewModalProps {
@@ -57,6 +58,7 @@ export function ProofPreviewModal({
   const safeIndex = Math.min(Math.max(index, 0), Math.max(gallery.length - 1, 0));
   const current = gallery[safeIndex];
   const activeUri = current?.uri;
+  const activeHeaders = current?.headers;
   const activeTitle = current?.title ?? title;
   const activeSubtitle = current?.subtitle ?? subtitle;
   const zoomed = Boolean(visible && activeUri && zoomedUri === activeUri);
@@ -143,7 +145,7 @@ export function ProofPreviewModal({
               >
                 <Image
                   accessibilityLabel={activeTitle}
-                  source={{ uri: activeUri }}
+                  source={{ uri: activeUri, headers: activeHeaders }}
                   style={{ width: baseWidth * 2, height: baseHeight * 1.5 }}
                   resizeMode="contain"
                 />
@@ -159,7 +161,7 @@ export function ProofPreviewModal({
             >
               <Image
                 accessibilityLabel={activeTitle}
-                source={{ uri: activeUri }}
+                source={{ uri: activeUri, headers: activeHeaders }}
                 style={{ width: baseWidth, height: baseHeight }}
                 resizeMode="contain"
               />

@@ -224,9 +224,13 @@ export function Messages() {
             Date.now()
           );
       } else if (!customer) {
+        const csReq = /^\/customer-settlement\?requestId=([1-9]\d*)$/.exec(target);
         const req = /^\/finance\/(?:requests|approvals)\?requestId=([1-9]\d*)$/.exec(target);
+        if (csReq && canOpenPath('customer-settlement', user?.moduleIds ?? [])) {
+          return target;
+        }
         const dest = req ? '/finance/requests/' + req[1] : target;
-        if (canOpenPath(dest.slice(1), user?.moduleIds ?? []) && dest.startsWith('/')) {
+        if (!csReq && canOpenPath(dest.slice(1), user?.moduleIds ?? []) && dest.startsWith('/')) {
           if (req) await fetchPaymentRequestDetail(Number(req[1]));
           return dest;
         }

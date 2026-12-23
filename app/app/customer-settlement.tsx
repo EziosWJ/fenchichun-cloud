@@ -1,26 +1,35 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, RefreshCw } from 'lucide-react-native';
+import { buildApiPrefixUrl } from '@/config/env';
 import { useThemeColors } from '@/design-system';
 import { Button, Card, Input, SegmentedControl, type SegmentedOption, Text } from '@/components/ui';
 import { EmptyState, ErrorState, LoadingState, toast } from '@/components/feedback';
 import { PageHeader, ScreenScaffold } from '@/components/shared';
+import { getApiBaseUrl } from '@/services/api';
 import {
   csApprove,
   csPay,
+  csPrices,
   csReject,
   csRequest,
   csRequests,
   csResubmit,
+  csTickets,
   csWithdraw,
+  pickVoucherFiles,
   uploadVoucher,
   type CSRequest,
+  type CSRequestItem,
   type CSRequestStatus,
+  type CSTicket,
+  type VoucherFile,
 } from '@/features/customer-settlement/api';
 import { fmtDateTime, fmtMoney } from '@/features/finance/format';
+import { ProofPreviewModal, type ProofPreviewItem } from '@/features/settlement/ProofPreviewModal';
 import { useAuthStore } from '@/stores/auth';
 
 const STATUS_META: Record<CSRequestStatus, { label: string; className: string }> = {
@@ -40,8 +49,51 @@ const TAB_OPTIONS: SegmentedOption<StatusTab>[] = [
   { value: 'PAID', label: '已支付' },
 ];
 
+const PAYMENT_METHOD_OPTIONS: SegmentedOption<string>[] = [
+  { value: '银行转账', label: '银行转账' },
+  { value: '现金', label: '现金' },
+  { value: '其他', label: '其他' },
+];
+
 function weightText(milliTonne: number): string {
   return `${(milliTonne / 1000).toFixed(3)} 吨`;
+}
+
+function priceKeyOf(date: string, materialCode: string): string {
+  return `${date}\u0000${materialCode}`;
+}
+
+function lineAmountCents(weightMilliTonne: number, priceCents: number): number {
+  if (weightMilliTonne <= 0 || priceCents <= 0) return 0;
+  return Math.floor((weightMilliTonne * priceCents + 500) / 1000);
+}
+
+function amountText(cents: number): string {
+  return (cents / 100).toFixed(2);
+}
+
+function ticketFromRequestItem(request: CSRequest, item: CSRequestItem): CSTicket {
+  return {
+    id: item.ticketId,
+    ticketNo: item.ticketNo,
+    plate: item.plate ?? '',
+    siteCode: item.siteCode ?? '',
+    siteName: '',
+    partyCode: request.partyCode,
+    partyName: request.partyName,
+    materialCode: item.materialCode ?? '',
+    materialName: item.materialName,
+    materialSpec: item.materialSpec ?? '',
+    direction: item.direction ?? request.direction,
+    businessDate: item.businessDate,
+    grossMilliTonne: item.grossMilliTonne ?? 0,
+    tareMilliTonne: item.tareMilliTonne ?? 0,
+    deductionMilliTonne: item.deductionMilliTonne ?? 0,
+    weightMilliTonne: item.weightMilliTonne,
+    settled: true,
+    settledRequestId: request.id,
+    settledRequestNo: request.requestNo,
+  };
 }
 
 function VoucherCameraModal({
@@ -102,18 +154,35 @@ function VoucherCameraModal({
 
 export default function CustomerSettlementScreen() {
   const router = useRouter();
+  const { requestId: requestIdParam } = useLocalSearchParams<{ requestId?: string }>();
   const colors = useThemeColors();
   const qc = useQueryClient();
   const permissions = useAuthStore((state) => state.permissions);
+  const session = useAuthStore((state) => state.session);
   const can = (code: string) => permissions.includes(code);
   const [statusTab, setStatusTab] = useState<StatusTab>('ALL');
   const [page, setPage] = useState(1);
-  const [activeId, setActiveId] = useState<number | null>(null);
+  const effectiveParam = requestIdParam ?? null;
+  const paramIdValue = Number(effectiveParam);
+  const paramId = effectiveParam && Number.isSafeInteger(paramIdValue) && paramIdValue > 0 ? paramIdValue : null;
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [dismissedParam, setDismissedParam] = useState<string | null>(null);
+  const activeId = selectedId ?? (dismissedParam === effectiveParam ? null : paramId);
   const [rejectMode, setRejectMode] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [voucherIds, setVoucherIds] = useState<number[]>([]);
+  const [voucherDrafts, setVoucherDrafts] = useState<{ id: number; localUri: string; name: string }[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState('银行转账');
   const [paying, setPaying] = useState(false);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editPage, setEditPage] = useState(1);
+  const [editSelected, setEditSelected] = useState<number[]>([]);
+  const [editTickets, setEditTickets] = useState<Record<number, CSTicket>>({});
+  const [editPriceCents, setEditPriceCents] = useState<Record<string, number>>({});
+  const [editPriceInputs, setEditPriceInputs] = useState<Record<string, string>>({});
+  const [editSubmitting, setEditSubmitting] = useState(false);
 
   const listQuery = useQuery({
     queryKey: ['app-cs-requests', statusTab, page],
@@ -126,27 +195,70 @@ export default function CustomerSettlementScreen() {
     enabled: activeId != null,
   });
   const detail = detailQuery.data;
+  const editListQuery = useQuery({
+    queryKey: ['app-cs-edit-tickets', detail?.id, editPage],
+    queryFn: () =>
+      csTickets({
+        partyCode: detail!.partyCode,
+        direction: detail!.direction,
+        status: 'ALL',
+        page: editPage,
+        pageSize: 50,
+        sort: 'desc',
+      }),
+    enabled: editOpen && detail != null,
+    retry: false,
+  });
   const records = useMemo(() => listQuery.data?.records ?? [], [listQuery.data]);
 
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: ['app-cs-requests'] });
     await qc.invalidateQueries({ queryKey: ['app-cs-request'] });
+    await qc.invalidateQueries({ queryKey: ['workspace'] });
   };
 
   const closeDetail = () => {
-    setActiveId(null);
+    setSelectedId(null);
+    setDismissedParam(effectiveParam);
     setRejectMode(false);
     setRejectReason('');
-    setVoucherIds([]);
+    setVoucherDrafts([]);
     setCameraOpen(false);
+    setPreviewIndex(null);
+    setEditOpen(false);
   };
 
   const openDetail = (item: CSRequest) => {
-    setVoucherIds([]);
+    setVoucherDrafts([]);
     setRejectMode(false);
     setRejectReason('');
-    setActiveId(item.id);
+    setPaymentMethod('银行转账');
+    setPreviewIndex(null);
+    setEditOpen(false);
+    setSelectedId(item.id);
   };
+
+  const authHeaders = useMemo<Record<string, string> | undefined>(() => {
+    if (!session) return undefined;
+    const headerName = session.tokenName || 'Authorization';
+    const value = /^Bearer\s/i.test(session.tokenValue) ? session.tokenValue : `Bearer ${session.tokenValue}`;
+    return { [headerName]: value };
+  }, [session]);
+
+  const voucherPreviewItems = useMemo<ProofPreviewItem[]>(() => {
+    if (voucherDrafts.length > 0) {
+      return voucherDrafts.map((item, index) => ({
+        uri: item.localUri,
+        title: `支付凭证 ${index + 1}`,
+      }));
+    }
+    const ids = detail?.voucherFileIds ?? [];
+    return ids.map((id, index) => ({
+      uri: `${buildApiPrefixUrl(getApiBaseUrl())}/system/file/${id}/view`,
+      title: `支付凭证 ${index + 1}`,
+      headers: authHeaders,
+    }));
+  }, [authHeaders, detail?.voucherFileIds, voucherDrafts]);
 
   const runAction = async (action: () => Promise<unknown>, title: string, msg: string) => {
     try {
@@ -158,35 +270,205 @@ export default function CustomerSettlementScreen() {
     }
   };
 
+  const appendVoucher = async (file: VoucherFile) => {
+    const id = await uploadVoucher(file);
+    setVoucherDrafts((prev) => [...prev, { id, localUri: file.uri, name: file.name }].slice(0, 5));
+  };
+
   const captureVoucher = async (uri: string) => {
     setCameraOpen(false);
-    if (voucherIds.length >= 5) {
+    if (voucherDrafts.length >= 5) {
       toast.error('凭证数量超限', '最多上传 5 张支付凭证');
       return;
     }
+    setUploading(true);
     try {
-      const id = await uploadVoucher(uri);
-      setVoucherIds((prev) => [...prev, id].slice(0, 5));
-      toast.success('凭证已上传', `已添加 ${Math.min(voucherIds.length + 1, 5)}/5 张`);
+      await appendVoucher({ uri, name: `voucher-${Date.now()}.jpg`, type: 'image/jpeg' });
+      toast.success('凭证已上传', `已添加 ${Math.min(voucherDrafts.length + 1, 5)}/5 张`);
     } catch (error) {
       toast.error('上传失败', error instanceof Error ? error.message : '请重试');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const pickAlbum = async () => {
+    const remaining = 5 - voucherDrafts.length;
+    if (remaining <= 0) {
+      toast.error('凭证数量超限', '最多上传 5 张支付凭证');
+      return;
+    }
+    setUploading(true);
+    try {
+      const picked = await pickVoucherFiles(remaining);
+      if (picked.canceled) return;
+      if (picked.files.length === 0) {
+        toast.error('未选择有效图片', '仅支持 PNG/JPG 支付凭证');
+        return;
+      }
+      let uploaded = 0;
+      let failed = 0;
+      for (const file of picked.files) {
+        try {
+          await appendVoucher(file);
+          uploaded += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      if (uploaded > 0) {
+        toast.success('凭证已上传', `已添加 ${uploaded} 张`);
+      }
+      if (failed > 0) {
+        toast.error('部分凭证上传失败', `${failed} 张凭证未上传`);
+      } else if (picked.skipped > 0) {
+        toast.warning('已跳过部分文件', '仅支持 PNG/JPG，且最多 5 张');
+      }
+    } catch (error) {
+      toast.error('选择凭证失败', error instanceof Error ? error.message : '请重试');
+    } finally {
+      setUploading(false);
     }
   };
 
   const submitPay = async () => {
-    if (!detail || voucherIds.length === 0) {
-      toast.error('请先拍摄上传支付凭证');
+    if (!detail || voucherDrafts.length === 0) {
+      toast.error('请先上传支付凭证');
       return;
     }
     setPaying(true);
     try {
-      await csPay(detail.id, voucherIds);
+      await csPay(
+        detail.id,
+        voucherDrafts.map((item) => item.id),
+        paymentMethod,
+      );
       toast.success('支付已完成', `${fmtMoney(detail.totalAmount)} 元`);
+      setVoucherDrafts([]);
+      setPreviewIndex(null);
       await refresh();
     } catch (error) {
       toast.error('支付失败', error instanceof Error ? error.message : '请稍后重试');
     } finally {
       setPaying(false);
+    }
+  };
+
+  const openEdit = () => {
+    if (!detail) return;
+    const tickets: Record<number, CSTicket> = {};
+    const prices: Record<string, number> = {};
+    for (const item of detail.items ?? []) {
+      const ticket = ticketFromRequestItem(detail, item);
+      tickets[ticket.id] = ticket;
+      if (typeof item.unitPriceCents === 'number') {
+        prices[priceKeyOf(ticket.businessDate, ticket.materialCode)] = item.unitPriceCents;
+      }
+    }
+    setEditTickets(tickets);
+    setEditSelected((detail.items ?? []).map((item) => item.ticketId));
+    setEditPriceCents(prices);
+    setEditPriceInputs({});
+    setEditPage(1);
+    setEditOpen(true);
+  };
+
+  const toggleEditTicket = async (ticket: CSTicket) => {
+    if (ticket.settled && ticket.settledRequestId !== detail?.id) return;
+    setEditSelected((prev) =>
+      prev.includes(ticket.id) ? prev.filter((id) => id !== ticket.id) : [...prev, ticket.id],
+    );
+    setEditTickets((prev) => ({ ...prev, [ticket.id]: ticket }));
+    const key = priceKeyOf(ticket.businessDate, ticket.materialCode);
+    if (!(key in editPriceCents)) {
+      try {
+        const page = await csPrices({
+          from: ticket.businessDate,
+          to: ticket.businessDate,
+          materialCode: ticket.materialCode,
+          page: 1,
+          pageSize: 5,
+        });
+        const match = page.records.find(
+          (price) =>
+            price.priceDate === ticket.businessDate && price.materialCode === ticket.materialCode,
+        );
+        if (match) {
+          setEditPriceCents((prev) => ({ ...prev, [key]: match.unitPriceCents }));
+        }
+      } catch {
+        // Missing price is entered manually below.
+      }
+    }
+  };
+
+  const editSelectedTickets = useMemo(
+    () =>
+      editSelected
+        .map((id) => editTickets[id])
+        .filter((ticket): ticket is CSTicket => Boolean(ticket)),
+    [editSelected, editTickets],
+  );
+
+  const editGroups = useMemo(() => {
+    const groups = new Map<string, { key: string; date: string; materialCode: string; materialName: string }>();
+    for (const ticket of editSelectedTickets) {
+      const key = priceKeyOf(ticket.businessDate, ticket.materialCode);
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          date: ticket.businessDate,
+          materialCode: ticket.materialCode,
+          materialName: ticket.materialName,
+        });
+      }
+    }
+    return Array.from(groups.values());
+  }, [editSelectedTickets]);
+
+  const inputPriceCents = (key: string): number | null => {
+    const raw = (editPriceInputs[key] ?? '').trim();
+    if (!raw) return null;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? Math.round(value * 100) : null;
+  };
+
+  const editTotalWeight = editSelectedTickets.reduce((sum, ticket) => sum + ticket.weightMilliTonne, 0);
+  const editTotalAmountCents = editSelectedTickets.reduce((sum, ticket) => {
+    const key = priceKeyOf(ticket.businessDate, ticket.materialCode);
+    const cents = editPriceCents[key] ?? inputPriceCents(key) ?? 0;
+    return sum + lineAmountCents(ticket.weightMilliTonne, cents);
+  }, 0);
+
+  const submitEdit = async () => {
+    if (!detail) return;
+    if (editSelectedTickets.length === 0) {
+      toast.error('请选择过磅单', '至少保留或新增一张过磅单');
+      return;
+    }
+    const prices: { priceDate: string; materialCode: string; unitPrice: number }[] = [];
+    for (const group of editGroups) {
+      const known = editPriceCents[group.key];
+      const cents = known !== undefined ? known : inputPriceCents(group.key);
+      if (cents === null || (known === undefined && cents <= 0)) {
+        toast.error('请填写单价', `${group.date} ${group.materialName}`);
+        return;
+      }
+      prices.push({ priceDate: group.date, materialCode: group.materialCode, unitPrice: cents / 100 });
+    }
+    setEditSubmitting(true);
+    try {
+      await csResubmit(detail.id, {
+        ticketIds: editSelectedTickets.map((ticket) => ticket.id),
+        prices,
+      });
+      toast.success('已修改并重新提交', '等待总经理审批');
+      setEditOpen(false);
+      await refresh();
+    } catch (error) {
+      toast.error('重新提交失败', error instanceof Error ? error.message : '请稍后重试');
+    } finally {
+      setEditSubmitting(false);
     }
   };
 
@@ -210,7 +492,7 @@ export default function CustomerSettlementScreen() {
       ) : null}
       {detail.status === 'REJECTED' && can('customer-settlement:request') ? (
         <>
-          <Button label="重新提交" onPress={() => void runAction(() => csResubmit(detail.id), '已重新提交', '等待总经理审批')} />
+          <Button label="修改重提" onPress={openEdit} />
           <Button
             label="作废"
             variant="secondary"
@@ -273,6 +555,11 @@ export default function CustomerSettlementScreen() {
           {detail.rejectReason ? (
             <Text variant="caption" tone="danger">驳回原因：{detail.rejectReason}</Text>
           ) : null}
+          {detail.paidAt ? (
+            <Text variant="caption" tone="secondary">
+              支付：{detail.paidByName || '-'} · {fmtDateTime(detail.paidAt)} · {detail.paymentMethod || '银行转账'}
+            </Text>
+          ) : null}
           {detail.items?.map((item) => (
             <View key={item.id} className="rounded-xl bg-surface-secondary px-3 py-2">
               <View className="flex-row items-center justify-between gap-2">
@@ -291,25 +578,61 @@ export default function CustomerSettlementScreen() {
           {detail.status === 'APPROVED' && can('customer-settlement:cashier') ? (
             <View className="gap-2 rounded-xl border border-border p-3">
               <Text variant="body-sm" className="font-medium">支付凭证（最多 5 张，PNG/JPG）</Text>
-              <Text variant="caption" tone="secondary">已上传 {voucherIds.length}/5 张</Text>
-              <View className="flex-row gap-2">
+              <Text variant="caption" tone="secondary">
+                已上传 {voucherDrafts.length}/5 张{uploading ? ' · 正在上传' : ''}
+              </Text>
+              <Text variant="caption" tone="secondary">付款方式</Text>
+              <SegmentedControl
+                size="sm"
+                options={PAYMENT_METHOD_OPTIONS}
+                value={paymentMethod}
+                onChange={setPaymentMethod}
+              />
+              <View className="flex-row flex-wrap gap-2">
                 <Button
                   label="拍摄凭证"
                   variant="secondary"
-                  disabled={voucherIds.length >= 5 || paying}
+                  disabled={voucherDrafts.length >= 5 || paying || uploading}
                   onPress={() => setCameraOpen(true)}
+                />
+                <Button
+                  label="选择图片"
+                  variant="secondary"
+                  disabled={voucherDrafts.length >= 5 || paying || uploading}
+                  onPress={() => void pickAlbum()}
                 />
                 <Button
                   label={paying ? '支付中…' : '完成支付'}
                   loading={paying}
-                  disabled={voucherIds.length === 0}
+                  disabled={voucherDrafts.length === 0 || uploading}
                   onPress={() => void submitPay()}
                 />
               </View>
             </View>
           ) : null}
-          {detail.voucherFileIds?.length > 0 ? (
-            <Text variant="caption" tone="secondary">已上传凭证 {detail.voucherFileIds.length} 张</Text>
+          {voucherPreviewItems.length > 0 ? (
+            <View className="gap-2">
+              <Text variant="body-sm" className="font-medium">
+                支付凭证（{voucherPreviewItems.length} 张）
+              </Text>
+              <View className="flex-row flex-wrap gap-2">
+                {voucherPreviewItems.map((item, index) => (
+                  <Pressable
+                    key={`${item.uri}-${index}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`查看第 ${index + 1} 张支付凭证`}
+                    onPress={() => setPreviewIndex(index)}
+                    className="h-20 w-20 overflow-hidden rounded-xl border border-border bg-surface-secondary active:opacity-80"
+                  >
+                    <Image
+                      source={{ uri: item.uri, headers: item.headers }}
+                      className="h-full w-full"
+                      resizeMode="cover"
+                    />
+                  </Pressable>
+                ))}
+              </View>
+            </View>
           ) : null}
           {detail.events?.map((event) => (
             <Text key={event.id} variant="caption" tone="tertiary">
@@ -403,6 +726,159 @@ export default function CustomerSettlementScreen() {
         onCaptured={(uri) => void captureVoucher(uri)}
         onClose={() => setCameraOpen(false)}
       />
+
+      <ProofPreviewModal
+        visible={previewIndex !== null && voucherPreviewItems.length > 0}
+        items={voucherPreviewItems}
+        initialIndex={previewIndex ?? 0}
+        onClose={() => setPreviewIndex(null)}
+      />
+
+      <Modal visible={editOpen} animationType="slide" onRequestClose={() => setEditOpen(false)}>
+        <View className="flex-1 bg-surface pt-10">
+          <View className="flex-row items-center justify-between border-b border-border px-4 pb-3">
+            <Text variant="title-sm" className="flex-1 font-semibold" numberOfLines={1}>
+              修改重提 · {detail?.requestNo}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="关闭修改"
+              onPress={() => setEditOpen(false)}
+              className="min-h-[44px] min-w-[44px] items-center justify-center"
+            >
+              <Text variant="body-sm" tone="brand">关闭</Text>
+            </Pressable>
+          </View>
+          <ScrollView className="flex-1" contentContainerClassName="gap-3 p-4">
+            <Text variant="caption" tone="secondary">
+              已选 {editSelectedTickets.length} 笔 · 结算重量 {weightText(editTotalWeight)} · 金额 {amountText(editTotalAmountCents)} 元
+            </Text>
+            {editSelectedTickets.map((ticket) => (
+              <View
+                key={ticket.id}
+                className="flex-row items-center justify-between gap-2 rounded-xl bg-surface-secondary px-3 py-2"
+              >
+                <View className="flex-1">
+                  <Text variant="caption" className="font-medium">
+                    {ticket.ticketNo} · {ticket.businessDate}
+                  </Text>
+                  <Text variant="caption" tone="secondary">
+                    {ticket.materialName} · {weightText(ticket.weightMilliTonne)}
+                  </Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`移除 ${ticket.ticketNo}`}
+                  onPress={() => void toggleEditTicket(ticket)}
+                  className="min-h-[40px] min-w-[52px] items-center justify-center"
+                >
+                  <Text variant="caption" tone="danger">移除</Text>
+                </Pressable>
+              </View>
+            ))}
+            {editGroups.map((group) => {
+              if (group.key in editPriceCents) {
+                return (
+                  <Text key={group.key} variant="caption" tone="secondary">
+                    {group.date} {group.materialName} 单价 {amountText(editPriceCents[group.key] ?? 0)} 元/吨
+                  </Text>
+                );
+              }
+              return (
+                <View key={group.key} className="gap-1">
+                  <Text variant="caption" tone="secondary">
+                    {group.date} {group.materialName} 未维护单价（元/吨）
+                  </Text>
+                  <Input
+                    value={editPriceInputs[group.key] ?? ''}
+                    onChangeText={(value) =>
+                      setEditPriceInputs((prev) => ({ ...prev, [group.key]: value }))
+                    }
+                    placeholder="0.00"
+                    keyboardType="decimal-pad"
+                  />
+                </View>
+              );
+            })}
+            <Text variant="body-sm" className="mt-2 font-medium">可添加的过磅单</Text>
+            {editListQuery.isLoading ? (
+              <Text variant="caption" tone="secondary">正在读取过磅单…</Text>
+            ) : editListQuery.isError ? (
+              <Button label="重新加载过磅单" variant="secondary" onPress={() => void editListQuery.refetch()} />
+            ) : (editListQuery.data?.records ?? []).length === 0 ? (
+              <Text variant="caption" tone="secondary">当前客户暂无过磅单</Text>
+            ) : (
+              (editListQuery.data?.records ?? []).map((ticket) => {
+                const selected = editSelected.includes(ticket.id);
+                const blocked = ticket.settled && ticket.settledRequestId !== detail?.id;
+                return (
+                  <Pressable
+                    key={ticket.id}
+                    disabled={blocked}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${selected ? '取消选择' : '选择'}过磅单 ${ticket.ticketNo}`}
+                    onPress={() => void toggleEditTicket(ticket)}
+                    className={`gap-1 rounded-xl border px-3 py-2 active:bg-surface-secondary ${
+                      selected ? 'border-brand bg-brand-subtle' : 'border-border bg-surface'
+                    } ${blocked ? 'opacity-40' : ''}`}
+                  >
+                    <View className="flex-row items-center justify-between gap-2">
+                      <Text variant="caption" className="font-medium">{ticket.ticketNo}</Text>
+                      <Text variant="caption" tone="secondary">{ticket.businessDate}</Text>
+                    </View>
+                    <View className="flex-row items-center justify-between gap-2">
+                      <Text variant="caption" tone="secondary" className="flex-1">
+                        {ticket.materialName} · {ticket.plate || '-'} · {weightText(ticket.weightMilliTonne)}
+                      </Text>
+                      <Text variant="caption" tone={selected ? 'brand' : undefined}>
+                        {selected
+                          ? '已选'
+                          : blocked
+                            ? `已结算 ${ticket.settledRequestNo ?? ''}`
+                            : '未结算'}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })
+            )}
+            <View className="flex-row items-center justify-between gap-2">
+              <Button
+                label="上一页"
+                variant="secondary"
+                disabled={editPage <= 1 || editListQuery.isFetching}
+                onPress={() => setEditPage((p) => Math.max(1, p - 1))}
+                className="flex-1"
+              />
+              <Text variant="caption" tone="secondary">
+                第 {editPage} 页
+              </Text>
+              <Button
+                label="下一页"
+                variant="secondary"
+                disabled={editPage * 50 >= (editListQuery.data?.total ?? 0) || editListQuery.isFetching}
+                onPress={() => setEditPage((p) => p + 1)}
+                className="flex-1"
+              />
+            </View>
+          </ScrollView>
+          <View className="flex-row gap-2 border-t border-border p-4">
+            <Button
+              label="取消"
+              variant="secondary"
+              className="flex-1"
+              onPress={() => setEditOpen(false)}
+            />
+            <Button
+              label={editSubmitting ? '提交中…' : '保存并重新提交'}
+              loading={editSubmitting}
+              disabled={editSubmitting}
+              className="flex-1"
+              onPress={() => void submitEdit()}
+            />
+          </View>
+        </View>
+      </Modal>
     </ScreenScaffold>
   );
 }

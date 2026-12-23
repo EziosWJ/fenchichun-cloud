@@ -75,7 +75,7 @@ describe('services/permissions & workspace modules', () => {
 
   it('uses one catalog for search, routes, and saved or default favorites', () => {
     const admin = makeUser(['ADMIN']);
-    expect(APP_MODULES).toHaveLength(18);
+    expect(APP_MODULES).toHaveLength(19);
     for (const mod of APP_MODULES) {
       expect(canOpenPath(mod.route.slice(1), [mod.id])).toBe(true);
       expect(canOpenPath(mod.route.slice(1), [])).toBe(false);

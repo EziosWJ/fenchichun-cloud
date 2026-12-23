@@ -29,6 +29,7 @@ import {
 import { fmtMoney } from '@/features/finance/format';
 
 const labels: Partial<Record<ModuleId, string>> = {
+  'customer-settlement': '客户结算待办',
   'finance-approvals': '待我审批',
   'finance-cashier': '待付款',
   'grain-settlement-confirm': '待确认收款',
@@ -39,6 +40,7 @@ const labels: Partial<Record<ModuleId, string>> = {
   'grain-intake-lab': '待化验',
 };
 const actions: Partial<Record<ModuleId, string>> = {
+  'customer-settlement': '去处理',
   'finance-approvals': '去审批',
   'finance-cashier': '去付款',
   'grain-settlement-confirm': '去确认',
@@ -49,6 +51,9 @@ const actions: Partial<Record<ModuleId, string>> = {
   'grain-intake-lab': '原粮化验',
 };
 function target(id: ModuleId, canConfirm: boolean, item?: WorkspaceQueue['items'][number]) {
+  if (id === 'customer-settlement') {
+    return item ? '/customer-settlement?requestId=' + item.id : '/customer-settlement';
+  }
   if (id.startsWith('grain-intake-')) {
     const queue = id.slice('grain-intake-'.length);
     if (!item) return '/queue?queue=' + queue;
@@ -95,7 +100,8 @@ export default function WorkspaceScreen() {
       ids.some((id) => id.startsWith('grain-intake-')) ||
       ids.includes('grain-settlement-confirm') ||
       ids.includes('grain-settlement') ||
-      ids.includes('grain-settlement-records'),
+      ids.includes('grain-settlement-records') ||
+      ids.includes('customer-settlement'),
     retry: false,
   });
   const approval = useQuery({
@@ -332,18 +338,20 @@ export default function WorkspaceScreen() {
                     icon={
                       id.startsWith('grain-intake')
                         ? Truck
-                        : id === 'grain-settlement-confirm'
-                          ? BadgeCheck
-                          : id === 'grain-settlement'
-                            ? ReceiptText
-                            : id === 'finance-approvals'
-                              ? ClipboardCheck
-                              : Wallet
+                        : id === 'customer-settlement'
+                          ? ReceiptText
+                          : id === 'grain-settlement-confirm'
+                            ? BadgeCheck
+                            : id === 'grain-settlement'
+                              ? ReceiptText
+                              : id === 'finance-approvals'
+                                ? ClipboardCheck
+                                : Wallet
                     }
                     color={
                       id.startsWith('grain-intake')
                         ? c.moduleSite
-                        : id === 'grain-settlement-confirm' || id === 'grain-settlement'
+                        : id === 'customer-settlement' || id === 'grain-settlement-confirm' || id === 'grain-settlement'
                           ? c.moduleSettlement
                           : c.moduleFinance
                     }
