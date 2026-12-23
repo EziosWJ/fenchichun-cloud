@@ -61,6 +61,7 @@ func (u *CurrentUser) applyCapabilities(identity AppIdentity, permissions []stri
 	add("finance-approvals", has("finance:approvals"))
 	add("finance-requests", has("finance:requests"))
 	add("finance-cashier", has("finance:cashier", "finance:bookkeeping"))
+	add("customer-settlement", has("customer-settlement:view"))
 	add("finance-invoice-scan", has("finance:invoices"))
 	add("finance-dashboard", has("finance:dashboard", "finance:reports", "finance:approvals"))
 	trips := has("grain-intake:trips")

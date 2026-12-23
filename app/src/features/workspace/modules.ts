@@ -33,6 +33,14 @@ export const APP_MODULES = [
     route: '/finance/cashier',
   },
   {
+    id: 'customer-settlement',
+    domain: 'finance',
+    title: '客户结算',
+    subtitle: '客户对账结算付款申请、审批与支付凭证',
+    iconName: 'ReceiptText',
+    route: '/customer-settlement',
+  },
+  {
     id: 'finance-invoice-scan',
     domain: 'finance',
     title: '扫码录票',
@@ -178,8 +186,9 @@ export function orderedModules(ids: readonly string[], allowed: AppModuleDefinit
 }
 
 const priorities: Record<string, ModuleId[]> = {
-  ADMIN: ['finance-approvals', 'finance-requests', 'grain-intake-store', 'weighbridge-records'],
+  ADMIN: ['customer-settlement', 'finance-approvals', 'finance-requests', 'grain-intake-store', 'weighbridge-records'],
   GM: [
+    'customer-settlement',
     'finance-approvals',
     'grain-settlement-confirm',
     'finance-dashboard',
@@ -188,12 +197,13 @@ const priorities: Record<string, ModuleId[]> = {
     'weighbridge-records',
   ],
   FINANCE: [
+    'customer-settlement',
     'grain-settlement-records',
     'grain-settlement-form',
     'grain-settlement',
     'finance-cashier',
   ],
-  CASHIER: ['finance-cashier'],
+  CASHIER: ['customer-settlement', 'finance-cashier'],
   GUARD: ['grain-intake-guard'],
   STORE: ['grain-intake-store'],
   LAB: ['grain-intake-lab'],

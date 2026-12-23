@@ -28,6 +28,7 @@ const businessPaths = [
   'business/wood-chips',
   'finance/accounts/[id]',
   'finance/accounts/index',
+  'customer-settlement',
   'finance/approvals',
   'finance/cashier',
   'finance/contracts/[id]',
