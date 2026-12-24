@@ -323,8 +323,21 @@ tasks:
     cmds:
       - go run ./cmd/api
 
+  outbound:api:fcc03:
+    desc: 启动酒糟过磅云端 API（:8100，对接 fcc-03 测试厂端 TEST01/WB01）
+    dir: server
+    env:
+      APP_ENV: dev
+      APP_HTTP__ADDRESS: ':8100'
+      WEIGHBRIDGE_API_URL: http://10.126.126.5/api
+      GRAIN_OUTBOUND_WEB_ENTRY_KEY: fc-web-local-entry
+      GRAIN_OUTBOUND_WEB_SITE_CODE: TEST01
+      GRAIN_OUTBOUND_WEB_SCALE_CODE: WB01
+    cmds:
+      - go run ./cmd/api
+
   outbound:dev:
-    desc: 启动酒糟过磅独立网页（默认 :8091，/api 代理到 :8101）
+    desc: 启动酒糟过磅独立网页（默认 :8091，/api 代理由 outbound-web/.env.local 指定）
     dir: outbound-web
     cmds:
       - pnpm dev
