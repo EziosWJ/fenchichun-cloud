@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Platform, View } from 'react-native';
 import { Button, Text } from '@/components/ui';
 import { KeyValueGroup, ProgressBar, type KeyValueItem } from '@/components/shared';
@@ -13,10 +13,13 @@ export function AboutUpdateSection() {
   const runtime = useUpdateStore((s) => s.runtime);
   const status = useUpdateStore((s) => s.status);
   const checkAndDownload = useUpdateStore((s) => s.checkAndDownload);
+  const refreshHotUpdate = useUpdateStore((s) => s.refreshHotUpdate);
   const applyUpdate = useUpdateStore((s) => s.applyUpdate);
   const downloadApkUpdate = useUpdateStore((s) => s.downloadApkUpdate);
   const installApkUpdate = useUpdateStore((s) => s.installApkUpdate);
   const openApkDownload = useUpdateStore((s) => s.openApkDownload);
+  const [hotRefreshing, setHotRefreshing] = useState(false);
+  const [hotNotice, setHotNotice] = useState<{ ok: boolean; message: string } | null>(null);
 
   const apkSize =
     status.phase === 'apk-available' ||
@@ -36,6 +39,17 @@ export function AboutUpdateSection() {
     void openApkDownload().then((ok) => {
       if (!ok) toast.error('无法打开下载链接');
     });
+  };
+
+  const handleRefreshHot = async () => {
+    if (hotRefreshing) return;
+    setHotRefreshing(true);
+    setHotNotice(null);
+    try {
+      setHotNotice(await refreshHotUpdate());
+    } finally {
+      setHotRefreshing(false);
+    }
   };
 
   const versionItems: KeyValueItem[] = [
@@ -136,50 +150,67 @@ export function AboutUpdateSection() {
         </Text>
       ) : null}
 
-      {status.phase === 'ready' ? (
-        <Button className="rounded-full" label="立即重启更新" onPress={() => void applyUpdate()} />
-      ) : status.phase === 'apk-ready' ? (
-        <Button className="rounded-full" label="立即安装" onPress={() => void installApkUpdate()} />
-      ) : status.phase === 'apk-available' ? (
-        <Button
-          className="rounded-full"
-          label="立即更新"
-          onPress={() => void downloadApkUpdate()}
-        />
-      ) : status.phase === 'apk-error' ? (
-        <View className="gap-2">
+      {!hotRefreshing ? (
+        status.phase === 'ready' ? (
+          <Button className="rounded-full" label="立即重启更新" onPress={() => void applyUpdate()} />
+        ) : status.phase === 'apk-ready' ? (
+          <Button className="rounded-full" label="立即安装" onPress={() => void installApkUpdate()} />
+        ) : status.phase === 'apk-available' ? (
           <Button
             className="rounded-full"
-            label="重试下载"
+            label="立即更新"
             onPress={() => void downloadApkUpdate()}
           />
+        ) : status.phase === 'apk-error' ? (
+          <View className="gap-2">
+            <Button
+              className="rounded-full"
+              label="重试下载"
+              onPress={() => void downloadApkUpdate()}
+            />
+            <Button
+              className="rounded-full"
+              label="用浏览器下载"
+              variant="tonal"
+              size="sm"
+              onPress={handleBrowserDownload}
+            />
+          </View>
+        ) : status.phase === 'apk-downloading' ? (
           <Button
             className="rounded-full"
-            label="用浏览器下载"
-            variant="tonal"
-            size="sm"
-            onPress={handleBrowserDownload}
+            label={`下载中 ${Math.round(status.progress * 100)}%`}
+            loading
           />
-        </View>
-      ) : status.phase === 'apk-downloading' ? (
-        <Button
-          className="rounded-full"
-          label={`下载中 ${Math.round(status.progress * 100)}%`}
-          loading
-        />
-      ) : status.phase === 'restarting' ? (
-        <Button className="rounded-full" label="正在重启…" loading />
-      ) : status.phase === 'checking' ? (
-        <Button className="rounded-full" label="检查中…" loading />
-      ) : status.phase === 'downloading' ? (
-        <Button className="rounded-full" label="下载中…" loading />
-      ) : status.phase !== 'unavailable' ? (
-        <Button
-          className="rounded-full"
-          label="检查更新"
-          disabled={isOffline || busy}
-          onPress={() => void checkAndDownload()}
-        />
+        ) : status.phase === 'restarting' ? (
+          <Button className="rounded-full" label="正在重启…" loading />
+        ) : status.phase === 'checking' ? (
+          <Button className="rounded-full" label="检查中…" loading />
+        ) : status.phase === 'downloading' ? (
+          <Button className="rounded-full" label="下载中…" loading />
+        ) : status.phase !== 'unavailable' ? (
+          <Button
+            className="rounded-full"
+            label="检查更新"
+            disabled={isOffline || busy}
+            onPress={() => void checkAndDownload()}
+          />
+        ) : null
+      ) : null}
+
+      <Button
+        className="rounded-full"
+        variant="secondary"
+        label={hotRefreshing ? '刷新中…' : '刷新热更'}
+        loading={hotRefreshing}
+        disabled={isOffline || hotRefreshing}
+        onPress={() => void handleRefreshHot()}
+      />
+
+      {hotNotice ? (
+        <Text variant="body-sm" tone={hotNotice.ok ? 'secondary' : 'danger'}>
+          {hotNotice.message}
+        </Text>
       ) : null}
     </View>
   );

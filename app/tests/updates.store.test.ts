@@ -438,4 +438,65 @@ describe('stores/updates', () => {
       message: '无法打开系统安装器，请确认已允许本应用安装未知应用',
     });
   });
+
+  it('refreshes hot update directly without checking APK and reloads', async () => {
+    const driver = makeDriver(
+      { isApkCheckEnabled: true },
+      {
+        checkOtaUpdate: vi.fn(async () => ({ hasUpdate: true })),
+        fetchOtaUpdate: vi.fn(async () => ({ downloaded: true, updateId: 'ota-hot-1' })),
+      },
+    );
+    useUpdateStore.getState()._resetForTest(driver);
+
+    const result = await useUpdateStore.getState().refreshHotUpdate();
+    expect(result).toEqual({ ok: true, message: '热更资源已更新，正在重新加载…' });
+    expect(driver.checkApkRelease).not.toHaveBeenCalled();
+    expect(driver.checkOtaUpdate).toHaveBeenCalledTimes(1);
+    expect(driver.fetchOtaUpdate).toHaveBeenCalledTimes(1);
+    expect(driver.reload).toHaveBeenCalledTimes(1);
+    expect(useUpdateStore.getState().status).toEqual({ phase: 'restarting' });
+  });
+
+  it('reloads with a latest message when OTA has no update', async () => {
+    const driver = makeDriver(
+      {},
+      {
+        checkOtaUpdate: vi.fn(async () => ({ hasUpdate: false })),
+      },
+    );
+    useUpdateStore.getState()._resetForTest(driver);
+
+    const result = await useUpdateStore.getState().refreshHotUpdate();
+    expect(result).toEqual({ ok: true, message: '热更资源已是最新，正在重新加载…' });
+    expect(driver.fetchOtaUpdate).not.toHaveBeenCalled();
+    expect(driver.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports unsupported hot refresh when OTA is disabled', async () => {
+    const driver = makeDriver({ isOtaEnabled: false });
+    useUpdateStore.getState()._resetForTest(driver);
+
+    const result = await useUpdateStore.getState().refreshHotUpdate();
+    expect(result).toEqual({ ok: false, message: '当前版本不支持刷新热更资源' });
+    expect(driver.checkOtaUpdate).not.toHaveBeenCalled();
+    expect(driver.reload).not.toHaveBeenCalled();
+  });
+
+  it('restores previous status and reports failure when hot refresh fails', async () => {
+    const driver = makeDriver(
+      {},
+      {
+        checkOtaUpdate: vi.fn(async () => {
+          throw new Error('offline');
+        }),
+      },
+    );
+    useUpdateStore.getState()._resetForTest(driver);
+
+    const result = await useUpdateStore.getState().refreshHotUpdate();
+    expect(result).toEqual({ ok: false, message: '刷新失败：offline' });
+    expect(useUpdateStore.getState().status).toEqual({ phase: 'idle' });
+    expect(loggerMock.warn).toHaveBeenCalledTimes(1);
+  });
 });

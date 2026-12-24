@@ -9,12 +9,18 @@ import {
   type UpdateStatus,
 } from '@/services/updates';
 
+export interface HotUpdateResult {
+  ok: boolean;
+  message: string;
+}
+
 export interface UpdateStoreState {
   runtime: RuntimeSnapshot;
   status: UpdateStatus;
   syncNativeSnapshot: (snapshot: NativeUpdateSnapshot) => void;
   checkApkSilently: (force?: boolean) => Promise<void>;
   checkAndDownload: () => Promise<void>;
+  refreshHotUpdate: () => Promise<HotUpdateResult>;
   applyUpdate: () => Promise<void>;
   downloadApkUpdate: () => Promise<void>;
   installApkUpdate: () => Promise<void>;
@@ -274,6 +280,57 @@ export const useUpdateStore = create<UpdateStoreState>((set, get) => ({
         context: { error: getErrorMessage(error) },
       });
       set({ status: { phase: 'error', message: toUserErrorMessage(error) } });
+    } finally {
+      manualCheckInFlight = false;
+    }
+  },
+
+  async refreshHotUpdate() {
+    const previousStatus = get().status;
+    const { runtime } = get();
+    if (!runtime.isOtaEnabled) {
+      return { ok: false, message: '当前版本不支持刷新热更资源' };
+    }
+    if (
+      manualCheckInFlight ||
+      previousStatus.phase === 'checking' ||
+      previousStatus.phase === 'downloading' ||
+      previousStatus.phase === 'restarting' ||
+      previousStatus.phase === 'apk-downloading' ||
+      previousStatus.phase === 'apk-ready'
+    ) {
+      return { ok: false, message: '正在处理更新，请稍候' };
+    }
+
+    manualCheckInFlight = true;
+    set({ status: { phase: 'checking' } });
+    try {
+      let message = '热更资源已是最新，正在重新加载…';
+      if (previousStatus.phase === 'ready') {
+        message = '热更资源已更新，正在重新加载…';
+      } else {
+        const checkResult = await activeDriver.checkOtaUpdate();
+        if (checkResult.hasUpdate) {
+          set({ status: { phase: 'downloading' } });
+          const fetched = await activeDriver.fetchOtaUpdate();
+          if (fetched.downloaded) {
+            logger.info('updates.ota', 'OTA update downloaded', {
+              context: { updateId: fetched.updateId },
+            });
+            message = '热更资源已更新，正在重新加载…';
+          }
+        }
+      }
+      set({ status: { phase: 'restarting' } });
+      await activeDriver.reload();
+      return { ok: true, message };
+    } catch (error) {
+      logger.warn('updates.ota', 'Hot update refresh failed', {
+        context: { error: getErrorMessage(error) },
+      });
+      set({ status: previousStatus });
+      const detail = getErrorMessage(error) || '请稍后重试';
+      return { ok: false, message: `刷新失败：${detail}` };
     } finally {
       manualCheckInFlight = false;
     }
