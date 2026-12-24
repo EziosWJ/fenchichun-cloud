@@ -721,6 +721,12 @@
                         "description": "inbound/outbound；为空或 ALL 查询全部方向",
                         "name": "direction",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "单号/车牌/客户/物料/厂区关键词",
+                        "name": "keyword",
+                        "in": "query"
                     }
                 ],
                 "responses": {}

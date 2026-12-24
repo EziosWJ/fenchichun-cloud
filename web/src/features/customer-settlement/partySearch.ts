@@ -21,7 +21,9 @@ export function buildCSPartySearchOption(party: CSPartyLike): CSPartySearchOptio
   const syllables = pinyin(name, { toneType: 'none', type: 'array' });
   const fullPinyin = syllables.join('');
   const initials = syllables.map((syllable) => syllable[0] ?? '').join('');
-  const label = `${name}（${party.code}）`;
+  const code = (party.code ?? '').trim();
+  const showCode = code.length > 0 && code.length <= 20 && !code.startsWith('T-P-');
+  const label = showCode ? `${name}（${code}）` : name;
   return {
     label,
     value: party.code,

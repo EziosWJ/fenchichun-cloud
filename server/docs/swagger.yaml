@@ -4397,6 +4397,10 @@ paths:
         in: query
         name: direction
         type: string
+      - description: 单号/车牌/客户/物料/厂区关键词
+        in: query
+        name: keyword
+        type: string
       responses: {}
       security:
       - BearerAuth: []

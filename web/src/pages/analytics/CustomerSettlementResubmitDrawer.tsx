@@ -5,6 +5,7 @@ import {
   Card,
   DatePicker,
   Drawer,
+  Input,
   InputNumber,
   Space,
   Table,
@@ -23,6 +24,8 @@ import {
   type CSRequestItem,
   type CSTicket,
 } from '../../features/customer-settlement/api';
+import { useDebouncedValue } from '../../features/customer-settlement/useDebouncedValue';
+import { LocalPagedTable } from './LocalPagedTable';
 import styles from './CustomerSettlementPage.module.css';
 
 const { RangePicker } = DatePicker;
@@ -90,6 +93,8 @@ export function CustomerSettlementResubmitDrawer({
   const [dateRange, setDateRange] = useState<[Dayjs, Dayjs]>(initialDateRange);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [keywordInput, setKeywordInput] = useState('');
+  const keyword = useDebouncedValue(keywordInput.trim(), 250);
   const [selectedIds, setSelectedIds] = useState<number[]>(() => items.map((item) => item.ticketId));
   const [pickedTickets, setPickedTickets] = useState<Record<number, CSTicket>>(() => {
     const next: Record<number, CSTicket> = {};
@@ -106,7 +111,7 @@ export function CustomerSettlementResubmitDrawer({
   const from = dateRange[0].format('YYYY-MM-DD');
   const to = dateRange[1].format('YYYY-MM-DD');
   const ticketsQuery = useQuery({
-    queryKey: ['cs-resubmit-tickets', request.id, from, to, page, pageSize],
+    queryKey: ['cs-resubmit-tickets', request.id, from, to, keyword, page, pageSize],
     queryFn: () =>
       csTickets({
         partyCode: request.partyCode,
@@ -114,6 +119,7 @@ export function CustomerSettlementResubmitDrawer({
         status: 'ALL',
         from,
         to,
+        keyword: keyword || undefined,
         page,
         pageSize,
         sort: 'desc',
@@ -266,22 +272,23 @@ export function CustomerSettlementResubmitDrawer({
   ];
 
   const availableColumns: ColumnsType<CSTicket> = [
-    { title: '日期', dataIndex: 'businessDate', key: 'businessDate', width: 96 },
-    { title: '过磅单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 156, ellipsis: true },
+    { title: '日期', dataIndex: 'businessDate', key: 'businessDate', width: 88 },
+    { title: '过磅单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 142, ellipsis: true },
     {
       title: '物料',
       key: 'material',
-      width: 156,
+      width: 120,
       ellipsis: true,
       render: (_, row) => `${row.materialName}${row.materialSpec ? ` / ${row.materialSpec}` : ''}`,
     },
-    { title: '厂区', dataIndex: 'siteName', key: 'siteName', width: 128, ellipsis: true },
-    { title: '车牌', dataIndex: 'plate', key: 'plate', width: 100 },
-    { title: '结算重量(吨)', key: 'weight', align: 'right', width: 118, render: (_, row) => weightText(row.weightMilliTonne) },
+    { title: '厂区', dataIndex: 'siteName', key: 'siteName', width: 100, ellipsis: true },
+    { title: '车牌', dataIndex: 'plate', key: 'plate', width: 84, ellipsis: true },
+    { title: '结算重量(吨)', key: 'weight', align: 'right', width: 100, render: (_, row) => weightText(row.weightMilliTonne) },
     {
       title: '状态',
       key: 'settled',
-      width: 140,
+      width: 116,
+      ellipsis: true,
       render: (_, row) => {
         if (selectedIds.includes(row.id)) return <Tag color="blue">本申请已选</Tag>;
         if (!row.settled) return <Tag color="success">未结算</Tag>;
@@ -319,6 +326,20 @@ export function CustomerSettlementResubmitDrawer({
                 setDateRange([values[0], values[1]]);
                 setPage(1);
               }
+            }}
+          />
+          <Input.Search
+            allowClear
+            placeholder="单号 / 车牌 / 物料 / 厂区"
+            style={{ width: 230 }}
+            value={keywordInput}
+            onChange={(event) => {
+              setKeywordInput(event.target.value);
+              setPage(1);
+            }}
+            onSearch={(value) => {
+              setKeywordInput(value);
+              setPage(1);
             }}
           />
           <Tag color="blue">已选 {selectedTickets.length} 笔</Tag>
@@ -364,6 +385,7 @@ export function CustomerSettlementResubmitDrawer({
             total: ticketsQuery.data?.total ?? 0,
             showSizeChanger: true,
             pageSizeOptions: ['10', '20', '50', '100'],
+            showTotal: (total) => `共 ${total} 条`,
             onChange: (nextPage, nextSize) => {
               const normalizedSize = Number(nextSize);
               if (normalizedSize !== pageSize) {
@@ -379,11 +401,9 @@ export function CustomerSettlementResubmitDrawer({
           {selectedTickets.length === 0 ? (
             <Typography.Text type="secondary">请选择过磅单</Typography.Text>
           ) : (
-            <Table
-              className={styles.nowrapTable}
+            <LocalPagedTable<CSTicket>
+              resetKey={`resubmit-selected-${request.id}`}
               rowKey="id"
-              size="small"
-              pagination={false}
               dataSource={selectedTickets}
               columns={selectedColumns}
               scroll={{ x: 800 }}

@@ -273,6 +273,14 @@ func (r *Repository) CSTickets(ctx context.Context, q CSTicketQuery) (CSTicketPa
 	if q.MaterialCode != "" {
 		base = base.Where("t.material_code = ?", q.MaterialCode)
 	}
+	if keyword := strings.TrimSpace(q.Keyword); keyword != "" {
+		term := "%" + keyword + "%"
+		base = base.Where(
+			"(t.ticket_no ILIKE ? OR t.plate ILIKE ? OR "+reportingPartyCode+" ILIKE ? OR "+reportingPartyName+
+				" ILIKE ? OR COALESCE(s.name, '') ILIKE ? OR t.material_code ILIKE ? OR COALESCE(t.snapshot::jsonb ->> 'materialName', '') ILIKE ? OR COALESCE(t.snapshot::jsonb ->> 'materialSpec', '') ILIKE ?)",
+			term, term, term, term, term, term, term, term,
+		)
+	}
 	if q.From != "" {
 		base = base.Where("("+statementBusinessTime+" AT TIME ZONE 'Asia/Shanghai')::date >= ?::date", q.From)
 	}

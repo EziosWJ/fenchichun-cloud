@@ -3,7 +3,7 @@ import { Image, Modal, Platform, Pressable, ScrollView, View } from 'react-nativ
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, ChevronUp, RefreshCw } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp, RefreshCw, Search } from 'lucide-react-native';
 import { buildApiPrefixUrl } from '@/config/env';
 import { useThemeColors } from '@/design-system';
 import { Button, Card, Input, SegmentedControl, type SegmentedOption, Text } from '@/components/ui';
@@ -54,9 +54,17 @@ type StatusTab = 'ALL' | CSRequestStatus;
 
 const TAB_OPTIONS: SegmentedOption<StatusTab>[] = [
   { value: 'ALL', label: '全部' },
-  { value: 'PENDING', label: '待审核' },
-  { value: 'APPROVED', label: '待支付' },
-  { value: 'PAID', label: '已支付' },
+  { value: 'PENDING', label: '待审' },
+  { value: 'APPROVED', label: '待付' },
+  { value: 'PAID', label: '已付' },
+  { value: 'REJECTED', label: '驳回' },
+  { value: 'WITHDRAWN', label: '撤销' },
+];
+
+const PAGE_SIZE_OPTIONS: SegmentedOption<string>[] = [
+  { value: '10', label: '10' },
+  { value: '20', label: '20' },
+  { value: '50', label: '50' },
 ];
 
 const PAYMENT_METHOD_OPTIONS: SegmentedOption<string>[] = [
@@ -64,6 +72,56 @@ const PAYMENT_METHOD_OPTIONS: SegmentedOption<string>[] = [
   { value: '现金', label: '现金' },
   { value: '其他', label: '其他' },
 ];
+
+function useDebouncedValue<T>(value: T, delay = 250): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(timer);
+  }, [delay, value]);
+  return debounced;
+}
+
+function MiniPager({
+  page,
+  total,
+  pageSize,
+  onPageChange,
+  disabled = false,
+}: {
+  page: number;
+  total: number;
+  pageSize: number;
+  onPageChange: (page: number) => void;
+  disabled?: boolean;
+}) {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  if (total <= pageSize) return null;
+  const currentPage = Math.min(page, totalPages);
+  return (
+    <View className="flex-row items-center justify-between gap-2">
+      <Button
+        label="上一页"
+        variant="secondary"
+        size="sm"
+        disabled={disabled || currentPage <= 1}
+        onPress={() => onPageChange(Math.max(1, currentPage - 1))}
+        className="flex-1"
+      />
+      <Text variant="caption" tone="secondary" tabular>
+        第 {currentPage} / {totalPages} 页
+      </Text>
+      <Button
+        label="下一页"
+        variant="secondary"
+        size="sm"
+        disabled={disabled || currentPage >= totalPages}
+        onPress={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+        className="flex-1"
+      />
+    </View>
+  );
+}
 
 function weightText(milliTonne: number): string {
   return `${(milliTonne / 1000).toFixed(3)} 吨`;
@@ -172,6 +230,9 @@ export default function CustomerSettlementScreen() {
   const can = (code: string) => permissions.includes(code);
   const [statusTab, setStatusTab] = useState<StatusTab>('ALL');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [keywordInput, setKeywordInput] = useState('');
+  const keyword = useDebouncedValue(keywordInput.trim(), 250);
   const effectiveParam = requestIdParam ?? null;
   const paramIdValue = Number(effectiveParam);
   const paramId = effectiveParam && Number.isSafeInteger(paramIdValue) && paramIdValue > 0 ? paramIdValue : null;
@@ -192,10 +253,17 @@ export default function CustomerSettlementScreen() {
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [showItems, setShowItems] = useState(false);
   const [showEvents, setShowEvents] = useState(false);
+  const [itemPage, setItemPage] = useState(1);
+  const [eventPage, setEventPage] = useState(1);
   const [remoteVoucherUris, setRemoteVoucherUris] = useState<Record<number, string>>({});
   const [editOpen, setEditOpen] = useState(false);
   const [editPage, setEditPage] = useState(1);
+  const [editPageSize, setEditPageSize] = useState(10);
+  const [editKeywordInput, setEditKeywordInput] = useState('');
+  const [editKeyword, setEditKeyword] = useState('');
   const [editSelected, setEditSelected] = useState<number[]>([]);
+  const [editSelectedExpanded, setEditSelectedExpanded] = useState(false);
+  const [editSelectedPage, setEditSelectedPage] = useState(1);
   const [editTickets, setEditTickets] = useState<Record<number, CSTicket>>({});
   const [editPriceCents, setEditPriceCents] = useState<Record<string, number>>({});
   const [editPriceInputs, setEditPriceInputs] = useState<Record<string, string>>({});
@@ -203,9 +271,14 @@ export default function CustomerSettlementScreen() {
   const editSubmittingRef = useRef(false);
 
   const listQuery = useQuery({
-    queryKey: ['app-cs-requests', statusTab, page],
+    queryKey: ['app-cs-requests', statusTab, keyword, page, pageSize],
     queryFn: () =>
-      csRequests({ page, pageSize: 20, status: statusTab === 'ALL' ? undefined : statusTab }),
+      csRequests({
+        page,
+        pageSize,
+        status: statusTab === 'ALL' ? undefined : statusTab,
+        keyword: keyword || undefined,
+      }),
   });
   const detailQuery = useQuery({
     queryKey: ['app-cs-request', activeId],
@@ -214,22 +287,32 @@ export default function CustomerSettlementScreen() {
   });
   const detail = detailQuery.data;
   const editListQuery = useQuery({
-    queryKey: ['app-cs-edit-tickets', detail?.id, editPage],
+    queryKey: ['app-cs-edit-tickets', detail?.id, editPage, editPageSize, editKeyword],
     queryFn: () =>
       csTickets({
         partyCode: detail!.partyCode,
         direction: detail!.direction,
         status: 'ALL',
+        keyword: editKeyword || undefined,
         page: editPage,
-        pageSize: 50,
+        pageSize: editPageSize,
         sort: 'desc',
       }),
     enabled: editOpen && detail != null,
     retry: false,
   });
   const records = useMemo(() => listQuery.data?.records ?? [], [listQuery.data]);
+  const listTotal = listQuery.data?.total ?? 0;
+  const editTotal = editListQuery.data?.total ?? 0;
+
+  useEffect(() => {
+    if (!editOpen) return;
+    const timer = setTimeout(() => setEditKeyword(editKeywordInput.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [editKeywordInput, editOpen]);
 
   const refresh = async () => {
+    setPage(1);
     await qc.invalidateQueries({ queryKey: ['app-cs-requests'] });
     await qc.invalidateQueries({ queryKey: ['app-cs-request'] });
     await qc.invalidateQueries({ queryKey: ['workspace'] });
@@ -245,6 +328,8 @@ export default function CustomerSettlementScreen() {
     setPreviewIndex(null);
     setShowItems(false);
     setShowEvents(false);
+    setItemPage(1);
+    setEventPage(1);
     setEditOpen(false);
   };
 
@@ -256,6 +341,8 @@ export default function CustomerSettlementScreen() {
     setPreviewIndex(null);
     setShowItems(false);
     setShowEvents(false);
+    setItemPage(1);
+    setEventPage(1);
     setEditOpen(false);
     setSelectedId(item.id);
   };
@@ -445,9 +532,14 @@ export default function CustomerSettlementScreen() {
     }
     setEditTickets(tickets);
     setEditSelected((detail.items ?? []).map((item) => item.ticketId));
+    setEditSelectedExpanded(false);
+    setEditSelectedPage(1);
     setEditPriceCents(prices);
     setEditPriceInputs({});
     setEditPage(1);
+    setEditPageSize(10);
+    setEditKeywordInput('');
+    setEditKeyword('');
     setEditOpen(true);
   };
 
@@ -517,6 +609,20 @@ export default function CustomerSettlementScreen() {
     const cents = editPriceCents[key] ?? inputPriceCents(key) ?? 0;
     return sum + lineAmountCents(ticket.weightMilliTonne, cents);
   }, 0);
+  const editSelectedTotalPages = Math.max(1, Math.ceil(editSelectedTickets.length / 10));
+  const editSelectedPageSafe = Math.min(editSelectedPage, editSelectedTotalPages);
+  const editSelectedVisible = editSelectedTickets.slice(
+    (editSelectedPageSafe - 1) * 10,
+    editSelectedPageSafe * 10,
+  );
+  const detailItems = detail?.items ?? [];
+  const detailEvents = detail?.events ?? [];
+  const itemTotalPages = Math.max(1, Math.ceil(detailItems.length / 10));
+  const itemPageSafe = Math.min(itemPage, itemTotalPages);
+  const visibleItems = detailItems.slice((itemPageSafe - 1) * 10, itemPageSafe * 10);
+  const eventTotalPages = Math.max(1, Math.ceil(detailEvents.length / 10));
+  const eventPageSafe = Math.min(eventPage, eventTotalPages);
+  const visibleEvents = detailEvents.slice((eventPageSafe - 1) * 10, eventPageSafe * 10);
 
   const submitEdit = async () => {
     if (editSubmittingRef.current) return;
@@ -607,14 +713,27 @@ export default function CustomerSettlementScreen() {
       />
 
       <SegmentedControl
-        className="mb-4"
+        className="mb-3"
         size="sm"
         options={TAB_OPTIONS}
         value={statusTab}
         onChange={(next) => {
           setStatusTab(next);
           setPage(1);
+          closeDetail();
         }}
+      />
+      <Input
+        containerClassName="mb-3"
+        value={keywordInput}
+        onChangeText={(value) => {
+          setKeywordInput(value);
+          setPage(1);
+          if (activeId != null) closeDetail();
+        }}
+        placeholder="搜索申请单号或客户"
+        leftSlot={<Search size={16} color={colors.foregroundTertiary} />}
+        clearable
       />
 
       {detail ? (
@@ -647,10 +766,12 @@ export default function CustomerSettlementScreen() {
           {activeActions}
           {detail.status === 'APPROVED' && can('customer-settlement:cashier') ? (
             <View className="gap-2 rounded-xl border border-border p-3">
-              <Text variant="body-sm" className="font-medium">支付凭证（最多 5 张，PNG/JPG）</Text>
-              <Text variant="caption" tone="secondary">
-                已上传 {voucherDrafts.length}/5 张{uploading ? ' · 正在上传' : ''}
-              </Text>
+              <View className="flex-row items-center justify-between gap-2">
+                <Text variant="body-sm" className="font-medium">支付凭证</Text>
+                <Text variant="caption" tone="secondary">
+                  {voucherDrafts.length}/5 · PNG/JPG{uploading ? ' · 上传中' : ''}
+                </Text>
+              </View>
               <Text variant="caption" tone="secondary">付款方式</Text>
               <SegmentedControl
                 size="sm"
@@ -689,7 +810,8 @@ export default function CustomerSettlementScreen() {
           {voucherPreviewItems.length > 0 ? (
             <View className="gap-2">
               <Text variant="body-sm" className="font-medium">
-                支付凭证（{voucherPreviewItems.length} 张）
+                {detail.status === 'APPROVED' && voucherDrafts.length > 0 ? '已选凭证' : '支付凭证'}
+                {voucherPreviewItems.length > 0 ? `（${voucherPreviewItems.length} 张）` : ''}
               </Text>
               <View className="flex-row flex-wrap gap-2">
                 {voucherPreviewItems.map((item, index) => (
@@ -743,7 +865,7 @@ export default function CustomerSettlementScreen() {
             </Pressable>
           </View>
           {showItems
-            ? detail.items?.map((item) => (
+            ? visibleItems.map((item) => (
                 <View key={item.id} className="rounded-xl bg-surface-secondary px-3 py-2">
                   <View className="flex-row items-center justify-between gap-2">
                     <Text variant="caption" className="font-medium">{item.ticketNo}</Text>
@@ -758,8 +880,16 @@ export default function CustomerSettlementScreen() {
                 </View>
               ))
             : null}
+          {showItems ? (
+            <MiniPager
+              page={itemPageSafe}
+              total={detailItems.length}
+              pageSize={10}
+              onPageChange={setItemPage}
+            />
+          ) : null}
           {showEvents
-            ? (detail.events ?? []).map((event) => {
+            ? visibleEvents.map((event) => {
                 const meta = EVENT_META[event.action] ?? {
                   label: event.action,
                   pill: 'bg-surface-secondary',
@@ -785,6 +915,14 @@ export default function CustomerSettlementScreen() {
                 );
               })
             : null}
+          {showEvents ? (
+            <MiniPager
+              page={eventPageSafe}
+              total={detailEvents.length}
+              pageSize={10}
+              onPageChange={setEventPage}
+            />
+          ) : null}
         </Card>
       ) : null}
 
@@ -792,48 +930,70 @@ export default function CustomerSettlementScreen() {
         <LoadingState message="正在读取结算申请…" />
       ) : listQuery.isError ? (
         <ErrorState message="读取客户结算申请失败" onRetry={() => void listQuery.refetch()} />
-      ) : records.length === 0 ? (
-        <EmptyState title="暂无付款申请" />
       ) : (
         <View className="gap-3">
-          {records.map((item) => (
-            <Pressable
-              key={item.id}
-              onPress={() => openDetail(item)}
-              accessibilityRole="button"
-              accessibilityLabel={`付款申请 ${item.requestNo}`}
-              className={`rounded-2xl border border-border bg-surface p-4 active:bg-surface-secondary ${
-                activeId === item.id ? 'border-brand' : ''
-              }`}
-            >
-              <View className="flex-row items-center justify-between gap-2">
-                <Text variant="body-sm" className="flex-1 font-medium">{item.requestNo}</Text>
-                <View className="flex-row items-center gap-1">
-                  <Text variant="caption" className={STATUS_META[item.status]?.className}>
-                    {STATUS_META[item.status]?.label ?? item.status}
+          {listTotal > 0 ? (
+            <View className="flex-row items-center justify-between gap-2">
+              <Text variant="caption" tone="secondary" tabular>共 {listTotal} 条</Text>
+              {listTotal > 10 ? (
+                <SegmentedControl
+                  className="w-36"
+                  size="sm"
+                  options={PAGE_SIZE_OPTIONS}
+                  value={String(pageSize)}
+                  onChange={(next) => {
+                    setPageSize(Number(next));
+                    setPage(1);
+                    if (activeId != null) closeDetail();
+                  }}
+                />
+              ) : null}
+            </View>
+          ) : null}
+          {records.length === 0 ? (
+            <EmptyState title={keyword || statusTab !== 'ALL' ? '未找到匹配的付款申请' : '暂无付款申请'} />
+          ) : (
+            <>
+              {records.map((item) => (
+                <Pressable
+                  key={item.id}
+                  onPress={() => openDetail(item)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`付款申请 ${item.requestNo}`}
+                  className={`rounded-2xl border border-border bg-surface p-4 active:bg-surface-secondary ${
+                    activeId === item.id ? 'border-brand' : ''
+                  }`}
+                >
+                  <View className="flex-row items-center justify-between gap-2">
+                    <Text variant="body-sm" className="flex-1 font-medium">{item.requestNo}</Text>
+                    <View className="flex-row items-center gap-1">
+                      <Text variant="caption" className={STATUS_META[item.status]?.className}>
+                        {STATUS_META[item.status]?.label ?? item.status}
+                      </Text>
+                      <ChevronRight size={14} color={colors.foregroundTertiary} />
+                    </View>
+                  </View>
+                  <Text variant="body-strong" className="mt-1 font-semibold">{item.partyName}</Text>
+                  <Text variant="caption" tone="secondary" className="mt-1">
+                    {item.direction === 'inbound' ? '入厂' : '出厂'} · {item.totalCount} 笔 · {weightText(item.totalWeightMilliTonne)} · {fmtMoney(item.totalAmount)} 元
                   </Text>
-                  <ChevronRight size={14} color={colors.foregroundTertiary} />
-                </View>
-              </View>
-              <Text variant="body-strong" className="mt-1 font-semibold">{item.partyName}</Text>
-              <Text variant="caption" tone="secondary" className="mt-1">
-                {item.direction === 'inbound' ? '入厂' : '出厂'} · {item.totalCount} 笔 · {weightText(item.totalWeightMilliTonne)} · {fmtMoney(item.totalAmount)} 元
-              </Text>
-              <Text variant="caption" tone="tertiary" className="mt-1">
-                {item.createdByName} · {fmtDateTime(item.createdAt)}
-              </Text>
-            </Pressable>
-          ))}
-          <View className="flex-row justify-between gap-3">
-            <Button label="上一页" variant="secondary" disabled={page <= 1} onPress={() => setPage((p) => Math.max(1, p - 1))} className="flex-1" />
-            <Button
-              label="下一页"
-              variant="secondary"
-              disabled={page * 20 >= (listQuery.data?.total ?? 0)}
-              onPress={() => setPage((p) => p + 1)}
-              className="flex-1"
-            />
-          </View>
+                  <Text variant="caption" tone="tertiary" className="mt-1">
+                    {item.createdByName} · {fmtDateTime(item.createdAt)}
+                  </Text>
+                </Pressable>
+              ))}
+              <MiniPager
+                page={page}
+                total={listTotal}
+                pageSize={pageSize}
+                onPageChange={(next) => {
+                  setPage(next);
+                  if (activeId != null) closeDetail();
+                }}
+                disabled={listQuery.isFetching}
+              />
+            </>
+          )}
         </View>
       )}
 
@@ -899,29 +1059,54 @@ export default function CustomerSettlementScreen() {
             <Text variant="caption" tone="secondary">
               已选 {editSelectedTickets.length} 笔 · 结算重量 {weightText(editTotalWeight)} · 金额 {amountText(editTotalAmountCents)} 元
             </Text>
-            {editSelectedTickets.map((ticket) => (
-              <View
-                key={ticket.id}
-                className="flex-row items-center justify-between gap-2 rounded-xl bg-surface-secondary px-3 py-2"
-              >
-                <View className="flex-1">
-                  <Text variant="caption" className="font-medium">
-                    {ticket.ticketNo} · {ticket.businessDate}
-                  </Text>
-                  <Text variant="caption" tone="secondary">
-                    {ticket.materialName} · {weightText(ticket.weightMilliTonne)}
-                  </Text>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`移除 ${ticket.ticketNo}`}
-                  onPress={() => void toggleEditTicket(ticket)}
-                  className="min-h-[40px] min-w-[52px] items-center justify-center"
-                >
-                  <Text variant="caption" tone="danger">移除</Text>
-                </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={editSelectedExpanded ? '收起已选明细' : '展开已选明细'}
+              onPress={() => setEditSelectedExpanded((prev) => !prev)}
+              className="flex-row items-center justify-between rounded-xl border border-border px-3 py-2 active:bg-surface-secondary"
+            >
+              <Text variant="caption" className="font-medium">
+                已选明细 {editSelectedTickets.length} 笔
+              </Text>
+              {editSelectedExpanded ? (
+                <ChevronUp size={16} color={colors.foregroundSecondary} />
+              ) : (
+                <ChevronDown size={16} color={colors.foregroundSecondary} />
+              )}
+            </Pressable>
+            {editSelectedExpanded ? (
+              <View className="gap-2">
+                {editSelectedVisible.map((ticket) => (
+                  <View
+                    key={ticket.id}
+                    className="flex-row items-center justify-between gap-2 rounded-xl bg-surface-secondary px-3 py-2"
+                  >
+                    <View className="flex-1">
+                      <Text variant="caption" className="font-medium">
+                        {ticket.ticketNo} · {ticket.businessDate}
+                      </Text>
+                      <Text variant="caption" tone="secondary">
+                        {ticket.materialName} · {weightText(ticket.weightMilliTonne)}
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`移除 ${ticket.ticketNo}`}
+                      onPress={() => void toggleEditTicket(ticket)}
+                      className="min-h-[40px] min-w-[52px] items-center justify-center"
+                    >
+                      <Text variant="caption" tone="danger">移除</Text>
+                    </Pressable>
+                  </View>
+                ))}
+                <MiniPager
+                  page={editSelectedPageSafe}
+                  total={editSelectedTickets.length}
+                  pageSize={10}
+                  onPageChange={setEditSelectedPage}
+                />
               </View>
-            ))}
+            ) : null}
             {editGroups.map((group) => {
               if (group.key in editPriceCents) {
                 return (
@@ -947,66 +1132,83 @@ export default function CustomerSettlementScreen() {
               );
             })}
             <Text variant="body-sm" className="mt-2 font-medium">可添加的过磅单</Text>
+            <Input
+              value={editKeywordInput}
+              onChangeText={(value) => {
+                setEditKeywordInput(value);
+                setEditPage(1);
+              }}
+              placeholder="搜索单号 / 物料 / 车牌"
+              leftSlot={<Search size={16} color={colors.foregroundTertiary} />}
+              clearable
+            />
             {editListQuery.isLoading ? (
               <Text variant="caption" tone="secondary">正在读取过磅单…</Text>
             ) : editListQuery.isError ? (
               <Button label="重新加载过磅单" variant="secondary" onPress={() => void editListQuery.refetch()} />
             ) : (editListQuery.data?.records ?? []).length === 0 ? (
-              <Text variant="caption" tone="secondary">当前客户暂无过磅单</Text>
-            ) : (
-              (editListQuery.data?.records ?? []).map((ticket) => {
-                const selected = editSelected.includes(ticket.id);
-                const blocked = ticket.settled && ticket.settledRequestId !== detail?.id;
-                return (
-                  <Pressable
-                    key={ticket.id}
-                    disabled={blocked}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${selected ? '取消选择' : '选择'}过磅单 ${ticket.ticketNo}`}
-                    onPress={() => void toggleEditTicket(ticket)}
-                    className={`gap-1 rounded-xl border px-3 py-2 active:bg-surface-secondary ${
-                      selected ? 'border-brand bg-brand-subtle' : 'border-border bg-surface'
-                    } ${blocked ? 'opacity-40' : ''}`}
-                  >
-                    <View className="flex-row items-center justify-between gap-2">
-                      <Text variant="caption" className="font-medium">{ticket.ticketNo}</Text>
-                      <Text variant="caption" tone="secondary">{ticket.businessDate}</Text>
-                    </View>
-                    <View className="flex-row items-center justify-between gap-2">
-                      <Text variant="caption" tone="secondary" className="flex-1">
-                        {ticket.materialName} · {ticket.plate || '-'} · {weightText(ticket.weightMilliTonne)}
-                      </Text>
-                      <Text variant="caption" tone={selected ? 'brand' : undefined}>
-                        {selected
-                          ? '已选'
-                          : blocked
-                            ? `已结算 ${ticket.settledRequestNo ?? ''}`
-                            : '未结算'}
-                      </Text>
-                    </View>
-                  </Pressable>
-                );
-              })
-            )}
-            <View className="flex-row items-center justify-between gap-2">
-              <Button
-                label="上一页"
-                variant="secondary"
-                disabled={editPage <= 1 || editListQuery.isFetching}
-                onPress={() => setEditPage((p) => Math.max(1, p - 1))}
-                className="flex-1"
-              />
               <Text variant="caption" tone="secondary">
-                第 {editPage} 页
+                {editKeyword || editKeywordInput.trim() ? '未找到匹配的过磅单' : '当前客户暂无过磅单'}
               </Text>
-              <Button
-                label="下一页"
-                variant="secondary"
-                disabled={editPage * 50 >= (editListQuery.data?.total ?? 0) || editListQuery.isFetching}
-                onPress={() => setEditPage((p) => p + 1)}
-                className="flex-1"
-              />
-            </View>
+            ) : (
+              <>
+                {(editListQuery.data?.records ?? []).map((ticket) => {
+                  const selected = editSelected.includes(ticket.id);
+                  const blocked = ticket.settled && ticket.settledRequestId !== detail?.id;
+                  return (
+                    <Pressable
+                      key={ticket.id}
+                      disabled={blocked}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${selected ? '取消选择' : '选择'}过磅单 ${ticket.ticketNo}`}
+                      onPress={() => void toggleEditTicket(ticket)}
+                      className={`gap-1 rounded-xl border px-3 py-2 active:bg-surface-secondary ${
+                        selected ? 'border-brand bg-brand-subtle' : 'border-border bg-surface'
+                      } ${blocked ? 'opacity-40' : ''}`}
+                    >
+                      <View className="flex-row items-center justify-between gap-2">
+                        <Text variant="caption" className="font-medium">{ticket.ticketNo}</Text>
+                        <Text variant="caption" tone="secondary">{ticket.businessDate}</Text>
+                      </View>
+                      <View className="flex-row items-center justify-between gap-2">
+                        <Text variant="caption" tone="secondary" className="flex-1">
+                          {ticket.materialName} · {ticket.plate || '-'} · {weightText(ticket.weightMilliTonne)}
+                        </Text>
+                        <Text variant="caption" tone={selected ? 'brand' : undefined}>
+                          {selected
+                            ? '已选'
+                            : blocked
+                              ? `已结算 ${ticket.settledRequestNo ?? ''}`
+                              : '未结算'}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+                <View className="flex-row items-center justify-between gap-2">
+                  <Text variant="caption" tone="secondary" tabular>共 {editTotal} 条</Text>
+                  {editTotal > 10 ? (
+                    <SegmentedControl
+                      className="w-36"
+                      size="sm"
+                      options={PAGE_SIZE_OPTIONS}
+                      value={String(editPageSize)}
+                      onChange={(next) => {
+                        setEditPageSize(Number(next));
+                        setEditPage(1);
+                      }}
+                    />
+                  ) : null}
+                </View>
+                <MiniPager
+                  page={editPage}
+                  total={editTotal}
+                  pageSize={editPageSize}
+                  onPageChange={setEditPage}
+                  disabled={editListQuery.isFetching}
+                />
+              </>
+            )}
           </ScrollView>
           <View className="flex-row gap-2 border-t border-border p-4">
             <Button

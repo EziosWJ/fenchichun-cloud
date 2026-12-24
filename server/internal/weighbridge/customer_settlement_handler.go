@@ -140,13 +140,14 @@ func (h *Handler) csUpdatePrice(c *gin.Context) {
 // @Security BearerAuth
 // @Param partyCode query string false "客户编码；为空或 ALL 查询全部客户"
 // @Param direction query string false "inbound/outbound；为空或 ALL 查询全部方向"
+// @Param keyword query string false "单号/车牌/客户/物料/厂区关键词"
 // @Router /api/v1/customer-settlement/tickets [get]
 func (h *Handler) csTickets(c *gin.Context) {
 	page, pageSize := csPageParams(c)
 	value, err := h.service.CSTickets(c.Request.Context(), CSTicketQuery{
 		PartyCode: strings.TrimSpace(c.Query("partyCode")), Direction: strings.TrimSpace(c.Query("direction")),
 		Status: strings.TrimSpace(c.Query("status")), From: strings.TrimSpace(c.Query("from")), To: strings.TrimSpace(c.Query("to")),
-		MaterialCode: strings.TrimSpace(c.Query("materialCode")), Sort: strings.TrimSpace(c.Query("sort")),
+		MaterialCode: strings.TrimSpace(c.Query("materialCode")), Keyword: strings.TrimSpace(c.Query("keyword")), Sort: strings.TrimSpace(c.Query("sort")),
 		Page: page, PageSize: pageSize,
 	})
 	csResult(c, value, err)

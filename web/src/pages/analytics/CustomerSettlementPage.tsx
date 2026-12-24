@@ -41,11 +41,13 @@ import {
   csTickets,
   csUpdatePrice,
   csWithdraw,
+  type CSDatePriceRankingRow,
   type CSDirection,
   type CSLedgerRow,
   type CSPrice,
   type CSRankingRow,
   type CSRequest,
+  type CSRequestItem,
   type CSRequestStatus,
   type CSTicket,
 } from '../../features/customer-settlement/api';
@@ -55,7 +57,9 @@ import {
   filterCSPartyOption,
 } from '../../features/customer-settlement/partySearch';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { useDebouncedValue } from '../../features/customer-settlement/useDebouncedValue';
 import { CustomerSettlementResubmitDrawer } from './CustomerSettlementResubmitDrawer';
+import { LocalPagedTable } from './LocalPagedTable';
 import styles from './CustomerSettlementPage.module.css';
 
 const { RangePicker } = DatePicker;
@@ -146,7 +150,10 @@ export default function CustomerSettlementPage() {
   ]);
   const [ticketPage, setTicketPage] = useState(1);
   const [ticketPageSize, setTicketPageSize] = useState(10);
+  const [ticketKeywordInput, setTicketKeywordInput] = useState('');
+  const ticketKeyword = useDebouncedValue(ticketKeywordInput.trim(), 250);
   const [selectedTicketIds, setSelectedTicketIds] = useState<number[]>([]);
+  const [pickedTickets, setPickedTickets] = useState<Record<number, CSTicket>>({});
   const [prices, setPrices] = useState<Record<string, CSPrice>>({});
   const [priceInputs, setPriceInputs] = useState<Record<string, number | null>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -165,7 +172,7 @@ export default function CustomerSettlementPage() {
   const from = ticketRange[0].format('YYYY-MM-DD');
   const to = ticketRange[1].format('YYYY-MM-DD');
   const ticketsQuery = useQuery({
-    queryKey: ['cs-tickets', partyCode, direction, ticketStatus, from, to, ticketPage, ticketPageSize],
+    queryKey: ['cs-tickets', partyCode, direction, ticketStatus, from, to, ticketKeyword, ticketPage, ticketPageSize],
     queryFn: () =>
       csTickets({
         partyCode: partyCode === 'ALL' ? undefined : partyCode,
@@ -173,6 +180,7 @@ export default function CustomerSettlementPage() {
         status: ticketStatus,
         from,
         to,
+        keyword: ticketKeyword || undefined,
         page: ticketPage,
         pageSize: ticketPageSize,
         sort: 'desc',
@@ -180,8 +188,11 @@ export default function CustomerSettlementPage() {
   });
   const ticketRecords = useMemo(() => ticketsQuery.data?.records ?? [], [ticketsQuery.data]);
   const selectedTickets = useMemo(
-    () => ticketRecords.filter((item) => selectedTicketIds.includes(item.id)),
-    [ticketRecords, selectedTicketIds],
+    () =>
+      selectedTicketIds
+        .map((id) => pickedTickets[id])
+        .filter((ticket): ticket is CSTicket => Boolean(ticket)),
+    [pickedTickets, selectedTicketIds],
   );
   const selectedScope = selectedTickets[0]
     ? {
@@ -198,7 +209,8 @@ export default function CustomerSettlementPage() {
 
   useEffect(() => {
     setSelectedTicketIds([]);
-  }, [partyCode, direction, ticketStatus, from, to, ticketPage, ticketPageSize]);
+    setPickedTickets({});
+  }, [partyCode, direction, ticketStatus, from, to, ticketKeyword]);
 
   useEffect(() => {
     setPriceInputs({});
@@ -363,6 +375,7 @@ export default function CustomerSettlementPage() {
       });
       message.success('付款申请单已提交');
       setSelectedTicketIds([]);
+      setPickedTickets({});
       setPriceInputs({});
       setRequestPage(1);
       await invalidateSettlementQueries();
@@ -528,14 +541,21 @@ export default function CustomerSettlementPage() {
 
   // 申请单
   const [requestStatus, setRequestStatus] = useState<string>('');
+  const [requestPartyCode, setRequestPartyCode] = useState<string | undefined>(undefined);
+  const [requestDirection, setRequestDirection] = useState<CSDirectionFilter>('ALL');
+  const [requestKeywordInput, setRequestKeywordInput] = useState('');
+  const requestKeyword = useDebouncedValue(requestKeywordInput.trim(), 250);
   const [requestPage, setRequestPage] = useState(1);
   const [requestPageSize, setRequestPageSize] = useState(10);
   const [activeRequestId, setActiveRequestId] = useState<number | null>(null);
   const requestsQuery = useQuery({
-    queryKey: ['cs-requests', requestStatus, requestPage, requestPageSize],
+    queryKey: ['cs-requests', requestStatus, requestPartyCode, requestDirection, requestKeyword, requestPage, requestPageSize],
     queryFn: () =>
       csRequests({
         status: requestStatus || undefined,
+        partyCode: requestPartyCode || undefined,
+        direction: requestDirection === 'ALL' ? undefined : requestDirection,
+        keyword: requestKeyword || undefined,
         page: requestPage,
         pageSize: requestPageSize,
       }),
@@ -645,12 +665,28 @@ export default function CustomerSettlementPage() {
     queryFn: () => csRankings({ from: rankFrom, to: rankTo }),
   });
   const rankingColumns: ColumnsType<CSRankingRow> = [
-    { title: '名称', key: 'name', render: (_, row) => row.name || row.key },
-    { title: '已确认笔数', dataIndex: 'count', key: 'count', align: 'right' },
-    { title: '已确认重量(吨)', key: 'weight', align: 'right', render: (_, row) => weightText(row.weightMilliTonne) },
-    { title: '已确认金额(元)', dataIndex: 'amount', key: 'amount', align: 'right' },
-    { title: '已支付金额(元)', dataIndex: 'paidAmount', key: 'paidAmount', align: 'right' },
-    { title: '待审核金额(元)', dataIndex: 'pendingAmount', key: 'pendingAmount', align: 'right' },
+    { title: '名称', key: 'name', width: 260, ellipsis: true, render: (_, row) => row.name || row.key },
+    { title: '已确认笔数', dataIndex: 'count', key: 'count', align: 'right', width: 120 },
+    { title: '已确认重量(吨)', key: 'weight', align: 'right', width: 150, render: (_, row) => weightText(row.weightMilliTonne) },
+    { title: '已确认金额(元)', dataIndex: 'amount', key: 'amount', align: 'right', width: 150 },
+    { title: '已支付金额(元)', dataIndex: 'paidAmount', key: 'paidAmount', align: 'right', width: 150 },
+    { title: '待审核金额(元)', dataIndex: 'pendingAmount', key: 'pendingAmount', align: 'right', width: 150 },
+  ];
+  const datePriceColumns: ColumnsType<CSDatePriceRankingRow> = [
+    { title: '日期', dataIndex: 'date', key: 'date', width: 120 },
+    {
+      title: '物料',
+      key: 'material',
+      width: 220,
+      ellipsis: true,
+      render: (_, row) => `${row.materialName}（${row.materialCode}）`,
+    },
+    { title: '单价(元/吨)', dataIndex: 'unitPrice', key: 'unitPrice', align: 'right', width: 120 },
+    { title: '已确认笔数', dataIndex: 'count', key: 'count', align: 'right', width: 120 },
+    { title: '已确认重量(吨)', key: 'weight', align: 'right', width: 150, render: (_, row) => weightText(row.weightMilliTonne) },
+    { title: '已确认金额(元)', dataIndex: 'amount', key: 'amount', align: 'right', width: 150 },
+    { title: '已支付金额(元)', dataIndex: 'paidAmount', key: 'paidAmount', align: 'right', width: 150 },
+    { title: '待审核金额(元)', dataIndex: 'pendingAmount', key: 'pendingAmount', align: 'right', width: 150 },
   ];
 
   // 往来台账
@@ -704,21 +740,22 @@ export default function CustomerSettlementPage() {
   };
   const ledger = ledgerQuery.data;
   const ledgerColumns: ColumnsType<CSLedgerRow> = [
-    { title: '日期', dataIndex: 'date', key: 'date', width: 104 },
+    { title: '日期', dataIndex: 'date', key: 'date', width: 100 },
     {
       title: '类型',
       dataIndex: 'rowType',
       key: 'rowType',
-      width: 76,
+      width: 72,
       render: (value: CSLedgerRow['rowType']) =>
         value === 'payment' ? <Tag color="red">付款</Tag> : <Tag>货款</Tag>,
     },
-    { title: '过磅单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 140, render: (value?: string) => value || '-' },
-    { title: '付款申请单号', dataIndex: 'requestNo', key: 'requestNo', width: 160, render: (value: string) => value || '-' },
+    { title: '过磅单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 164, ellipsis: true, render: (value?: string) => value || '-' },
+    { title: '付款申请单号', dataIndex: 'requestNo', key: 'requestNo', width: 150, ellipsis: true, render: (value: string) => value || '-' },
     {
       title: '物料',
       key: 'material',
-      width: 150,
+      width: 168,
+      ellipsis: true,
       render: (_, row) =>
         row.rowType === 'payment'
           ? '货款支付'
@@ -728,7 +765,7 @@ export default function CustomerSettlementPage() {
       title: '结算重量(吨)',
       key: 'weight',
       align: 'right',
-      width: 120,
+      width: 112,
       render: (_, row) => (row.rowType === 'charge' ? weightText(row.weightMilliTonne) : '-'),
     },
     {
@@ -736,25 +773,25 @@ export default function CustomerSettlementPage() {
       dataIndex: 'unitPrice',
       key: 'unitPrice',
       align: 'right',
-      width: 110,
+      width: 96,
       render: (value?: string) => value || '-',
     },
-    { title: '金额(元)', dataIndex: 'amount', key: 'amount', align: 'right', width: 112 },
-    { title: '累计已付(元)', dataIndex: 'paidToDate', key: 'paidToDate', align: 'right', width: 120 },
-    { title: '未结账余额(元)', dataIndex: 'balance', key: 'balance', align: 'right', width: 130 },
+    { title: '金额(元)', dataIndex: 'amount', key: 'amount', align: 'right', width: 100 },
+    { title: '累计已付(元)', dataIndex: 'paidToDate', key: 'paidToDate', align: 'right', width: 108 },
+    { title: '未结账余额(元)', dataIndex: 'balance', key: 'balance', align: 'right', width: 114 },
     {
       title: '状态',
       dataIndex: 'status',
       key: 'status',
-      width: 90,
+      width: 84,
       render: (value: string) => (
         <Tag color={LEDGER_STATUS_LABEL[value]?.color ?? 'default'}>
           {LEDGER_STATUS_LABEL[value]?.text ?? value}
         </Tag>
       ),
     },
-    { title: '付款方式', dataIndex: 'paymentMethod', key: 'paymentMethod', width: 100, render: (value?: string) => value || '-' },
-    { title: '备注', dataIndex: 'remark', key: 'remark', width: 180, render: (value?: string) => value || '-' },
+    { title: '付款方式', dataIndex: 'paymentMethod', key: 'paymentMethod', width: 88, render: (value?: string) => value || '-' },
+    { title: '备注', dataIndex: 'remark', key: 'remark', width: 150, ellipsis: true, render: (value?: string) => value || '-' },
   ];
 
   return (
@@ -810,6 +847,20 @@ export default function CustomerSettlementPage() {
                       ]}
                     />
                     <RangePicker value={ticketRange} onChange={(vals) => { if (vals?.[0] && vals?.[1]) { setTicketRange([vals[0], vals[1]]); setTicketPage(1); } }} />
+                    <Input.Search
+                      allowClear
+                      placeholder="单号 / 车牌 / 物料 / 厂区"
+                      style={{ width: 240 }}
+                      value={ticketKeywordInput}
+                      onChange={(event) => {
+                        setTicketKeywordInput(event.target.value);
+                        setTicketPage(1);
+                      }}
+                      onSearch={(value) => {
+                        setTicketKeywordInput(value);
+                        setTicketPage(1);
+                      }}
+                    />
                   </Space>
                   <Table
                     className={styles.nowrapTable}
@@ -821,7 +872,19 @@ export default function CustomerSettlementPage() {
                     rowSelection={{
                       hideSelectAll: true,
                       selectedRowKeys: selectedTicketIds,
-                      onChange: (keys) => setSelectedTicketIds(keys as number[]),
+                      preserveSelectedRowKeys: true,
+                      onChange: (keys, rows) => {
+                        const nextIds = keys.map((key) => Number(key));
+                        setSelectedTicketIds(nextIds);
+                        setPickedTickets((prev) => {
+                          const next: Record<number, CSTicket> = {};
+                          nextIds.forEach((id) => {
+                            const existing = prev[id] ?? rows.find((row) => row.id === id) ?? ticketRecords.find((row) => row.id === id);
+                            if (existing) next[id] = existing;
+                          });
+                          return next;
+                        });
+                      },
                       getCheckboxProps: (row) => {
                         const otherScope = selectedScope
                           ? row.partyCode !== selectedScope.partyCode ||
@@ -836,6 +899,7 @@ export default function CustomerSettlementPage() {
                       total: ticketsQuery.data?.total ?? 0,
                       showSizeChanger: true,
                       pageSizeOptions: ['10', '20', '50', '100'],
+                      showTotal: (total) => `共 ${total} 条`,
                       onChange: (page, size) => {
                         const nextSize = Number(size);
                         if (nextSize !== ticketPageSize) {
@@ -869,22 +933,20 @@ export default function CustomerSettlementPage() {
                             {allPricesReady ? '对账正确' : '待完善单价'}
                           </Tag>
                         </Space>
-                        <Table
-                          className={styles.nowrapTable}
+                        <LocalPagedTable<CSTicket>
+                          resetKey={`selected-${selectedTicketIds.join(',')}`}
                           rowKey="id"
-                          size="small"
-                          pagination={false}
+                          loading={false}
                           dataSource={selectedTickets}
                           columns={selectedColumns}
                         />
                         <Typography.Title level={5} style={{ marginTop: 16, marginBottom: 8 }}>
                           按日期 / 物料 / 单价汇总
                         </Typography.Title>
-                        <Table
-                          className={styles.nowrapTable}
+                        <LocalPagedTable
+                          resetKey={`groups-${selectedTicketIds.join(',')}`}
                           rowKey="key"
-                          size="small"
-                          pagination={false}
+                          loading={false}
                           dataSource={groupSummaries}
                           columns={[
                             { title: '日期', dataIndex: 'date', key: 'date', width: 110 },
@@ -926,7 +988,7 @@ export default function CustomerSettlementPage() {
                         <Space style={{ marginTop: 12 }} wrap>
                           {groupedKeys.filter(({ key }) => !prices[key]).map(({ key, date, materialName }) => (
                             <Tag key={key} color="warning">
-                              {date} {materialName} 未维护单价，请在明细中临时填写
+                              {date} {materialName} 单价待维护
                             </Tag>
                           ))}
                         </Space>
@@ -960,13 +1022,11 @@ export default function CustomerSettlementPage() {
                       setPricePending(null);
                     }}
                   />
-                  <Table<Material>
-                    className={styles.nowrapTable}
+                  <LocalPagedTable<Material>
+                    resetKey={priceDateValue}
                     rowKey="code"
-                    size="small"
                     loading={materialsQuery.isLoading || pricesQuery.isLoading}
                     dataSource={materialRows}
-                    pagination={false}
                     columns={[
                       { title: '物料编码', dataIndex: 'code', key: 'code', width: 140 },
                       {
@@ -1020,14 +1080,59 @@ export default function CustomerSettlementPage() {
               label: '付款申请',
               children: (
                 <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-                  <Select
-                    allowClear
-                    placeholder="全部状态"
-                    style={{ width: 160 }}
-                    value={requestStatus || undefined}
-                    onChange={(value) => { setRequestStatus(value ?? ''); setRequestPage(1); }}
-                    options={Object.entries(STATUS_LABEL).map(([value, item]) => ({ label: item.text, value }))}
-                  />
+                  <Space wrap>
+                    <Input.Search
+                      allowClear
+                      placeholder="申请单号 / 客户"
+                      style={{ width: 230 }}
+                      value={requestKeywordInput}
+                      onChange={(event) => {
+                        setRequestKeywordInput(event.target.value);
+                        setRequestPage(1);
+                      }}
+                      onSearch={(value) => {
+                        setRequestKeywordInput(value);
+                        setRequestPage(1);
+                      }}
+                    />
+                    <Select
+                      showSearch
+                      allowClear
+                      filterOption={(input, option) => filterCSPartyOption(input, option)}
+                      placeholder="全部公司"
+                      style={{ width: 240 }}
+                      value={requestPartyCode}
+                      onChange={(value) => {
+                        setRequestPartyCode(value);
+                        setRequestPage(1);
+                      }}
+                      options={partySelectOptions}
+                    />
+                    <Select
+                      style={{ width: 130 }}
+                      value={requestDirection}
+                      onChange={(value: CSDirectionFilter) => {
+                        setRequestDirection(value);
+                        setRequestPage(1);
+                      }}
+                      options={[
+                        { label: '全部方向', value: 'ALL' },
+                        { label: '入厂', value: 'inbound' },
+                        { label: '出厂', value: 'outbound' },
+                      ]}
+                    />
+                    <Select
+                      allowClear
+                      placeholder="全部状态"
+                      style={{ width: 150 }}
+                      value={requestStatus || undefined}
+                      onChange={(value) => {
+                        setRequestStatus(value ?? '');
+                        setRequestPage(1);
+                      }}
+                      options={Object.entries(STATUS_LABEL).map(([value, item]) => ({ label: item.text, value }))}
+                    />
+                  </Space>
                   <Table
                     className={styles.nowrapTable}
                     rowKey="id"
@@ -1049,6 +1154,7 @@ export default function CustomerSettlementPage() {
                       total: requestsQuery.data?.total ?? 0,
                       showSizeChanger: true,
                       pageSizeOptions: ['10', '20', '50', '100'],
+                      showTotal: (total) => `共 ${total} 条`,
                       onChange: (page, size) => {
                         const nextSize = Number(size);
                         if (nextSize !== requestPageSize) {
@@ -1070,31 +1176,39 @@ export default function CustomerSettlementPage() {
                 <Space direction="vertical" size="middle" style={{ width: '100%' }}>
                   <RangePicker value={rankRange} onChange={(vals) => { if (vals?.[0] && vals?.[1]) setRankRange([vals[0], vals[1]]); }} />
                   <Card size="small" title="客户金额榜">
-                    <Table rowKey={(row) => `c-${row.key}`} size="small" pagination={false} loading={rankingsQuery.isLoading} dataSource={rankingsQuery.data?.customers ?? []} columns={rankingColumns} />
+                    <LocalPagedTable<CSRankingRow>
+                      resetKey={`customer-${rankFrom}-${rankTo}`}
+                      rowKey={(row) => `c-${row.key}`}
+                      loading={rankingsQuery.isLoading}
+                      dataSource={rankingsQuery.data?.customers ?? []}
+                      columns={rankingColumns}
+                    />
                   </Card>
                   <Card size="small" title="物料汇总">
-                    <Table rowKey={(row) => `m-${row.key}`} size="small" pagination={false} loading={rankingsQuery.isLoading} dataSource={rankingsQuery.data?.materials ?? []} columns={rankingColumns} />
+                    <LocalPagedTable<CSRankingRow>
+                      resetKey={`material-${rankFrom}-${rankTo}`}
+                      rowKey={(row) => `m-${row.key}`}
+                      loading={rankingsQuery.isLoading}
+                      dataSource={rankingsQuery.data?.materials ?? []}
+                      columns={rankingColumns}
+                    />
                   </Card>
                   <Card size="small" title="厂区汇总">
-                    <Table rowKey={(row) => `s-${row.key}`} size="small" pagination={false} loading={rankingsQuery.isLoading} dataSource={rankingsQuery.data?.sites ?? []} columns={rankingColumns} />
+                    <LocalPagedTable<CSRankingRow>
+                      resetKey={`site-${rankFrom}-${rankTo}`}
+                      rowKey={(row) => `s-${row.key}`}
+                      loading={rankingsQuery.isLoading}
+                      dataSource={rankingsQuery.data?.sites ?? []}
+                      columns={rankingColumns}
+                    />
                   </Card>
                   <Card size="small" title="日期单价汇总">
-                    <Table
+                    <LocalPagedTable<CSDatePriceRankingRow>
+                      resetKey={`date-price-${rankFrom}-${rankTo}`}
                       rowKey={(row) => `${row.date}-${row.materialCode}-${row.unitPrice}`}
-                      size="small"
-                      pagination={false}
                       loading={rankingsQuery.isLoading}
                       dataSource={rankingsQuery.data?.datePrices ?? []}
-                      columns={[
-                        { title: '日期', dataIndex: 'date', key: 'date' },
-                        { title: '物料', key: 'material', render: (_, row) => `${row.materialName}（${row.materialCode}）` },
-                        { title: '单价(元/吨)', dataIndex: 'unitPrice', key: 'unitPrice', align: 'right' },
-                        { title: '已确认笔数', dataIndex: 'count', key: 'count', align: 'right' },
-                        { title: '已确认重量(吨)', key: 'weight', align: 'right', render: (_, row) => weightText(row.weightMilliTonne) },
-                        { title: '已确认金额(元)', dataIndex: 'amount', key: 'amount', align: 'right' },
-                        { title: '已支付金额(元)', dataIndex: 'paidAmount', key: 'paidAmount', align: 'right' },
-                        { title: '待审核金额(元)', dataIndex: 'pendingAmount', key: 'pendingAmount', align: 'right' },
-                      ]}
+                      columns={datePriceColumns}
                     />
                   </Card>
                 </Space>
@@ -1181,6 +1295,7 @@ export default function CustomerSettlementPage() {
                           total: ledger?.rows.length ?? 0,
                           showSizeChanger: true,
                           pageSizeOptions: ['10', '20', '50', '100'],
+                          showTotal: (total) => `共 ${total} 条`,
                           onChange: (page, size) => {
                             const nextSize = Number(size);
                             if (nextSize !== ledgerPageSize) {
@@ -1191,7 +1306,7 @@ export default function CustomerSettlementPage() {
                             }
                           },
                         }}
-                        scroll={{ x: 1560 }}
+                        scroll={{ x: 1506 }}
                         rowClassName={(row) => (row.rowType === 'payment' ? styles.paymentRow : '')}
                       />
                     </>
@@ -1268,19 +1383,19 @@ export default function CustomerSettlementPage() {
               ]}
             />
             {detail.rejectReason ? <Typography.Text type="danger">驳回原因：{detail.rejectReason}</Typography.Text> : null}
-            <Table
+            <LocalPagedTable<CSRequestItem>
+              resetKey={`detail-items-${detail.id}`}
               rowKey="id"
-              size="small"
-              pagination={false}
+              loading={false}
               dataSource={detail.items ?? []}
-              scroll={{ x: 760 }}
+              scroll={{ x: 780 }}
               columns={[
-                { title: '日期', dataIndex: 'businessDate', key: 'businessDate', width: 100 },
-                { title: '入库单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 130 },
-                { title: '名称', dataIndex: 'materialName', key: 'materialName' },
-                { title: '结算重量', key: 'weight', align: 'right', render: (_, row) => weightText(row.weightMilliTonne) },
-                { title: '单价', dataIndex: 'unitPrice', key: 'unitPrice', align: 'right' },
-                { title: '金额', dataIndex: 'amount', key: 'amount', align: 'right' },
+                { title: '日期', dataIndex: 'businessDate', key: 'businessDate', width: 104 },
+                { title: '过磅单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 174, ellipsis: true },
+                { title: '物料', dataIndex: 'materialName', key: 'materialName', width: 210, ellipsis: true },
+                { title: '结算重量(吨)', key: 'weight', align: 'right', width: 126, render: (_, row) => weightText(row.weightMilliTonne) },
+                { title: '单价(元/吨)', dataIndex: 'unitPrice', key: 'unitPrice', align: 'right', width: 112 },
+                { title: '金额(元)', dataIndex: 'amount', key: 'amount', align: 'right', width: 110 },
               ]}
             />
             {detail.status === 'APPROVED' && can('customer-settlement:cashier') ? (

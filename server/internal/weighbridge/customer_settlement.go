@@ -344,6 +344,7 @@ type CSTicketQuery struct {
 	From         string
 	To           string
 	MaterialCode string
+	Keyword      string
 	Sort         string
 	Page         int
 	PageSize     int
