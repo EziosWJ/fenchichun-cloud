@@ -79,6 +79,17 @@ func TestPostgresCustomerSettlementFlow(t *testing.T) {
 	if err != nil || inboundTickets.Total != 1 || inboundTickets.Records[0].PartyCode != "CS2" || inboundTickets.Records[0].Direction != "inbound" {
 		t.Fatalf("all companies inbound tickets: %+v %v", inboundTickets, err)
 	}
+	csParties, err := svc.CSParties(ctx)
+	if err != nil || len(csParties) < 2 {
+		t.Fatalf("customer settlement parties: %+v %v", csParties, err)
+	}
+	partySeen := map[string]bool{}
+	for _, item := range csParties {
+		partySeen[item.Code] = true
+	}
+	if !partySeen["CS1"] || !partySeen["CS2"] {
+		t.Fatalf("customer settlement parties missing test parties: %+v", csParties)
+	}
 	noticeCount := func(userID int64, titlePart string) int64 {
 		t.Helper()
 		var count int64

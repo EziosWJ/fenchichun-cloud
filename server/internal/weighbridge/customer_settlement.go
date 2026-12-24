@@ -85,6 +85,11 @@ type CSPricePage struct {
 	PageSize int       `json:"pageSize"`
 }
 
+type CSParty struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
 type CSTicket struct {
 	ID                  int64  `json:"id"`
 	TicketNo            string `json:"ticketNo"`
@@ -374,6 +379,10 @@ func csNormalizeDate(value string) (string, bool) {
 }
 
 // Service forwarding for customer settlement.
+func (s *Service) CSParties(ctx context.Context) ([]CSParty, error) {
+	return s.store.CSParties(ctx)
+}
+
 func (s *Service) CSPrices(ctx context.Context, q CSPriceQuery) (CSPricePage, error) {
 	return s.store.CSPrices(ctx, q)
 }

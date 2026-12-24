@@ -336,6 +336,7 @@ export function CustomerSettlementResubmitDrawer({
           dataSource={ticketRecords}
           columns={availableColumns}
           rowSelection={{
+            hideSelectAll: true,
             selectedRowKeys: selectedIds,
             preserveSelectedRowKeys: true,
             onChange: (keys, rows) => {

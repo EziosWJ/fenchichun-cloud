@@ -95,6 +95,27 @@ func csTicketSelectExcluding(excludeRequestID int64) string {
 			WHERE i.ticket_id = t.id AND r.status IN ` + csActiveStatuses + exclude + ` ORDER BY r.id DESC LIMIT 1), '') AS settled_request_no`
 }
 
+func (r *Repository) CSParties(ctx context.Context) ([]CSParty, error) {
+	rows := make([]CSParty, 0)
+	err := r.db.WithContext(ctx).Raw(`SELECT code, name FROM (
+		SELECT DISTINCT ON (code) code, name, priority FROM (
+			SELECT 1 AS priority, p.code AS code, COALESCE(NULLIF(p.name, ''), p.code) AS name
+			FROM wb_cloud_party p
+			UNION ALL
+			SELECT 2 AS priority,
+				` + reportingPartyCode + ` AS code,
+				COALESCE(NULLIF(` + reportingPartyName + `, ''), ` + reportingPartyCode + `) AS name
+			FROM wb_cloud_ticket t
+			` + temporaryPartyJoin + `
+			` + reportingPartyJoin + `
+			WHERE t.status = 'valid' AND ` + reportingPartyCode + ` <> ''
+		) all_parties
+		ORDER BY code, priority, name
+	) dedup
+	ORDER BY name, code`).Scan(&rows).Error
+	return rows, err
+}
+
 func (r *Repository) CSPrices(ctx context.Context, q CSPriceQuery) (CSPricePage, error) {
 	page, pageSize := normalizeCSPage(q.Page, q.PageSize)
 	base := r.db.WithContext(ctx).Table("cs_material_daily_price p")

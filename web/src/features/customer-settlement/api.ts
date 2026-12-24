@@ -207,8 +207,14 @@ export interface CSLedger {
   rows: CSLedgerRow[];
 }
 
+export interface CSPartyOption {
+  code: string;
+  name: string;
+}
+
 const base = '/customer-settlement';
 
+export const csParties = () => get<CSPartyOption[]>(`${base}/parties`);
 export const csPrices = (params: Record<string, unknown>) => get<CSPricePage>(`${base}/prices`, params);
 export const csCreatePrice = (input: { priceDate: string; materialCode: string; unitPrice: number }) =>
   post<CSPrice>(`${base}/prices`, input);

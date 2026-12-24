@@ -68,6 +68,17 @@ func csID(c *gin.Context) (int64, bool) {
 	return id, true
 }
 
+// csParties godoc
+// @Summary 查询客户结算可选往来主体（包含已过磅的未归并暂存主体）
+// @Tags 客户结算
+// @Security BearerAuth
+// @Success 200 {object} ApiEnvelope
+// @Router /api/v1/customer-settlement/parties [get]
+func (h *Handler) csParties(c *gin.Context) {
+	value, err := h.service.CSParties(c.Request.Context())
+	csResult(c, value, err)
+}
+
 // csPrices godoc
 // @Summary 查询日期与物料单价
 // @Tags 客户结算

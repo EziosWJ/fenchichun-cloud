@@ -512,6 +512,27 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/customer-settlement/parties": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "客户结算"
+                ],
+                "summary": "查询客户结算可选往来主体（包含已过磅的未归并暂存主体）",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/weighbridge.ApiEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/customer-settlement/prices": {
             "get": {
                 "security": [

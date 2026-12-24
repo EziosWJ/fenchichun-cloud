@@ -26,6 +26,7 @@ type Store interface {
 	StatementDetail(context.Context, StatementQuery) (StatementDetail, error)
 	StatementTickets(context.Context, StatementQuery) ([]StatementTicket, error)
 	StatementExport(context.Context, StatementQuery) (StatementDetail, []StatementTicket, error)
+	CSParties(context.Context) ([]CSParty, error)
 	CSPrices(context.Context, CSPriceQuery) (CSPricePage, error)
 	CSCreatePrice(context.Context, CSPriceInput, int64) (CSPrice, error)
 	CSUpdatePrice(context.Context, CSPriceInput, int64) (CSPrice, error)

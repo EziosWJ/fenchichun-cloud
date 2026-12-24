@@ -4271,6 +4271,18 @@ paths:
       summary: 导出客户往来台账 CSV
       tags:
       - 客户结算
+  /api/v1/customer-settlement/parties:
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/weighbridge.ApiEnvelope'
+      security:
+      - BearerAuth: []
+      summary: 查询客户结算可选往来主体（包含已过磅的未归并暂存主体）
+      tags:
+      - 客户结算
   /api/v1/customer-settlement/prices:
     get:
       responses: {}

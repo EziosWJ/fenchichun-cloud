@@ -25,12 +25,13 @@ import { useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
 import { downloadBlob } from '../../features/analytics/download';
 import { downloadFile, uploadFiles } from '../../features/files/api';
-import { materials, parties, type Material } from '../../features/weighbridge/api';
+import { materials, type Material } from '../../features/weighbridge/api';
 import {
   csApprove,
   csCreateRequest,
   csLedger,
   csLedgerExport,
+  csParties,
   csPay,
   csPrices,
   csReject,
@@ -48,6 +49,11 @@ import {
   type CSRequestStatus,
   type CSTicket,
 } from '../../features/customer-settlement/api';
+import {
+  ALL_PARTY_OPTION,
+  buildCSPartySearchOption,
+  filterCSPartyOption,
+} from '../../features/customer-settlement/partySearch';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { CustomerSettlementResubmitDrawer } from './CustomerSettlementResubmitDrawer';
 import styles from './CustomerSettlementPage.module.css';
@@ -146,8 +152,16 @@ export default function CustomerSettlementPage() {
   const [submitting, setSubmitting] = useState(false);
   const submitRequestRef = useRef(false);
 
-  const partiesQuery = useQuery({ queryKey: ['cs-parties'], queryFn: parties });
+  const partiesQuery = useQuery({ queryKey: ['cs-parties'], queryFn: csParties });
   const materialsQuery = useQuery({ queryKey: ['cs-materials'], queryFn: materials });
+  const partySelectOptions = useMemo(
+    () => (partiesQuery.data ?? []).map(buildCSPartySearchOption),
+    [partiesQuery.data],
+  );
+  const settlePartySelectOptions = useMemo(
+    () => [ALL_PARTY_OPTION, ...partySelectOptions],
+    [partySelectOptions],
+  );
   const from = ticketRange[0].format('YYYY-MM-DD');
   const to = ticketRange[1].format('YYYY-MM-DD');
   const ticketsQuery = useQuery({
@@ -772,21 +786,15 @@ export default function CustomerSettlementPage() {
                     />
                     <Select
                       showSearch
-                      optionFilterProp="label"
+                      filterOption={(input, option) => filterCSPartyOption(input, option)}
                       placeholder="全部公司"
-                      style={{ width: 220 }}
+                      style={{ width: 260 }}
                       value={partyCode}
                       onChange={(value) => {
                         setPartyCode(value ?? 'ALL');
                         setTicketPage(1);
                       }}
-                      options={[
-                        { label: '全部公司', value: 'ALL' },
-                        ...(partiesQuery.data ?? []).map((party) => ({
-                          label: `${party.name}（${party.code}）`,
-                          value: party.code,
-                        })),
-                      ]}
+                      options={settlePartySelectOptions}
                     />
                     <Select
                       style={{ width: 130 }}
@@ -811,6 +819,7 @@ export default function CustomerSettlementPage() {
                     dataSource={ticketRecords}
                     columns={ticketColumns}
                     rowSelection={{
+                      hideSelectAll: true,
                       selectedRowKeys: selectedTicketIds,
                       onChange: (keys) => setSelectedTicketIds(keys as number[]),
                       getCheckboxProps: (row) => {
@@ -1111,18 +1120,15 @@ export default function CustomerSettlementPage() {
                     />
                     <Select
                       showSearch
-                      optionFilterProp="label"
+                      filterOption={(input, option) => filterCSPartyOption(input, option)}
                       placeholder="选择客户"
-                      style={{ width: 240 }}
+                      style={{ width: 260 }}
                       value={ledgerPartyCode}
                       onChange={(value) => {
                         setLedgerPartyCode(value);
                         setLedgerPage(1);
                       }}
-                      options={(partiesQuery.data ?? []).map((party) => ({
-                        label: `${party.name}（${party.code}）`,
-                        value: party.code,
-                      }))}
+                      options={partySelectOptions}
                     />
                     <RangePicker
                       allowClear
