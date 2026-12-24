@@ -23,6 +23,7 @@ import {
   type CSRequestItem,
   type CSTicket,
 } from '../../features/customer-settlement/api';
+import styles from './CustomerSettlementPage.module.css';
 
 const { RangePicker } = DatePicker;
 
@@ -88,6 +89,7 @@ export function CustomerSettlementResubmitDrawer({
 
   const [dateRange, setDateRange] = useState<[Dayjs, Dayjs]>(initialDateRange);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [selectedIds, setSelectedIds] = useState<number[]>(() => items.map((item) => item.ticketId));
   const [pickedTickets, setPickedTickets] = useState<Record<number, CSTicket>>(() => {
     const next: Record<number, CSTicket> = {};
@@ -104,7 +106,7 @@ export function CustomerSettlementResubmitDrawer({
   const from = dateRange[0].format('YYYY-MM-DD');
   const to = dateRange[1].format('YYYY-MM-DD');
   const ticketsQuery = useQuery({
-    queryKey: ['cs-resubmit-tickets', request.id, from, to, page],
+    queryKey: ['cs-resubmit-tickets', request.id, from, to, page, pageSize],
     queryFn: () =>
       csTickets({
         partyCode: request.partyCode,
@@ -113,7 +115,7 @@ export function CustomerSettlementResubmitDrawer({
         from,
         to,
         page,
-        pageSize: 20,
+        pageSize,
         sort: 'desc',
       }),
   });
@@ -221,15 +223,16 @@ export function CustomerSettlementResubmitDrawer({
   };
 
   const selectedColumns: ColumnsType<CSTicket> = [
-    { title: '日期', dataIndex: 'businessDate', key: 'businessDate', width: 96 },
-    { title: '过磅单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 130 },
+    { title: '日期', dataIndex: 'businessDate', key: 'businessDate', width: 100 },
+    { title: '过磅单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 166, ellipsis: true },
     {
       title: '物料',
       key: 'material',
-      width: 150,
+      width: 196,
+      ellipsis: true,
       render: (_, row) => `${row.materialName}${row.materialSpec ? ` / ${row.materialSpec}` : ''}`,
     },
-    { title: '结算重量(吨)', key: 'weight', align: 'right', width: 118, render: (_, row) => weightText(row.weightMilliTonne) },
+    { title: '结算重量(吨)', key: 'weight', align: 'right', width: 126, render: (_, row) => weightText(row.weightMilliTonne) },
     {
       title: '单价(元/吨)',
       key: 'price',
@@ -254,7 +257,7 @@ export function CustomerSettlementResubmitDrawer({
       title: '金额(元)',
       key: 'amount',
       align: 'right',
-      width: 110,
+      width: 118,
       render: (_, row) => {
         const key = keyOf(row.businessDate, row.materialCode);
         return amountText(lineAmountCents(row.weightMilliTonne, priceCentsOf(key)));
@@ -263,20 +266,22 @@ export function CustomerSettlementResubmitDrawer({
   ];
 
   const availableColumns: ColumnsType<CSTicket> = [
-    { title: '日期', dataIndex: 'businessDate', key: 'businessDate', width: 100 },
-    { title: '过磅单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 140 },
+    { title: '日期', dataIndex: 'businessDate', key: 'businessDate', width: 96 },
+    { title: '过磅单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 156, ellipsis: true },
     {
       title: '物料',
       key: 'material',
+      width: 156,
+      ellipsis: true,
       render: (_, row) => `${row.materialName}${row.materialSpec ? ` / ${row.materialSpec}` : ''}`,
     },
-    { title: '厂区', dataIndex: 'siteName', key: 'siteName', width: 110 },
+    { title: '厂区', dataIndex: 'siteName', key: 'siteName', width: 128, ellipsis: true },
     { title: '车牌', dataIndex: 'plate', key: 'plate', width: 100 },
-    { title: '结算重量(吨)', key: 'weight', align: 'right', width: 110, render: (_, row) => weightText(row.weightMilliTonne) },
+    { title: '结算重量(吨)', key: 'weight', align: 'right', width: 118, render: (_, row) => weightText(row.weightMilliTonne) },
     {
       title: '状态',
       key: 'settled',
-      width: 160,
+      width: 140,
       render: (_, row) => {
         if (selectedIds.includes(row.id)) return <Tag color="blue">本申请已选</Tag>;
         if (!row.settled) return <Tag color="success">未结算</Tag>;
@@ -324,6 +329,7 @@ export function CustomerSettlementResubmitDrawer({
           </Tag>
         </Space>
         <Table
+          className={styles.nowrapTable}
           rowKey="id"
           size="small"
           loading={ticketsQuery.isLoading}
@@ -353,9 +359,19 @@ export function CustomerSettlementResubmitDrawer({
           }}
           pagination={{
             current: page,
-            pageSize: 20,
+            pageSize,
             total: ticketsQuery.data?.total ?? 0,
-            onChange: setPage,
+            showSizeChanger: true,
+            pageSizeOptions: ['10', '20', '50', '100'],
+            onChange: (nextPage, nextSize) => {
+              const normalizedSize = Number(nextSize);
+              if (normalizedSize !== pageSize) {
+                setPageSize(normalizedSize);
+                setPage(1);
+              } else {
+                setPage(nextPage);
+              }
+            },
           }}
         />
         <Card size="small" title="所选过磅单明细">
@@ -363,12 +379,13 @@ export function CustomerSettlementResubmitDrawer({
             <Typography.Text type="secondary">请选择过磅单</Typography.Text>
           ) : (
             <Table
+              className={styles.nowrapTable}
               rowKey="id"
               size="small"
               pagination={false}
               dataSource={selectedTickets}
               columns={selectedColumns}
-              scroll={{ x: 760 }}
+              scroll={{ x: 800 }}
             />
           )}
         </Card>

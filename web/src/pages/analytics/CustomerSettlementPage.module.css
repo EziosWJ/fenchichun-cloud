@@ -2,3 +2,7 @@
   background: #fff1f0 !important;
   color: #cf1322;
 }
+
+.nowrapTable :global(.ant-table-cell) {
+  white-space: nowrap;
+}
