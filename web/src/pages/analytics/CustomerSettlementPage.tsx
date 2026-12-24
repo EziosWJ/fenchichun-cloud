@@ -54,6 +54,8 @@ import styles from './CustomerSettlementPage.module.css';
 
 const { RangePicker } = DatePicker;
 
+type CSDirectionFilter = CSDirection | 'ALL';
+
 const STATUS_LABEL: Record<CSRequestStatus, { text: string; color: string }> = {
   PENDING: { text: '待审核', color: 'processing' },
   REJECTED: { text: '已驳回', color: 'error' },
@@ -105,7 +107,11 @@ export default function CustomerSettlementPage() {
   const qc = useQueryClient();
   const [searchParams] = useSearchParams();
   const queryParty = searchParams.get('partyCode') ?? undefined;
-  const queryDirection: CSDirection = searchParams.get('direction') === 'outbound' ? 'outbound' : 'inbound';
+  const queryDirectionParam = searchParams.get('direction');
+  const queryDirection: CSDirectionFilter =
+    queryDirectionParam === 'outbound' || queryDirectionParam === 'inbound'
+      ? queryDirectionParam
+      : 'ALL';
   const queryTab = searchParams.get('tab') ?? '';
   const permissions = useAuthStore((state) => state.permissions);
   const can = (code: string) => permissions.includes(code);
@@ -125,8 +131,8 @@ export default function CustomerSettlementPage() {
   );
 
   // 客户结算
-  const [direction, setDirection] = useState<CSDirection>(queryDirection);
-  const [partyCode, setPartyCode] = useState<string | undefined>(queryParty);
+  const [direction, setDirection] = useState<CSDirectionFilter>(queryDirection);
+  const [partyCode, setPartyCode] = useState<string>(queryParty || 'ALL');
   const [ticketStatus, setTicketStatus] = useState('UNSETTLED');
   const [ticketRange, setTicketRange] = useState<[Dayjs, Dayjs]>([
     dayjs().startOf('month'),
@@ -145,11 +151,10 @@ export default function CustomerSettlementPage() {
   const to = ticketRange[1].format('YYYY-MM-DD');
   const ticketsQuery = useQuery({
     queryKey: ['cs-tickets', partyCode, direction, ticketStatus, from, to, ticketPage],
-    enabled: Boolean(partyCode),
     queryFn: () =>
       csTickets({
-        partyCode,
-        direction,
+        partyCode: partyCode === 'ALL' ? undefined : partyCode,
+        direction: direction === 'ALL' ? undefined : direction,
         status: ticketStatus,
         from,
         to,
@@ -162,6 +167,18 @@ export default function CustomerSettlementPage() {
   const selectedTickets = useMemo(
     () => ticketRecords.filter((item) => selectedTicketIds.includes(item.id)),
     [ticketRecords, selectedTicketIds],
+  );
+  const selectedScope = selectedTickets[0]
+    ? {
+        partyCode: selectedTickets[0].partyCode,
+        partyName: selectedTickets[0].partyName,
+        direction: selectedTickets[0].direction,
+      }
+    : null;
+  const hasMixedScope = selectedTickets.some(
+    (item) =>
+      item.partyCode !== selectedTickets[0]?.partyCode ||
+      item.direction !== selectedTickets[0]?.direction,
   );
 
   useEffect(() => {
@@ -289,12 +306,22 @@ export default function CustomerSettlementPage() {
 
   const submitRequest = async () => {
     if (submitRequestRef.current) return;
-    if (!partyCode) {
-      message.error('请选择客户');
-      return;
-    }
     if (selectedTickets.length === 0) {
       message.error('请选择未结算过磅单');
+      return;
+    }
+    const firstTicket = selectedTickets[0];
+    if (!firstTicket) return;
+    if (!firstTicket.partyCode) {
+      message.error('过磅单未关联客户，无法结算');
+      return;
+    }
+    if (
+      selectedTickets.some(
+        (item) => item.partyCode !== firstTicket.partyCode || item.direction !== firstTicket.direction,
+      )
+    ) {
+      message.error('一张申请单只能结算同一客户、同一方向的过磅单');
       return;
     }
     const missing = groupedKeys.filter(({ key }) => !prices[key] && !(priceInputs[key] && priceInputs[key]! > 0));
@@ -305,11 +332,11 @@ export default function CustomerSettlementPage() {
     submitRequestRef.current = true;
     setSubmitting(true);
     try {
-      const party = partiesQuery.data?.find((item) => item.code === partyCode);
+      const party = partiesQuery.data?.find((item) => item.code === firstTicket.partyCode);
       await csCreateRequest({
-        partyCode,
-        partyName: party?.name,
-        direction,
+        partyCode: firstTicket.partyCode,
+        partyName: party?.name ?? firstTicket.partyName,
+        direction: firstTicket.direction,
         ticketIds: selectedTickets.map((item) => item.id),
         prices: groupedKeys.map(({ key, date, materialCode }) => ({
           priceDate: date,
@@ -336,6 +363,20 @@ export default function CustomerSettlementPage() {
   const ticketColumns: ColumnsType<CSTicket> = [
     { title: '过磅单号', dataIndex: 'ticketNo', key: 'ticketNo', width: 140 },
     { title: '日期', dataIndex: 'businessDate', key: 'businessDate', width: 110 },
+    {
+      title: '客户',
+      dataIndex: 'partyName',
+      key: 'partyName',
+      width: 160,
+      render: (_, row) => row.partyName || row.partyCode || '-',
+    },
+    {
+      title: '方向',
+      dataIndex: 'direction',
+      key: 'direction',
+      width: 76,
+      render: (value: CSDirection) => (value === 'inbound' ? '入厂' : '出厂'),
+    },
     { title: '物料', key: 'material', render: (_, row) => `${row.materialName}${row.materialSpec ? ` / ${row.materialSpec}` : ''}` },
     { title: '厂区', dataIndex: 'siteName', key: 'siteName', width: 120 },
     { title: '车牌', dataIndex: 'plate', key: 'plate', width: 100 },
@@ -579,7 +620,9 @@ export default function CustomerSettlementPage() {
 
   // 往来台账
   const [ledgerPartyCode, setLedgerPartyCode] = useState<string | undefined>(queryParty);
-  const [ledgerDirection, setLedgerDirection] = useState<CSDirection>(queryDirection);
+  const [ledgerDirection, setLedgerDirection] = useState<CSDirection>(
+    queryDirection === 'outbound' ? 'outbound' : 'inbound',
+  );
   const [ledgerRange, setLedgerRange] = useState<[Dayjs, Dayjs] | null>([
     dayjs().startOf('month'),
     dayjs().endOf('day'),
@@ -694,8 +737,12 @@ export default function CustomerSettlementPage() {
                     <Select
                       style={{ width: 140 }}
                       value={direction}
-                      onChange={(value: CSDirection) => setDirection(value)}
+                      onChange={(value: CSDirectionFilter) => {
+                        setDirection(value);
+                        setTicketPage(1);
+                      }}
                       options={[
+                        { label: '全部', value: 'ALL' },
                         { label: '入厂', value: 'inbound' },
                         { label: '出厂', value: 'outbound' },
                       ]}
@@ -703,23 +750,35 @@ export default function CustomerSettlementPage() {
                     <Select
                       showSearch
                       optionFilterProp="label"
-                      placeholder="选择客户"
+                      placeholder="全部公司"
                       style={{ width: 220 }}
                       value={partyCode}
-                      onChange={setPartyCode}
-                      options={(partiesQuery.data ?? []).map((party) => ({ label: `${party.name}（${party.code}）`, value: party.code }))}
+                      onChange={(value) => {
+                        setPartyCode(value ?? 'ALL');
+                        setTicketPage(1);
+                      }}
+                      options={[
+                        { label: '全部公司', value: 'ALL' },
+                        ...(partiesQuery.data ?? []).map((party) => ({
+                          label: `${party.name}（${party.code}）`,
+                          value: party.code,
+                        })),
+                      ]}
                     />
                     <Select
                       style={{ width: 130 }}
                       value={ticketStatus}
-                      onChange={setTicketStatus}
+                      onChange={(value) => {
+                        setTicketStatus(value);
+                        setTicketPage(1);
+                      }}
                       options={[
                         { label: '未结算', value: 'UNSETTLED' },
                         { label: '已结算', value: 'SETTLED' },
                         { label: '全部', value: 'ALL' },
                       ]}
                     />
-                    <RangePicker value={ticketRange} onChange={(vals) => { if (vals?.[0] && vals?.[1]) setTicketRange([vals[0], vals[1]]); }} />
+                    <RangePicker value={ticketRange} onChange={(vals) => { if (vals?.[0] && vals?.[1]) { setTicketRange([vals[0], vals[1]]); setTicketPage(1); } }} />
                   </Space>
                   <Table
                     rowKey="id"
@@ -730,7 +789,13 @@ export default function CustomerSettlementPage() {
                     rowSelection={{
                       selectedRowKeys: selectedTicketIds,
                       onChange: (keys) => setSelectedTicketIds(keys as number[]),
-                      getCheckboxProps: (row) => ({ disabled: row.settled }),
+                      getCheckboxProps: (row) => {
+                        const otherScope = selectedScope
+                          ? row.partyCode !== selectedScope.partyCode ||
+                            row.direction !== selectedScope.direction
+                          : false;
+                        return { disabled: row.settled || otherScope };
+                      },
                     }}
                     pagination={{
                       current: ticketPage,
@@ -745,6 +810,15 @@ export default function CustomerSettlementPage() {
                     ) : (
                       <>
                         <Space wrap style={{ marginBottom: 12 }}>
+                          {selectedScope ? (
+                            <Tag color="purple">
+                              {selectedScope.partyName || selectedScope.partyCode} ·{' '}
+                              {selectedScope.direction === 'inbound' ? '入厂' : '出厂'}
+                            </Tag>
+                          ) : null}
+                          {hasMixedScope ? (
+                            <Tag color="error">一张申请单只能结算同一客户、同一方向的过磅单</Tag>
+                          ) : null}
                           <Tag color="blue">已选 {selectedTickets.length} 笔</Tag>
                           <Tag color="green">结算重量合计 {weightText(totalWeight)} 吨</Tag>
                           <Tag color="gold">本次结账金额 {totalAmount} 元</Tag>
@@ -806,7 +880,12 @@ export default function CustomerSettlementPage() {
                           ))}
                         </Space>
                         <div style={{ marginTop: 12 }}>
-                          <Button type="primary" loading={submitting} onClick={() => void submitRequest()} disabled={!can('customer-settlement:request')}>
+                          <Button
+                            type="primary"
+                            loading={submitting}
+                            onClick={() => void submitRequest()}
+                            disabled={!can('customer-settlement:request') || hasMixedScope}
+                          >
                             生成并提交付款申请
                           </Button>
                         </div>

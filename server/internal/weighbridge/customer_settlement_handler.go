@@ -127,6 +127,8 @@ func (h *Handler) csUpdatePrice(c *gin.Context) {
 // @Summary 查询客户可结算过磅单
 // @Tags 客户结算
 // @Security BearerAuth
+// @Param partyCode query string false "客户编码；为空或 ALL 查询全部客户"
+// @Param direction query string false "inbound/outbound；为空或 ALL 查询全部方向"
 // @Router /api/v1/customer-settlement/tickets [get]
 func (h *Handler) csTickets(c *gin.Context) {
 	page, pageSize := csPageParams(c)

@@ -62,6 +62,23 @@ func TestPostgresCustomerSettlementFlow(t *testing.T) {
 		}
 		ticketIDs = append(ticketIDs, id)
 	}
+	exec("INSERT INTO wb_cloud_party(code,name,nature,is_customer) VALUES ('CS2','客户乙','company',true)")
+	if _, err := repo.ApplyChange(ctx, statementTicket("CS", "CS-T6", "CS-C6", "inbound", "CS2", "客户乙", "C-M-0006", "酒糟",
+		10000, 2000, 0, time.Date(2025, 2, 6, 6, 0, 0, 0, time.UTC))); err != nil {
+		t.Fatalf("issue inbound ticket: %v", err)
+	}
+	allTickets, err := svc.CSTickets(ctx, weighbridge.CSTicketQuery{
+		PartyCode: "ALL", Direction: "ALL", Status: "UNSETTLED", From: "2025-02-01", To: "2025-02-28", Page: 1, PageSize: 20,
+	})
+	if err != nil || allTickets.Total != 6 || len(allTickets.Records) != 6 {
+		t.Fatalf("all companies/directions tickets: %+v %v", allTickets, err)
+	}
+	inboundTickets, err := svc.CSTickets(ctx, weighbridge.CSTicketQuery{
+		PartyCode: "", Direction: "inbound", Status: "UNSETTLED", From: "2025-02-01", To: "2025-02-28", Page: 1, PageSize: 20,
+	})
+	if err != nil || inboundTickets.Total != 1 || inboundTickets.Records[0].PartyCode != "CS2" || inboundTickets.Records[0].Direction != "inbound" {
+		t.Fatalf("all companies inbound tickets: %+v %v", inboundTickets, err)
+	}
 	noticeCount := func(userID int64, titlePart string) int64 {
 		t.Helper()
 		var count int64

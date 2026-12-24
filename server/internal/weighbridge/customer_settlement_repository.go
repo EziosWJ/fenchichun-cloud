@@ -72,7 +72,8 @@ const csActiveStatuses = `('PENDING','REJECTED','APPROVED','PAID')`
 func csTicketBase(db *gorm.DB) *gorm.DB {
 	return db.Table("wb_cloud_ticket t").Joins(temporaryPartyJoin).Joins(reportingPartyJoin).
 		Joins("LEFT JOIN wb_cloud_site s ON s.code = t.site_code").
-		Where("t.status = ?", "valid")
+		Where("t.status = ?", "valid").
+		Where(reportingPartyCode + " <> ''")
 }
 
 func csTicketSelect() string { return csTicketSelectExcluding(0) }
@@ -230,14 +231,24 @@ func csPriceLockedError(db *gorm.DB, date, material string) error {
 
 func (r *Repository) CSTickets(ctx context.Context, q CSTicketQuery) (CSTicketPage, error) {
 	page, pageSize := normalizeCSPage(q.Page, q.PageSize)
-	if q.Direction != "inbound" && q.Direction != "outbound" {
+	direction := strings.ToLower(strings.TrimSpace(q.Direction))
+	if direction == "all" {
+		direction = ""
+	}
+	if direction != "" && direction != "inbound" && direction != "outbound" {
 		return CSTicketPage{}, ErrInvalid
 	}
-	if strings.TrimSpace(q.PartyCode) == "" {
-		return CSTicketPage{}, fmt.Errorf("%w: 请选择客户", ErrInvalid)
+	party := strings.TrimSpace(q.PartyCode)
+	if strings.EqualFold(party, "ALL") {
+		party = ""
 	}
 	base := csTicketBase(r.db.WithContext(ctx))
-	base = base.Where(reportingPartyCode+" = ?", strings.TrimSpace(q.PartyCode)).Where("t.direction = ?", q.Direction)
+	if party != "" {
+		base = base.Where(reportingPartyCode+" = ?", party)
+	}
+	if direction != "" {
+		base = base.Where("t.direction = ?", direction)
+	}
 	if q.MaterialCode != "" {
 		base = base.Where("t.material_code = ?", q.MaterialCode)
 	}

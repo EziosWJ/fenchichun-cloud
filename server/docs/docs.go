@@ -696,6 +696,20 @@ const docTemplate = `{
                     "客户结算"
                 ],
                 "summary": "查询客户可结算过磅单",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "客户编码；为空或 ALL 查询全部客户",
+                        "name": "partyCode",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "inbound/outbound；为空或 ALL 查询全部方向",
+                        "name": "direction",
+                        "in": "query"
+                    }
+                ],
                 "responses": {}
             }
         },
